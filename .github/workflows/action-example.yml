@@ -13,7 +13,7 @@ jobs:
           persist-credentials: false
       - uses: ./
         with:
-          version: v1.0.0-rc.1
+          version: v1.0.0-rc.2
           baseline: bench/vendor-secrets.baseline.json
           artifact-name: example-sarif
   detects-a-secret:
@@ -28,7 +28,7 @@ jobs:
           git config user.email test@invalid.local && git config user.name test
           echo ok > a.txt && git add a.txt && git commit -qm base
           echo "BASE=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
-          suffix=$(head -c 27 /dev/urandom | base64 | tr -dc 'A-Za-z0-9' | head -c 36)
+          suffix=$(python3 -c "import secrets,string; print(''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36)))")
           printf 'GITHUB_TOKEN=%s%s\n' "gh" "p_${suffix}" > b.env
           git add b.env && git commit -qm "add token"
           echo "HEAD_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
@@ -36,7 +36,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          version: v1.0.0-rc.1
+          version: v1.0.0-rc.2
           path: ${{ runner.temp }}/victim
           base: ${{ env.BASE }}
           head: ${{ env.HEAD_SHA }}
