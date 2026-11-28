@@ -13,7 +13,7 @@ jobs:
           persist-credentials: false
       - uses: ./
         with:
-          version: v1.0.0
+          version: v1.0.1
           baseline: ${{ github.base_ref == 'main' && 'bench/history-secrets.baseline.json' || 'bench/vendor-secrets.baseline.json' }}
           artifact-name: example-sarif
   detects-a-secret:
@@ -36,7 +36,7 @@ jobs:
         uses: ./
         continue-on-error: true
         with:
-          version: v1.0.0
+          version: v1.0.1
           path: ${{ runner.temp }}/victim
           base: ${{ env.BASE }}
           head: ${{ env.HEAD_SHA }}
