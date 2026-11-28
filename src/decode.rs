@@ -565,4 +565,24 @@ mod tests {
         assert!(base64_layer(b"plain-text-without-escapes 100%").segments.is_empty());
         assert!(base64_layer(b"bad%zzescape%2 value").segments.is_empty());
     }
+
+    #[test]
+    fn fuzz_expand_never_panics_or_exceeds_the_budget() {
+        use std::time::Duration;
+        let seeds: Vec<Vec<u8>> = [
+            "TOKEN=Z2hwXzAxMjM0NTY3ODlhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5eg==\n",
+            "a=6768705f30313233343536373839616263646566676869\nb=%67%68%70%5f%41\n",
+            "https://x.invalid/QUJDREVGR0hJSkxNTk9QUVJTVFVWV1hZWg/path?k=v&t=aGVsbG8gd29ybGQgaGVsbG8gd29ybGQ=",
+            "\u{e9}\u{1F600} QUJD REVG ====  ----__ \r\n\t",
+        ]
+        .iter()
+        .map(|s| s.as_bytes().to_vec())
+        .collect();
+        crate::fuzz_util::run("decode::expand", 1, &seeds, Duration::from_secs(2), |input| {
+            let mut budget = 4096usize;
+            let layers = super::expand(input, 4, &mut budget);
+            let decoded: usize = layers.iter().map(|layer| layer.bytes.len()).sum();
+            assert!(decoded <= 4096, "decoded {decoded} bytes against a 4096 budget");
+        });
+    }
 }

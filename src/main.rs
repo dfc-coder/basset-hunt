@@ -3,6 +3,8 @@ mod baseline;
 mod decode;
 mod evidence;
 mod git;
+#[cfg(test)]
+mod fuzz_util;
 mod inputs;
 mod sarif;
 mod verify;

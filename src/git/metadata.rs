@@ -103,4 +103,17 @@ mod tests {
         assert_eq!(read_record(&mut input, 100).unwrap(), Some((b"tail".to_vec(), false)));
         assert_eq!(read_record(&mut input, 100).unwrap(), None);
     }
+
+    #[test]
+    fn fuzz_record_reader_respects_its_limit() {
+        use std::time::Duration;
+        let seeds = vec![b"a\0b\0\0c".to_vec(), vec![b'x'; 300], b"\0".to_vec()];
+        crate::fuzz_util::run("git::metadata records", 5, &seeds, Duration::from_secs(1), |input| {
+            let mut reader = std::io::Cursor::new(input);
+            while let Ok(Some((data, _))) = read_record(&mut reader, 64) {
+                assert!(data.len() <= 64);
+            }
+        });
+    }
 }
+

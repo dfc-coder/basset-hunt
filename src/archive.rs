@@ -284,4 +284,25 @@ mod tests {
         let stop = for_each(Kind::Gzip, &gzip(b"x"), &mut none, &mut |_, _, _| Ok(())).unwrap();
         assert_eq!(stop, Some("archive entry limit"));
     }
+
+    #[test]
+    fn fuzz_archives_never_panic_or_exceed_the_budget() {
+        use std::time::Duration;
+        let seeds = vec![
+            gzip(b"hello GITHUB_TOKEN=abc"),
+            tar(&[("a/b.txt", b"one"), ("c", b"two")]),
+            zip(&[("x.txt", b"payload"), ("d/y", b"more")]),
+            gzip(&tar(&[("n", b"nested")])),
+        ];
+        crate::fuzz_util::run("archive::for_each", 2, &seeds, Duration::from_secs(5), |input| {
+            let Some(kind) = detect(input) else { return };
+            let mut budget = Budget::new();
+            let mut yielded = 0usize;
+            let _ = for_each(kind, input, &mut budget, &mut |_, data, _| {
+                yielded += data.len();
+                Ok(())
+            });
+            assert!(yielded <= super::MAX_EXPANDED_BYTES);
+        });
+    }
 }

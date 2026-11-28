@@ -168,4 +168,23 @@ mod tests {
         assert!(parse_combined_raw(raw.strip_suffix(b" MM").map(|s| std::str::from_utf8(s).unwrap()).unwrap(), 2).is_err());
         assert!(parse_combined_raw(std::str::from_utf8(raw).unwrap(), 3).is_err(), "parent count mismatch");
     }
+
+    #[test]
+    fn fuzz_combined_parsers_never_panic() {
+        use std::time::Duration;
+        let seeds: Vec<Vec<u8>> = [
+            "diff --cc f\nindex 1,2..3\n--- a/f\n+++ b/f\n@@@ -1,2 -1,2 +1,3 @@@\n  a\n++b\n +c\n",
+            "@@@@ -1 -1 -1 +1,2 @@@@\n+++x\n",
+            "::100644 100644 100644 0123456789012345678901234567890123456789 0123456789012345678901234567890123456789 0123456789012345678901234567890123456789 MM",
+        ]
+        .iter()
+        .map(|s| s.as_bytes().to_vec())
+        .collect();
+        crate::fuzz_util::run("git::combined", 3, &seeds, Duration::from_secs(2), |input| {
+            for parents in [2, 3, 5] {
+                let _ = parse_combined_ranges(&mut std::io::Cursor::new(input), parents, 1 << 16);
+                let _ = parse_combined_raw(&String::from_utf8_lossy(input), parents);
+            }
+        });
+    }
 }

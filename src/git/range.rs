@@ -597,4 +597,22 @@ mod tests {
         let mut oversized = Cursor::new(oversized);
         assert!(parse_added_ranges(&mut oversized, 1).is_err());
     }
+
+    #[test]
+    fn fuzz_unified_diff_parser_never_panics() {
+        use std::time::Duration;
+        let seeds: Vec<Vec<u8>> = [
+            "diff --git a/x b/x\n@@ -1 +1,2 @@\n-old\n+new\n+another\n@@ -4,0 +6 @@\n+last\n",
+            "@@ -0,0 +1 @@\n+x\n\\ No newline at end of file\n",
+            "@@ -18446744073709551615,2 +18446744073709551615,2 @@\n",
+        ]
+        .iter()
+        .map(|s| s.as_bytes().to_vec())
+        .collect();
+        crate::fuzz_util::run("git::range diff", 4, &seeds, Duration::from_secs(2), |input| {
+            let _ = parse_added_ranges(&mut Cursor::new(input), 1 << 16);
+            let _ = super::parse_hunk_header(input);
+        });
+    }
 }
+
