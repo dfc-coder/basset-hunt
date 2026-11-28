@@ -6,6 +6,7 @@ use base64::{DecodeSliceError, Engine as _};
 pub(crate) const MAX_DECODED_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const MAX_BASE64_SEGMENTS: usize = 4096;
 const MIN_ENCODED_CHARS: usize = 16;
+const MIN_PERCENT_CHARS: usize = 8;
 const SEPARATOR: u8 = b'\n';
 
 pub(crate) struct Segment {
@@ -269,7 +270,61 @@ fn decode_with_limits(input: &[u8], byte_limit: usize, segment_limit: usize) -> 
     if !builder.document.truncated {
         scan_hex(&mut builder);
     }
+    if !builder.document.truncated {
+        scan_percent(&mut builder);
+    }
     builder.document
+}
+
+/// Percent candidates are whitespace/quote-delimited words with a valid `%XX` escape.
+fn scan_percent(builder: &mut DecodeBuilder<'_>) {
+    let input = builder.input;
+    let delimiter = |byte: u8| byte.is_ascii_whitespace() || matches!(byte, b'"' | b'\'');
+    let mut position = Position::START;
+    let mut index = 0usize;
+    while index < input.len() {
+        if delimiter(input[index]) {
+            position.advance(input[index]);
+            index += 1;
+            continue;
+        }
+        let start = index;
+        let start_position = position;
+        while index < input.len() && !delimiter(input[index]) {
+            position.advance(input[index]);
+            index += 1;
+        }
+        let word = &input[start..index];
+        if word.len() < MIN_PERCENT_CHARS {
+            continue;
+        }
+        if builder.scratch.len() < word.len() {
+            builder.scratch.resize(word.len(), 0);
+        }
+        let mut decoded_len = 0;
+        let mut escapes = 0;
+        let mut cursor = 0;
+        while cursor < word.len() {
+            let escaped = match word[cursor..] {
+                [b'%', high, low, ..] => hex_value(high).zip(hex_value(low)).map(|(h, l)| h << 4 | l),
+                _ => None,
+            };
+            builder.scratch[decoded_len] = escaped.unwrap_or(word[cursor]);
+            decoded_len += 1;
+            cursor += if escaped.is_some() { 3 } else { 1 };
+            escapes += usize::from(escaped.is_some());
+        }
+        if escapes == 0 {
+            continue;
+        }
+        if !builder.accept(decoded_len, start, start_position, "percent") {
+            break;
+        }
+    }
+}
+
+fn hex_value(byte: u8) -> Option<u8> {
+    (byte as char).to_digit(16).map(|digit| digit as u8)
 }
 
 /// Hex candidates are whole alphanumeric words made only of hex digits.
@@ -485,5 +540,24 @@ mod tests {
             .segments.iter().all(|s| s.chain != "hex"));
         assert!(base64_layer(hex::encode([0xffu8, 0xfe, 0x00, 0x01, 0x80, 0x81, 0x90, 0x91]).as_bytes())
             .segments.is_empty());
+    }
+
+    #[test]
+    fn decodes_percent_escapes_and_chains_with_base64() {
+        let found = base64_layer(b"url=password%3Dsynthetic%20value&x=1 plain");
+        assert_eq!(found.segments.len(), 1);
+        assert_eq!(found.segments[0].chain, "percent");
+        assert_eq!(found.segments[0].column, 1);
+        assert_eq!(&found.bytes[found.segments[0].decoded_range.clone()], b"url=password=synthetic value&x=1");
+
+        let outer = STANDARD.encode(b"password%3Dsynthetic%20value");
+        let layers = super::expand(format!("k {outer}").as_bytes(), 5);
+        assert_eq!(layers[1].segments[0].chain, "base64>percent");
+    }
+
+    #[test]
+    fn ignores_words_without_valid_escapes() {
+        assert!(base64_layer(b"plain-text-without-escapes 100%").segments.is_empty());
+        assert!(base64_layer(b"bad%zzescape%2 value").segments.is_empty());
     }
 }

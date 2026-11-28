@@ -103,6 +103,10 @@ def main() -> None:
     nested_findings = scan("stdin", data=f"comment\nTOKEN={nested}\n", code=1)
     assert any(row["line"] == 2 and row["encoding"] == "base64>hex" for row in nested_findings)
     scan("stdin", "--max-decode-depth", "0", data=f"TOKEN={hex_token}\n")
+    percent_token = "".join(f"%{byte:02x}" for byte in f"GITHUB_TOKEN={TOKEN}".encode())
+    percent_findings = scan("stdin", data=f"comment\nq={percent_token}\n", code=1)
+    assert any(row["line"] == 2 and row["encoding"] == "percent" for row in percent_findings)
+    scan("stdin", "--max-decode-depth", "0", data=f"q={percent_token}\n")
     url_payload = encoded_plain + b"\xfb"
     url_token = base64.urlsafe_b64encode(url_payload).decode()
     url_findings = scan("stdin", data=f"https://example.invalid/path/{url_token}\n", code=1)
