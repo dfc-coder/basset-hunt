@@ -196,9 +196,13 @@ impl<W: Write> Audit<W> {
                 (None, "") => "(gzip)".to_owned(),
                 (None, prefix) => prefix.to_owned(),
             };
-            if depth + 1 < self.max_archive_depth && archive::detect(&data).is_some() {
-                let nested = if name.is_none() && prefix.is_empty() { "" } else { &entry };
-                return self.scan_archive(loc, &data, nested, depth + 1, budget);
+            if archive::detect(&data).is_some() {
+                if depth + 1 < self.max_archive_depth {
+                    let nested = if name.is_none() && prefix.is_empty() { "" } else { &entry };
+                    return self.scan_archive(loc, &data, nested, depth + 1, budget);
+                }
+                // Not opened, so a secret inside it would go unseen: never report that as clean.
+                self.skip(loc, &format!("archive nesting limit at {entry}"))?;
             }
             if data.len() as u64 > limit {
                 return self.skip(loc, &format!("archive entry {entry} exceeds --max-bytes"));

@@ -384,10 +384,19 @@ def main() -> None:
     assert run.returncode == 1
     assert any(r["archive_entry"] == "bundle.zip!deep/config"
                for r in map(json.loads, run.stdout.splitlines()))
-    for depth, code in (("1", 0), ("0", 0), ("2", 1)):
+    for depth, code in (("1", 2), ("0", 0), ("2", 1)):
         run = subprocess.run([BIN, "stdin", "--max-archive-depth", depth], input=outer_zip,
                              capture_output=True, env=ENV)
         assert run.returncode == code, (depth, run.returncode, run.stderr)
+    # An archive nested beyond --max-archive-depth is never reported clean: the secret may be inside.
+    layered = encoded_plain
+    for _ in range(6):
+        layered = gzip.compress(layered)
+    run = subprocess.run([BIN, "stdin"], input=layered, capture_output=True, env=ENV)
+    assert run.returncode == 2 and b"archive nesting limit" in run.stderr, (run.returncode, run.stderr[:200])
+    shallow = gzip.compress(gzip.compress(encoded_plain))
+    run = subprocess.run([BIN, "stdin"], input=shallow, capture_output=True, env=ENV)
+    assert run.returncode == 1, "two layers are within the default depth"
     with tempfile.TemporaryDirectory() as zip_dir:
         (Path(zip_dir) / "bundle.zip").write_bytes(plain_zip)
         files = scan("fs", zip_dir, code=1)
