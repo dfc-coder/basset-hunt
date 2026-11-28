@@ -235,6 +235,20 @@ def verify_flag() -> None:
     assert rows and all(row["verification"] == {"status": "error", "source": "live"} for row in rows), rows
     listener.close()
 
+    # A provider that never answers ends in `error` after the 10 s timeout, never in `inactive`.
+    silent = socket.socket()
+    silent.bind(("127.0.0.1", 0))
+    silent.listen(8)
+    started = time.perf_counter()
+    run = subprocess.Popen([BIN, "stdin", "--verify"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, env=proxied_env(silent.getsockname()[1]))
+    out, err = run.communicate(f"GITHUB_TOKEN={TOKEN}\n".encode(), timeout=40)
+    elapsed = time.perf_counter() - started
+    assert 8 <= elapsed < 25, f"timeout took {elapsed:.1f}s"
+    assert run.returncode == 1 and TOKEN.encode() not in out + err
+    assert all(json.loads(line)["verification"]["status"] == "error" for line in out.splitlines())
+    silent.close()
+
     # Families without a verifier make no request and are `unsupported`.
     webhook = "https://hooks.slack.com/services/T01234567/B01234567/" + "a1B2c3D4e5F6g7H8i9J0k1L2"
     rows = scan("stdin", "--verify", data=f"hook={webhook}\n", code=1)

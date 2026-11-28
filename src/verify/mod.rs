@@ -7,11 +7,11 @@
 mod aws;
 mod providers;
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
 use std::rc::Rc;
-use std::hash::BuildHasher;
-use std::hash::RandomState;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -172,26 +172,62 @@ pub(crate) struct Response {
     pub(crate) body: Vec<u8>,
 }
 
-/// Blocking HTTPS client with a hard timeout and no redirects.
+const REQUESTS_PER_SECOND: f64 = 5.0;
+const BURST: f64 = 5.0;
+
+struct Bucket {
+    tokens: f64,
+    last: Instant,
+}
+
+/// Blocking HTTPS client with a hard timeout, no redirects and a token bucket per host,
+/// so a secret repeated across many findings cannot flood a provider.
 pub(crate) struct Http {
     agent: ureq::Agent,
+    per_second: f64,
+    burst: f64,
+    buckets: RefCell<HashMap<String, Bucket>>,
 }
 
 impl Http {
     pub(crate) fn new() -> Self {
-        Self::with_timeout(REQUEST_TIMEOUT)
+        Self::with_limits(REQUEST_TIMEOUT, REQUESTS_PER_SECOND, BURST)
     }
 
     pub(crate) fn with_timeout(timeout: Duration) -> Self {
+        Self::with_limits(timeout, REQUESTS_PER_SECOND, BURST)
+    }
+
+    pub(crate) fn with_limits(timeout: Duration, per_second: f64, burst: f64) -> Self {
         let config = ureq::Agent::config_builder()
             .timeout_global(Some(timeout))
             .max_redirects(0)
             .http_status_as_error(false)
             .build();
-        Self { agent: config.into() }
+        Self { agent: config.into(), per_second, burst, buckets: RefCell::new(HashMap::new()) }
+    }
+
+    /// Waits until the host's bucket has a token.
+    fn acquire(&self, url: &str) {
+        let host = url.split_once("://").map_or(url, |(_, rest)| rest).split('/').next().unwrap_or(url);
+        let mut buckets = self.buckets.borrow_mut();
+        let now = Instant::now();
+        let bucket = buckets.entry(host.to_owned()).or_insert(Bucket { tokens: self.burst, last: now });
+        bucket.tokens = (bucket.tokens + now.duration_since(bucket.last).as_secs_f64() * self.per_second).min(self.burst);
+        bucket.last = now;
+        if bucket.tokens >= 1.0 {
+            bucket.tokens -= 1.0;
+            return;
+        }
+        let wait = Duration::from_secs_f64((1.0 - bucket.tokens) / self.per_second);
+        bucket.tokens = 0.0;
+        bucket.last = now + wait;
+        drop(buckets);
+        std::thread::sleep(wait);
     }
 
     pub(crate) fn get(&self, url: &str, headers: &[(&str, &str)]) -> Option<Response> {
+        self.acquire(url);
         let mut request = self.agent.get(url);
         for (name, value) in headers {
             request = request.header(*name, *value);
@@ -200,6 +236,7 @@ impl Http {
     }
 
     pub(crate) fn post(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Option<Response> {
+        self.acquire(url);
         let mut request = self.agent.post(url);
         for (name, value) in headers {
             request = request.header(*name, *value);
@@ -389,6 +426,35 @@ mod tests {
         let result = Http::with_timeout(Duration::from_millis(300)).get(&server.base, &[]);
         assert!(result.is_none());
         assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn each_host_is_rate_limited_on_its_own() {
+        let slow = Server::start(vec![Reply::new(200, ""), Reply::new(200, ""), Reply::new(200, ""), Reply::new(200, "")]);
+        let http = Http::with_limits(Duration::from_secs(5), 20.0, 1.0);
+        let started = Instant::now();
+        for _ in 0..4 {
+            assert!(http.get(&slow.base, &[]).is_some());
+        }
+        assert!(started.elapsed() >= Duration::from_millis(140), "4 requests at 20/s need 150ms: {:?}", started.elapsed());
+
+        // Another provider's budget is untouched by the first one.
+        let (one, two) = (Server::start(vec![Reply::new(200, "")]), Server::start(vec![Reply::new(200, "")]));
+        let http = Http::with_limits(Duration::from_secs(5), 2.0, 1.0);
+        let started = Instant::now();
+        assert!(http.get(&one.base, &[]).is_some() && http.get(&two.base, &[]).is_some());
+        assert!(started.elapsed() < Duration::from_millis(400), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_burst_is_allowed_up_to_the_bucket_size() {
+        let server = Server::start((0..3).map(|_| Reply::new(200, "")).collect());
+        let http = Http::with_limits(Duration::from_secs(5), 1.0, 3.0);
+        let started = Instant::now();
+        for _ in 0..3 {
+            assert!(http.get(&server.base, &[]).is_some());
+        }
+        assert!(started.elapsed() < Duration::from_millis(500), "{:?}", started.elapsed());
     }
 
     #[test]
