@@ -115,6 +115,7 @@ pub struct Audit<W> {
     limit: u64,
     max_decode_depth: u32,
     max_archive_depth: u32,
+    decode_bytes_left: usize,
     entry: Option<String>,
     out: W,
     sarif: Option<sarif::Writer>,
@@ -155,6 +156,7 @@ impl<W: Write> Audit<W> {
 
     fn document_selected(&mut self, loc: Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
         self.documents += 1;
+        self.decode_bytes_left = decode::MAX_DECODED_BYTES;
         if added.is_none() && self.max_archive_depth > 0 && archive::detect(bytes).is_some() {
             return self.scan_archive(&loc, bytes, "", 0, &mut archive::Budget::new());
         }
@@ -201,7 +203,7 @@ impl<W: Write> Audit<W> {
 
     fn scan_content(&mut self, loc: &Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
         self.process_bytes(loc, bytes, added, None)?;
-        let layers = decode::expand(bytes, self.max_decode_depth);
+        let layers = decode::expand(bytes, self.max_decode_depth, &mut self.decode_bytes_left);
         for layer in &layers {
             self.process_bytes(loc, &layer.bytes, added, Some(&layer.segments))?;
         }
@@ -440,7 +442,7 @@ fn run() -> Result<u8> {
     let mut audit = Audit {
         engine, key, inventory, verified_only, now, max_age: cli.max_age_seconds,
         limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
-        max_archive_depth: cli.max_archive_depth, entry: None, out: BufWriter::new(io::stdout().lock()),
+        max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, out: BufWriter::new(io::stdout().lock()),
         sarif: sarif_output.then(sarif::Writer::default),
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
         baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0,

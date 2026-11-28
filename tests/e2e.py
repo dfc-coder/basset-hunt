@@ -155,6 +155,12 @@ def main() -> None:
     off = subprocess.run([BIN, "stdin", "--max-archive-depth", "0"], input=gzip.compress(image),
                          capture_output=True, env=ENV)
     assert off.returncode == 0 and not off.stdout, "--max-archive-depth 0 must not open archives"
+    # The decoded-bytes budget belongs to the whole archive, not to each entry.
+    chunk = base64.b64encode(b"ordinary text line\n" * 55000).decode().encode()
+    many = make_tar({f"part{i}.txt": chunk for i in range(12)})
+    bomb = subprocess.run([BIN, "stdin"], input=gzip.compress(many), capture_output=True, env=ENV)
+    assert bomb.returncode == 2, f"12 MiB decoded across entries must be incomplete: {bomb.returncode}"
+    assert b"encoded content limits" in bomb.stderr
     url_payload = encoded_plain + b"\xfb"
     url_token = base64.urlsafe_b64encode(url_payload).decode()
     url_findings = scan("stdin", data=f"https://example.invalid/path/{url_token}\n", code=1)
