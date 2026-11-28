@@ -3,6 +3,7 @@ import base64
 import gzip
 import hashlib
 import hmac
+import io
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import secrets
 import string
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 
@@ -133,6 +135,26 @@ def main() -> None:
     gz_off = subprocess.run([BIN, "stdin", "--max-archive-depth", "0"], input=gz_input,
                             capture_output=True, env=ENV)
     assert gz_off.returncode == 0 and not gz_off.stdout
+    def make_tar(files: dict[str, bytes]) -> bytes:
+        buffer = io.BytesIO()
+        with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+            for name, data in files.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
+        return buffer.getvalue()
+
+    layer = make_tar({"app/config": encoded_plain})
+    image = make_tar({"manifest.json": b"[]", "0a1b2c/layer.tar": layer})
+    for label, payload in (("docker save", image), ("docker save .tar.gz", gzip.compress(image))):
+        run = subprocess.run([BIN, "stdin", "--name", "image.tar"], input=payload,
+                             capture_output=True, env=ENV)
+        assert run.returncode == 1 and TOKEN.encode() not in run.stdout + run.stderr, label
+        rows = [json.loads(line) for line in run.stdout.splitlines()]
+        assert any(r["line"] == 2 and r["archive_entry"] == "0a1b2c/layer.tar!app/config" for r in rows), (label, rows)
+    off = subprocess.run([BIN, "stdin", "--max-archive-depth", "0"], input=gzip.compress(image),
+                         capture_output=True, env=ENV)
+    assert off.returncode == 0 and not off.stdout, "--max-archive-depth 0 must not open archives"
     url_payload = encoded_plain + b"\xfb"
     url_token = base64.urlsafe_b64encode(url_payload).decode()
     url_findings = scan("stdin", data=f"https://example.invalid/path/{url_token}\n", code=1)

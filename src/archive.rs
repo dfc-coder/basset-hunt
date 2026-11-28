@@ -9,6 +9,7 @@ pub(crate) const MAX_ENTRIES: usize = 10_000;
 #[derive(Clone, Copy)]
 pub(crate) enum Kind {
     Gzip,
+    Tar,
 }
 
 /// Shared by a top-level document and everything expanded from it.
@@ -40,7 +41,10 @@ impl Budget {
 }
 
 pub(crate) fn detect(bytes: &[u8]) -> Option<Kind> {
-    bytes.starts_with(&[0x1f, 0x8b, 0x08]).then_some(Kind::Gzip)
+    if bytes.starts_with(&[0x1f, 0x8b, 0x08]) {
+        return Some(Kind::Gzip);
+    }
+    (bytes.get(257..262) == Some(b"ustar")).then_some(Kind::Tar)
 }
 
 /// Calls `visit` for each entry held in memory. `Ok(Some(reason))` means the
@@ -60,6 +64,33 @@ pub(crate) fn for_each(
                 Ok(data) => visit(None, data, budget)?,
                 Err(reason) => return Ok(Some(reason)),
             }
+        }
+        Kind::Tar => return for_each_tar(bytes, budget, visit),
+    }
+    Ok(None)
+}
+
+/// Only regular files are read. Names are labels: nothing is written to disk.
+fn for_each_tar(
+    bytes: &[u8],
+    budget: &mut Budget,
+    visit: &mut dyn FnMut(Option<&str>, Vec<u8>, &mut Budget) -> Result<()>,
+) -> Result<Option<&'static str>> {
+    let mut archive = tar::Archive::new(bytes);
+    let Ok(entries) = archive.entries() else { return Ok(Some("unreadable archive")) };
+    for entry in entries {
+        let Ok(mut entry) = entry else { return Ok(Some("unreadable archive")) };
+        if !entry.header().entry_type().is_file() {
+            continue;
+        }
+        if let Err(reason) = budget.take_entry() {
+            return Ok(Some(reason));
+        }
+        let name = entry.path().map(|path| path.to_string_lossy().into_owned());
+        let Ok(name) = name else { return Ok(Some("unreadable archive")) };
+        match budget.read(&mut entry) {
+            Ok(data) => visit(Some(&name), data, budget)?,
+            Err(reason) => return Ok(Some(reason)),
         }
     }
     Ok(None)
@@ -92,6 +123,65 @@ mod tests {
         .unwrap();
         assert!(stop.is_none());
         assert_eq!(seen, vec![b"synthetic payload".to_vec()]);
+    }
+
+    fn tar(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut builder = tar::Builder::new(Vec::new());
+        for (name, data) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(data.len() as u64);
+            header.set_mode(0o644);
+            header.as_gnu_mut().unwrap().name[..name.len()].copy_from_slice(name.as_bytes());
+            header.set_cksum();
+            builder.append(&header, *data).unwrap();
+        }
+        builder.into_inner().unwrap()
+    }
+
+    #[test]
+    fn tar_entries_are_named_and_share_the_budget() {
+        let packed = tar(&[("a.txt", b"one"), ("../../etc/passwd", b"two"), ("dir/c.txt", b"three")]);
+        assert!(matches!(detect(&packed), Some(Kind::Tar)));
+        assert!(detect(&packed[..100]).is_none());
+
+        let mut seen = Vec::new();
+        let stop = for_each(Kind::Tar, &packed, &mut Budget::new(), &mut |name, data, _| {
+            seen.push((name.map(str::to_owned), data));
+            Ok(())
+        })
+        .unwrap();
+        assert!(stop.is_none());
+        assert_eq!(seen, vec![
+            (Some("a.txt".to_owned()), b"one".to_vec()),
+            (Some("../../etc/passwd".to_owned()), b"two".to_vec()),
+            (Some("dir/c.txt".to_owned()), b"three".to_vec()),
+        ]);
+
+        let mut few = Budget { bytes_left: 100, entries_left: 2 };
+        let mut count = 0;
+        let stop = for_each(Kind::Tar, &packed, &mut few, &mut |_, _, _| { count += 1; Ok(()) }).unwrap();
+        assert_eq!((count, stop), (2, Some("archive entry limit")));
+
+        let mut small = Budget { bytes_left: 4, entries_left: 10 };
+        let stop = for_each(Kind::Tar, &packed, &mut small, &mut |_, _, _| Ok(())).unwrap();
+        assert_eq!(stop, Some("expanded bytes limit"));
+    }
+
+    #[test]
+    fn tar_skips_links_and_directories() {
+        let mut builder = tar::Builder::new(Vec::new());
+        let mut dir = tar::Header::new_gnu();
+        dir.set_entry_type(tar::EntryType::Directory);
+        dir.set_size(0);
+        builder.append_data(&mut dir, "d/", &b""[..]).unwrap();
+        let mut link = tar::Header::new_gnu();
+        link.set_entry_type(tar::EntryType::Symlink);
+        link.set_size(0);
+        builder.append_link(&mut link, "l", "/etc/shadow").unwrap();
+        let packed = builder.into_inner().unwrap();
+        let mut names = 0;
+        let stop = for_each(Kind::Tar, &packed, &mut Budget::new(), &mut |_, _, _| { names += 1; Ok(()) }).unwrap();
+        assert_eq!((names, stop), (0, None));
     }
 
     #[test]
