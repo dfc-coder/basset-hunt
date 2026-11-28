@@ -4,6 +4,59 @@
 
 Basset Hunt is an open-source Rust CLI that detects exposed credentials in files, staged changes, and Git history, reports where they appear, and checks their status against a trusted inventory. Findings are JSON Lines with a detector ID, credential classification, path and line. Git findings include a repository, commit and blob. Optional owner inventory adds credential status, permissions and a rotation runbook.
 
+## Install
+
+Pick one. Every release ships a SHA-256 file per archive; verify it before running anything.
+
+**Binary** (Linux, macOS and Windows, on x86_64 and arm64 except Windows):
+
+```bash
+VERSION=v1.0.0-rc.2
+TARGET=x86_64-unknown-linux-gnu   # also aarch64-unknown-linux-gnu, x86_64-apple-darwin, aarch64-apple-darwin
+NAME=basset-${VERSION#v}-$TARGET
+curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz
+curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz.sha256
+sha256sum -c $NAME.tar.gz.sha256   # on macOS: shasum -a 256 -c $NAME.tar.gz.sha256
+tar xzf $NAME.tar.gz && ./$NAME/basset rules
+```
+
+On Windows download `basset-<version>-x86_64-pc-windows-msvc.zip` and its `.sha256` the same way and compare with `Get-FileHash -Algorithm SHA256`.
+
+**GitHub Action** (scans the pull request range, or the full history on a push, and keeps the SARIF as an artifact):
+
+```yaml
+on: [pull_request]
+permissions:
+  contents: read
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dfc-coder/basset-hunt@v1.0.0-rc.2
+        with:
+          baseline: .basset-baseline.json   # optional
+```
+
+The Action downloads the release named by `version` (it defaults to the Action's own release), verifies its SHA-256 and fails without running anything if it does not match. The job fails on findings (exit 1) and on incomplete analysis (exit 2). It needs only a read-only token, so it also works on pull requests from forks. A pull request scan writes SARIF to `basset.sarif`; a push scan prints JSON Lines. Inputs: `version`, `path`, `base`, `head`, `baseline`, `sarif-file`, `upload-artifact`, `artifact-name`.
+
+**pre-commit** (blocks a commit that stages a credential; the finding is shown without its value):
+
+```yaml
+repos:
+  - repo: https://github.com/dfc-coder/basset-hunt
+    rev: v1.0.0-rc.2
+    hooks:
+      - id: basset
+```
+
+pre-commit builds the hook with Cargo the first time, so Rust must be installed.
+
+**From source:** see Quick start.
+
 ## Quick start
 
 Use stable Rust with Cargo (edition 2024), and Git 2.36 or newer for Git modes. The first build downloads crates. Scanning runs locally.
