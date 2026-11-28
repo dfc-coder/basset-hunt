@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import hmac
 import io
+import re
 import shutil
 import sys
 import tarfile
@@ -16,6 +17,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+VERSION_PATTERN = re.compile(r"v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?")
 TARGETS = {
     ("Linux", "X64"): ("x86_64-unknown-linux-gnu", "tar.gz"),
     ("Linux", "ARM64"): ("aarch64-unknown-linux-gnu", "tar.gz"),
@@ -89,6 +91,8 @@ def main() -> None:
     parser.add_argument("--allow-file-urls", action="store_true", help="accept file:// bases; tests only")
     args = parser.parse_args()
 
+    if not VERSION_PATTERN.fullmatch(args.version):
+        sys.exit("version must be a release tag such as v1.0.0; set the `version` input when the Action is pinned by SHA or branch")
     if (args.runner_os, args.arch) not in TARGETS:
         sys.exit(f"unsupported platform: {args.runner_os} {args.arch}")
     target, ext = TARGETS[(args.runner_os, args.arch)]

@@ -116,6 +116,17 @@ class Install(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("non-HTTPS", run.stderr)
 
+    def test_versions_that_are_not_release_tags_are_refused(self) -> None:
+        for bad in ("", "main", "v1", "v1.0.0/../../x", "1.0.0", "v1.0.0 --x"):
+            run = subprocess.run(
+                [sys.executable, str(INSTALL), "--version", bad, "--repo", "o/r", "--dest", str(self.dest),
+                 "--os", "Linux", "--arch", "X64", "--base-url", self.release.as_uri(), "--allow-file-urls"],
+                capture_output=True, text=True,
+            )
+            self.assertNotEqual(run.returncode, 0, bad)
+            self.assertIn("release tag", run.stderr, bad)
+            self.assertFalse(self.dest.exists())
+
     def test_unsupported_platform_is_refused(self) -> None:
         run = subprocess.run(
             [sys.executable, str(INSTALL), "--version", "v1.2.3", "--repo", "o/r", "--dest", str(self.dest),
