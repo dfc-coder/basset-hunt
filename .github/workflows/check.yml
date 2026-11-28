@@ -29,10 +29,12 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: target/release/basset git-range . --base "$BASE_SHA" --head "$HEAD_SHA" --format sarif --baseline bench/vendor-secrets.baseline.json > basset.sarif
+          # Only a merge into main carries the published history, so only it needs the history baseline.
+          BASELINE: ${{ github.base_ref == 'main' && 'bench/history-secrets.baseline.json' || 'bench/vendor-secrets.baseline.json' }}
+        run: target/release/basset git-range . --base "$BASE_SHA" --head "$HEAD_SHA" --format sarif --baseline "$BASELINE" > basset.sarif
       - name: Scan pushed history
         if: github.event_name == 'push'
-        run: target/release/basset git . --baseline bench/vendor-secrets.baseline.json
+        run: target/release/basset git . --baseline bench/history-secrets.baseline.json
       - name: Preserve pull request SARIF
         if: always() && github.event_name == 'pull_request' && hashFiles('basset.sarif') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

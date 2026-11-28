@@ -14,7 +14,7 @@ jobs:
       - uses: ./
         with:
           version: v1.0.0-rc.2
-          baseline: bench/vendor-secrets.baseline.json
+          baseline: ${{ github.base_ref == 'main' && 'bench/history-secrets.baseline.json' || 'bench/vendor-secrets.baseline.json' }}
           artifact-name: example-sarif
   detects-a-secret:
     runs-on: ubuntu-latest
