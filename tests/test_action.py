@@ -42,7 +42,7 @@ class Install(unittest.TestCase):
     def run_install(self, base: str | None = None) -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, str(INSTALL), "--version", "v1.2.3", "--repo", "o/r", "--dest", str(self.dest),
-             "--os", "Linux", "--arch", "X64", "--base-url", base or self.release.as_uri()],
+             "--os", "Linux", "--arch", "X64", "--base-url", base or self.release.as_uri(), "--allow-file-urls"],
             capture_output=True, text=True,
         )
 
@@ -79,6 +79,38 @@ class Install(unittest.TestCase):
         self.assertNotIn("Traceback", run.stderr)
         self.assertFalse(self.dest.exists())
 
+    def test_file_urls_are_refused_without_the_test_flag(self) -> None:
+        run = subprocess.run(
+            [sys.executable, str(INSTALL), "--version", "v1.2.3", "--repo", "o/r", "--dest", str(self.dest),
+             "--os", "Linux", "--arch", "X64", "--base-url", self.release.as_uri()],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("non-HTTPS", run.stderr)
+
+    def test_redirect_to_plain_http_is_refused(self) -> None:
+        import http.server
+        import threading
+
+        class Redirect(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1:9/x")
+                self.end_headers()
+
+            def log_message(self, *args) -> None:
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Redirect)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        # The scheme check only runs for https bases, so drive the handler directly.
+        sys.path.insert(0, str(INSTALL.parent))
+        import install
+        with self.assertRaises(Exception) as caught:
+            install.OPENER.open(f"http://127.0.0.1:{server.server_port}/a", timeout=5)
+        self.assertIn("refusing redirect", str(caught.exception))
+
     def test_plain_http_is_refused(self) -> None:
         run = self.run_install(base="http://example.invalid/release")
         self.assertNotEqual(run.returncode, 0)
@@ -86,8 +118,8 @@ class Install(unittest.TestCase):
 
     def test_unsupported_platform_is_refused(self) -> None:
         run = subprocess.run(
-            [sys.executable, str(INSTALL), "--version", "v1", "--repo", "o/r", "--dest", str(self.dest),
-             "--os", "Linux", "--arch", "ARM", "--base-url", self.release.as_uri()],
+            [sys.executable, str(INSTALL), "--version", "v1.2.3", "--repo", "o/r", "--dest", str(self.dest),
+             "--os", "Linux", "--arch", "ARM", "--base-url", self.release.as_uri(), "--allow-file-urls"],
             capture_output=True, text=True,
         )
         self.assertNotEqual(run.returncode, 0)

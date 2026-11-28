@@ -11,6 +11,7 @@ import io
 import shutil
 import sys
 import tarfile
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -25,11 +26,24 @@ TARGETS = {
 MAX_BYTES = 128 * 1024 * 1024
 
 
-def fetch(url: str) -> bytes:
-    if not url.startswith(("https://", "file://")):
+class HttpsOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    """A release asset may redirect to a CDN, but never to a weaker scheme."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise urllib.error.URLError(f"refusing redirect to {newurl.split('://')[0]}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(HttpsOnlyRedirects)
+
+
+def fetch(url: str, allow_file: bool) -> bytes:
+    allowed = ("https://", "file://") if allow_file else ("https://",)
+    if not url.startswith(allowed):
         sys.exit(f"refusing non-HTTPS download: {url.split('://')[0]}")
     try:
-        with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 (scheme checked above)
+        with OPENER.open(url, timeout=60) as response:  # nosemgrep: dynamic-urllib-use-detected  # noqa: S310 (scheme allowlisted above)
             data = response.read(MAX_BYTES + 1)
     except (OSError, ValueError) as error:
         sys.exit(f"could not download {url.rsplit('/', 1)[-1]}: {error}")
@@ -72,6 +86,7 @@ def main() -> None:
     parser.add_argument("--os", dest="runner_os", required=True)
     parser.add_argument("--arch", required=True)
     parser.add_argument("--base-url", help="release download base, for tests")
+    parser.add_argument("--allow-file-urls", action="store_true", help="accept file:// bases; tests only")
     args = parser.parse_args()
 
     if (args.runner_os, args.arch) not in TARGETS:
@@ -79,8 +94,8 @@ def main() -> None:
     target, ext = TARGETS[(args.runner_os, args.arch)]
     name = f"basset-{args.version.removeprefix('v')}-{target}"
     base = args.base_url or f"https://github.com/{args.repo}/releases/download/{args.version}"
-    archive = fetch(f"{base}/{name}.{ext}")
-    wanted = expected_digest(fetch(f"{base}/{name}.{ext}.sha256"), f"{name}.{ext}")
+    archive = fetch(f"{base}/{name}.{ext}", args.allow_file_urls)
+    wanted = expected_digest(fetch(f"{base}/{name}.{ext}.sha256", args.allow_file_urls), f"{name}.{ext}")
     if not hmac.compare_digest(hashlib.sha256(archive).hexdigest(), wanted):
         sys.exit("SHA-256 mismatch: the download is not the published release")
     if args.dest.exists():
