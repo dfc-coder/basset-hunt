@@ -225,7 +225,12 @@ def verify_flag() -> None:
     run.stdin.write(f"GITHUB_TOKEN={TOKEN}\n".encode())
     run.stdin.close()
     connection, _ = listener.accept()
-    first_line = connection.recv(4096).split(b"\r\n")[0]
+    received = b""
+    while b"\r\n" not in received:
+        chunk = connection.recv(4096)
+        assert chunk, f"proxy connection closed early: {received!r}"
+        received += chunk
+    first_line = received.split(b"\r\n")[0]
     assert first_line == b"CONNECT api.github.com:443 HTTP/1.1", first_line
     assert TOKEN.encode() not in first_line
     connection.close()
