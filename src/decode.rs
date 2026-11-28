@@ -7,6 +7,8 @@ pub(crate) const MAX_DECODED_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const MAX_BASE64_SEGMENTS: usize = 4096;
 const MIN_ENCODED_CHARS: usize = 16;
 const MIN_PERCENT_CHARS: usize = 8;
+// 14 chars plus `==` padding is the shortest candidate that reaches MIN_ENCODED_CHARS.
+const MIN_BASE64_RUN: usize = MIN_ENCODED_CHARS - 2;
 const SEPARATOR: u8 = b'\n';
 
 pub(crate) struct Segment {
@@ -59,15 +61,6 @@ impl Position {
             self.column_utf16 += width;
         }
     }
-
-    fn after_ascii(self, bytes: usize) -> Self {
-        Self {
-            column: self.column + bytes,
-            column_utf16: self.column_utf16 + bytes,
-            utf8_remaining: 0,
-            ..self
-        }
-    }
 }
 
 /// Decodes `input` into layers, each one decoded from the previous layer.
@@ -114,10 +107,14 @@ struct DecodeBuilder<'a> {
     decoded_bytes: usize,
     scratch: Vec<u8>,
     document: Document,
+    // Line/column are only needed for accepted segments, so they are computed
+    // lazily and incrementally instead of tracking every input byte.
+    cursor: Position,
+    cursor_offset: usize,
 }
 
 impl DecodeBuilder<'_> {
-    fn try_candidate(&mut self, start: usize, end: usize, position: Position) -> bool {
+    fn try_candidate(&mut self, start: usize, end: usize) -> bool {
         if end - start < MIN_ENCODED_CHARS {
             return true;
         }
@@ -143,11 +140,23 @@ impl DecodeBuilder<'_> {
                 return false;
             }
         };
-        self.accept(decoded_len, start, position, "base64")
+        self.accept(decoded_len, start, "base64")
+    }
+
+    fn locate(&mut self, offset: usize) -> Position {
+        if offset < self.cursor_offset {
+            self.cursor = Position::START;
+            self.cursor_offset = 0;
+        }
+        for &byte in &self.input[self.cursor_offset..offset] {
+            self.cursor.advance(byte);
+        }
+        self.cursor_offset = offset;
+        self.cursor
     }
 
     /// Stores `scratch[..decoded_len]` as a segment unless it is noise or over budget.
-    fn accept(&mut self, decoded_len: usize, start: usize, position: Position, kind: &str) -> bool {
+    fn accept(&mut self, decoded_len: usize, start: usize, kind: &str) -> bool {
         let remaining = self.byte_limit.saturating_sub(self.decoded_bytes);
         if decoded_len > remaining {
             self.document.truncated = true;
@@ -162,6 +171,7 @@ impl DecodeBuilder<'_> {
             return false;
         }
         self.candidates += 1;
+        let position = self.locate(start);
 
         if !self.document.segments.is_empty() {
             self.document.bytes.push(SEPARATOR);
@@ -206,34 +216,18 @@ fn decode_with_limits(input: &[u8], byte_limit: usize, segment_limit: usize) -> 
             segments: Vec::new(),
             truncated: false,
         },
+        cursor: Position::START,
+        cursor_offset: 0,
     };
-    let mut position = Position::START;
-    let mut index = 0usize;
-
-    while index < input.len() {
-        if !is_base64_byte(input[index]) {
-            position.advance(input[index]);
-            index += 1;
-            continue;
-        }
-
-        let run_start = index;
-        let run_position = position;
-        while index < input.len() && is_base64_byte(input[index]) {
-            position.advance(input[index]);
-            index += 1;
-        }
-        let run_end = index;
+    for_each_run(input, MIN_BASE64_RUN, is_base64_byte, |run_start, run_end| {
         let padding_end = match trailing_padding(input, run_end) {
             Padding::None => run_end,
             Padding::Valid(end) => end,
-            Padding::Invalid => continue,
+            Padding::Invalid => return true,
         };
-
-        if !builder.try_candidate(run_start, padding_end, run_position) {
-            break;
+        if !builder.try_candidate(run_start, padding_end) {
+            return false;
         }
-
         if input[run_start..run_end].contains(&b'/') {
             let mut component_start = run_start;
             for (offset, &byte) in input[run_start..run_end].iter().enumerate() {
@@ -241,31 +235,20 @@ fn decode_with_limits(input: &[u8], byte_limit: usize, segment_limit: usize) -> 
                     continue;
                 }
                 let slash = run_start + offset;
-                if slash > component_start
-                    && !builder.try_candidate(
-                        component_start,
-                        slash,
-                        run_position.after_ascii(component_start - run_start),
-                    )
-                {
+                if slash > component_start && !builder.try_candidate(component_start, slash) {
                     break;
                 }
                 component_start = slash + 1;
             }
             if builder.document.truncated {
-                break;
+                return false;
             }
-            if component_start < run_end
-                && !builder.try_candidate(
-                    component_start,
-                    padding_end,
-                    run_position.after_ascii(component_start - run_start),
-                )
-            {
-                break;
+            if component_start < run_end && !builder.try_candidate(component_start, padding_end) {
+                return false;
             }
         }
-    }
+        true
+    });
 
     if !builder.document.truncated {
         scan_hex(&mut builder);
@@ -277,24 +260,18 @@ fn decode_with_limits(input: &[u8], byte_limit: usize, segment_limit: usize) -> 
 }
 
 /// Percent candidates are whitespace/quote-delimited words with a valid `%XX` escape.
+/// The scan jumps between `%` bytes instead of walking every word.
 fn scan_percent(builder: &mut DecodeBuilder<'_>) {
     let input = builder.input;
     let delimiter = |byte: u8| byte.is_ascii_whitespace() || matches!(byte, b'"' | b'\'');
-    let mut position = Position::START;
     let mut index = 0usize;
-    while index < input.len() {
-        if delimiter(input[index]) {
-            position.advance(input[index]);
-            index += 1;
-            continue;
-        }
-        let start = index;
-        let start_position = position;
-        while index < input.len() && !delimiter(input[index]) {
-            position.advance(input[index]);
-            index += 1;
-        }
-        let word = &input[start..index];
+    while let Some(offset) = input[index..].iter().position(|&byte| byte == b'%') {
+        let percent = index + offset;
+        let start = input[..percent].iter().rposition(|&byte| delimiter(byte)).map_or(0, |i| i + 1);
+        let start = start.max(index);
+        let end = input[percent..].iter().position(|&byte| delimiter(byte)).map_or(input.len(), |i| percent + i);
+        index = end;
+        let word = &input[start..end];
         if word.len() < MIN_PERCENT_CHARS {
             continue;
         }
@@ -317,7 +294,7 @@ fn scan_percent(builder: &mut DecodeBuilder<'_>) {
         if escapes == 0 {
             continue;
         }
-        if !builder.accept(decoded_len, start, start_position, "percent") {
+        if !builder.accept(decoded_len, start, "percent") {
             break;
         }
     }
@@ -330,37 +307,52 @@ fn hex_value(byte: u8) -> Option<u8> {
 /// Hex candidates are whole alphanumeric words made only of hex digits.
 fn scan_hex(builder: &mut DecodeBuilder<'_>) {
     let input = builder.input;
-    let mut position = Position::START;
-    let mut index = 0usize;
-    while index < input.len() {
-        if !input[index].is_ascii_alphanumeric() {
-            position.advance(input[index]);
-            index += 1;
-            continue;
+    for_each_run(input, MIN_ENCODED_CHARS, |byte| byte.is_ascii_hexdigit(), |start, end| {
+        let digits = end - start;
+        let bounded = (start == 0 || !input[start - 1].is_ascii_alphanumeric())
+            && (end == input.len() || !input[end].is_ascii_alphanumeric());
+        if !bounded || digits % 2 != 0 {
+            return true;
         }
-        let start = index;
-        let start_position = position;
-        while index < input.len() && input[index].is_ascii_alphanumeric() {
-            position.advance(input[index]);
-            index += 1;
-        }
-        let word = &input[start..index];
-        if word.len() < MIN_ENCODED_CHARS
-            || word.len() % 2 != 0
-            || !word.iter().all(u8::is_ascii_hexdigit)
-        {
-            continue;
-        }
-        let decoded_len = word.len() / 2;
+        let decoded_len = digits / 2;
         if builder.scratch.len() < decoded_len {
             builder.scratch.resize(decoded_len, 0);
         }
-        if hex::decode_to_slice(word, &mut builder.scratch[..decoded_len]).is_err() {
+        if hex::decode_to_slice(&input[start..end], &mut builder.scratch[..decoded_len]).is_err() {
+            return true;
+        }
+        builder.accept(decoded_len, start, "hex")
+    });
+}
+
+/// Calls `visit(start, end)` for every maximal run of `in_class` bytes that is at
+/// least `min_len` long, stopping when it returns false. A run that long must
+/// contain a position that is `min_len - 1` modulo `min_len`, so only those
+/// positions are probed and most of the input is never read.
+fn for_each_run(
+    input: &[u8],
+    min_len: usize,
+    in_class: impl Fn(u8) -> bool,
+    mut visit: impl FnMut(usize, usize) -> bool,
+) {
+    let mut probe = min_len - 1;
+    while probe < input.len() {
+        if !in_class(input[probe]) {
+            probe += min_len;
             continue;
         }
-        if !builder.accept(decoded_len, start, start_position, "hex") {
-            break;
+        let mut start = probe;
+        while start > 0 && in_class(input[start - 1]) {
+            start -= 1;
         }
+        let mut end = probe + 1;
+        while end < input.len() && in_class(input[end]) {
+            end += 1;
+        }
+        if end - start >= min_len && !visit(start, end) {
+            return;
+        }
+        probe = end + (2 * min_len - 1 - end % min_len) % min_len;
     }
 }
 
@@ -388,7 +380,17 @@ fn trailing_padding(input: &[u8], run_end: usize) -> Padding {
 }
 
 fn is_base64_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'/' | b'-' | b'_')
+    const TABLE: [bool; 256] = {
+        let mut table = [false; 256];
+        let mut byte = 0;
+        while byte < 256 {
+            let b = byte as u8;
+            table[byte] = b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'-' | b'_');
+            byte += 1;
+        }
+        table
+    };
+    TABLE[byte as usize]
 }
 
 #[cfg(test)]
