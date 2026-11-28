@@ -78,6 +78,39 @@ basset stdin --max-archive-depth 0 < image.tgz
 - **Uncompressed tar:** its entries are plain bytes, so the raw scan can still report a secret in it, without `archive_entry`, even when `--max-archive-depth 0` is set.
 - **Git:** `basset git` opens archives stored in history. `basset git-range` reports an archive added in the range as incomplete instead.
 
+### Live verification (`--verify`)
+
+By default Basset never touches the network. With `--verify` it asks the provider that issued each detected credential whether it still works. **The credential value is sent to that provider, and only to it**, over TLS with certificate validation.
+
+```bash
+basset git ./service --verify                    # add a verification field to each finding
+basset git ./service --verify --results=verified # report only credentials that are live
+basset git-range ./service --base origin/main --head HEAD --verify --format sarif
+```
+
+Each finding then carries `"verification": {"status": "active|inactive|error|unsupported", "source": "live|inventory"}`; SARIF keeps it under `properties.verification`. A live-`active` credential gets `status: "verified"` even if the owner inventory does not know it, and `--results=verified` (or `--only-verified`) keeps findings verified by the inventory or by live verification. It no longer needs `--inventory` when `--verify` is set. Without `--verify`, output is unchanged.
+
+| Provider | Credentials verified | Request | Active / inactive |
+|---|---|---|---|
+| GitHub | `ghp_`, fine-grained and OAuth tokens | `GET api.github.com/user` | 200 / 401 |
+| GitLab | personal access tokens on gitlab.com | `GET gitlab.com/api/v4/personal_access_tokens/self` | 200 / 401 |
+| AWS | long-term access keys (`AKIA…`) | signed `sts:GetCallerIdentity` | 200 / `InvalidClientTokenId`, or no nearby secret signs |
+| Slack | bot, user and legacy tokens | `POST slack.com/api/auth.test` | `ok:true` / `invalid_auth`, `token_revoked` and similar |
+| Stripe | secret keys | `GET api.stripe.com/v1/balance` | 200 / 401 |
+| Google | `AIza…` API keys | `GET generativelanguage.googleapis.com/v1beta/models` | 200 / `API_KEY_INVALID` |
+| OpenAI | API keys | `GET api.openai.com/v1/models` | 200 / 401 |
+| Anthropic | API keys (not admin keys) | `GET api.anthropic.com/v1/models` | 200 / 401 |
+| npm | access tokens | `GET registry.npmjs.org/-/whoami` | 200 / 401 |
+| Azure | Azure DevOps personal access tokens | `GET app.vssps.visualstudio.com/_apis/profile/profiles/me` | 200 / 203 |
+
+Any other family, including Slack webhooks, Stripe publishable keys and Azure secrets that need a tenant or account, is `unsupported` and no request is made.
+
+- **AWS needs two values.** The secret key is looked for as a 40-character string within 512 bytes of the key ID in the same document (at most three candidates, never pure hex). It is used only to sign: it is not sent. With no candidate the finding is `unsupported`; if none signs for the ID, `inactive`. Temporary `ASIA…` keys are `unsupported`.
+- **Only a definite refusal is `inactive`.** Rate limits, 403s, other statuses, timeouts, network failures, redirects and bodies that do not parse are `error`, never `inactive`. Azure DevOps treats 401 as `error` because it is also what a valid token without profile scope gets. A Google key that is valid but not allowed to call this API is `error`.
+- **Network policy.** Fixed official hosts, 10 s timeout, no redirects followed, at most 5 requests per second (burst 5) per host, and a value seen again in the same run is verified once. Errors carry no detail, so neither the credential nor a hash of it appears in stdout, stderr or SARIF. The standard proxy variables (`HTTPS_PROXY`, `ALL_PROXY`) are honored: the value travels inside the TLS tunnel to the provider.
+- **Keep it out of untrusted jobs.** Verification contacts third parties with real credentials; do not enable it for pull requests from forks.
+- **Not validated against live providers yet.** The requests follow each provider's documentation and are covered by contract tests against a local server, not by tests against the real services.
+
 ### Accepting reviewed historical findings with a baseline
 
 A baseline accepts only findings whose detector and location fingerprint match an entry. Generate one after reviewing the existing findings:
