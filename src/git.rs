@@ -150,6 +150,7 @@ impl<W: Write> History<'_, W> {
     }
 }
 
+mod metadata;
 mod range;
 pub(crate) use range::scan as scan_range;
 
@@ -163,5 +164,6 @@ pub fn scan<W: Write>(repo: &Path, staged: bool, audit: &mut Audit<W>) -> Result
         ensure!(answer.trim() == "false", "history requires a full local clone");
         Ok(())
     })?;
-    history.changes(false)
+    history.changes(false)?;
+    metadata::scan(repo, &label, &["--all"], &mut *history.audit)
 }

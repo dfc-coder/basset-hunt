@@ -246,6 +246,7 @@ mod tests {
         let metadata = crate::FindingMetadata {
             encoding: Some("base64".to_owned()),
             archive_entry: Some("archive.zip:entry.txt".to_owned()),
+            ..Default::default()
         };
         let mut writer = Writer::default();
         writer.add(

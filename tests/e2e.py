@@ -83,6 +83,40 @@ def binary_throughput() -> None:
     assert elapsed < 1.5, f"{len(data) >> 20} MiB of binary data took {elapsed:.1f}s"
 
 
+def init_repo(repo: Path) -> None:
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.name", "Test User")
+    git(repo, "config", "user.email", "test@invalid.local")
+
+
+def commit_file(repo: Path, name: str, message: str) -> str:
+    (repo / name).write_text("ordinary content\n")
+    git(repo, "add", "--", name)
+    git(repo, "commit", "-qm", message)
+    return git(repo, "rev-parse", "HEAD")
+
+
+def commit_metadata() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        init_repo(repo)
+        leaked = commit_file(repo, "a.txt", f"seed\n\nAPI token {TOKEN}\n")
+        clean = commit_file(repo, "b.txt", "clean commit")
+        added = commit_file(repo, "c.txt", f"add c\n\nline two\nTOKEN={TOKEN}\n")
+
+        history = scan("git", str(repo), code=1)
+        messages = {r["location"]["revision"]: r for r in history if r.get("field") == "message"}
+        assert set(messages) == {leaked, added}, messages.keys()
+        assert messages[added]["line"] == 4 and messages[leaked]["line"] == 3
+        assert messages[added]["location"]["path"] == f"{added}:message"
+        assert messages[added]["location"]["blob"] is None
+
+        ranged = scan("git-range", str(repo), "--base", clean, "--head", added, code=1)
+        assert [r["location"]["revision"] for r in ranged if r.get("field") == "message"] == [added]
+        assert not any(r.get("field") == "message" and r["location"]["revision"] == leaked for r in ranged)
+        scan("git-range", str(repo), "--base", leaked, "--head", clean)
+
+
 def main() -> None:
     startup_budget()
     binary_throughput()
@@ -740,6 +774,7 @@ def main() -> None:
         merge_gap_head = git(merge_gap_repo, "rev-parse", "HEAD")
         assert scan("git-range", str(merge_gap_repo), "--base", merge_gap_base,
                     "--head", merge_gap_head) == []
+    commit_metadata()
     print("CLI integration checks passed")
 
 

@@ -346,6 +346,8 @@ pub(crate) fn scan<W: std::io::Write>(
     let head = resolve_commit(&repo, head)?;
     ensure!(base != head, "base and head resolve to the same commit");
     let commits = revisions(&repo, &base, &head)?;
+    let excluded = format!("^{base}");
+    super::metadata::scan(&repo, &repo_label, &[&head, &excluded], audit)?;
     let mut objects = Objects::open(&repo)?;
     let mut processed_changes = 0usize;
 

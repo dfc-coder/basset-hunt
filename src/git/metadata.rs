@@ -1,0 +1,98 @@
+//! Commit metadata (message, notes, identities) scanned as logical documents.
+
+use std::io::{BufRead, Write};
+use std::path::Path;
+
+use anyhow::{Result, ensure};
+
+use super::{is_oid, metadata};
+use crate::{Audit, Location};
+
+const COMMIT_MARK: u8 = 1;
+const FIELD_SEPARATOR: u8 = 0x1f;
+const FORMAT: &str = "--format=%x01%H%x1f%B";
+
+/// Scans the metadata of every commit selected by `selection` with one Git process.
+pub(super) fn scan<W: Write>(
+    repo: &Path,
+    source: &str,
+    selection: &[&str],
+    audit: &mut Audit<W>,
+) -> Result<()> {
+    let mut args = vec!["log", "-z", "--reverse", "--topo-order", "--no-show-signature", "--no-color", FORMAT];
+    args.extend(selection);
+    args.push("--");
+    let limit = usize::try_from(audit.limit).unwrap_or(usize::MAX);
+    metadata(repo, &args, |mut reader| {
+        while let Some((record, oversized)) = read_record(&mut reader, limit)? {
+            let record = record.strip_prefix(&[COMMIT_MARK]).unwrap_or(&record);
+            let mut fields = record.splitn(2, |&byte| byte == FIELD_SEPARATOR);
+            let oid = std::str::from_utf8(fields.next().unwrap_or_default())?;
+            ensure!(is_oid(oid), "invalid commit ID");
+            let message = fields.next().unwrap_or_default();
+            document(audit, source, oid, "message", message, oversized)?;
+        }
+        Ok(())
+    })
+}
+
+fn document<W: Write>(
+    audit: &mut Audit<W>,
+    source: &str,
+    oid: &str,
+    field: &'static str,
+    text: &[u8],
+    oversized: bool,
+) -> Result<()> {
+    if text.iter().all(u8::is_ascii_whitespace) && !oversized {
+        return Ok(());
+    }
+    let path = format!("{oid}:{field}");
+    let loc = Location { source, path: &path, revision: Some(oid), blob: None };
+    if oversized {
+        return audit.skip(&loc, "commit metadata exceeds --max-bytes");
+    }
+    audit.field = Some(field);
+    let result = audit.document(loc, text);
+    audit.field = None;
+    result
+}
+
+/// Reads up to the next NUL, keeping at most `max` bytes; the flag reports truncation.
+fn read_record(reader: &mut impl BufRead, max: usize) -> Result<Option<(Vec<u8>, bool)>> {
+    let mut data = Vec::new();
+    let mut oversized = false;
+    let mut any = false;
+    loop {
+        let buffer = reader.fill_buf()?;
+        if buffer.is_empty() {
+            return Ok(any.then_some((data, oversized)));
+        }
+        any = true;
+        let end = buffer.iter().position(|&byte| byte == 0);
+        let chunk = &buffer[..end.unwrap_or(buffer.len())];
+        let room = max.saturating_sub(data.len());
+        oversized |= chunk.len() > room;
+        data.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        let used = chunk.len() + usize::from(end.is_some());
+        reader.consume(used);
+        if end.is_some() {
+            return Ok(Some((data, oversized)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_record;
+    use std::io::Cursor;
+
+    #[test]
+    fn records_are_nul_separated_and_bounded() {
+        let mut input = Cursor::new(b"one\0two-is-long\0tail".to_vec());
+        assert_eq!(read_record(&mut input, 100).unwrap(), Some((b"one".to_vec(), false)));
+        assert_eq!(read_record(&mut input, 4).unwrap(), Some((b"two-".to_vec(), true)));
+        assert_eq!(read_record(&mut input, 100).unwrap(), Some((b"tail".to_vec(), false)));
+        assert_eq!(read_record(&mut input, 100).unwrap(), None);
+    }
+}

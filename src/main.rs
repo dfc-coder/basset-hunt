@@ -89,6 +89,9 @@ pub(crate) struct FindingMetadata {
     pub(crate) encoding: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) archive_entry: Option<String>,
+    /// Commit metadata field (`message`, `notes`, `author`, `committer`) instead of file content.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) field: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -117,6 +120,7 @@ pub struct Audit<W> {
     max_archive_depth: u32,
     decode_bytes_left: usize,
     entry: Option<String>,
+    field: Option<&'static str>,
     out: W,
     sarif: Option<sarif::Writer>,
     baseline_writer: Option<(PathBuf, baseline::Writer)>,
@@ -286,6 +290,7 @@ impl<W: Write> Audit<W> {
             let metadata = FindingMetadata {
                 encoding: encoding.map(str::to_owned),
                 archive_entry: self.entry.clone(),
+                field: self.field.map(str::to_owned),
             };
             if let Some(sarif) = &mut self.sarif {
                 let was_truncated = sarif.is_truncated();
@@ -442,7 +447,7 @@ fn run() -> Result<u8> {
     let mut audit = Audit {
         engine, key, inventory, verified_only, now, max_age: cli.max_age_seconds,
         limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
-        max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, out: BufWriter::new(io::stdout().lock()),
+        max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, field: None, out: BufWriter::new(io::stdout().lock()),
         sarif: sarif_output.then(sarif::Writer::default),
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
         baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0,
@@ -502,6 +507,7 @@ mod tests {
         let present = FindingMetadata {
             encoding: Some("base64".to_owned()),
             archive_entry: Some("archive.zip:entry.txt".to_owned()),
+            ..Default::default()
         };
         let value = serde_json::to_value(FindingReport {
             location: &location, line: 1, column: 1, detector: "rule", classification: "Rule",
