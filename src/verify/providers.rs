@@ -27,6 +27,19 @@ pub(super) fn slack_token(rule: &str) -> bool {
     )
 }
 
+pub(super) fn openai_key(rule: &str) -> bool {
+    matches!(rule, "openai-api-key" | "kingfisher.openai.1" | "kingfisher.openai.2" | "kingfisher.openai.3")
+}
+
+/// Admin keys use other endpoints and are left out.
+pub(super) fn anthropic_key(rule: &str) -> bool {
+    matches!(rule, "anthropic-api-key" | "kingfisher.anthropic.1")
+}
+
+pub(super) fn google_key(rule: &str) -> bool {
+    matches!(rule, "gcp-api-key" | "kingfisher.gcp.1")
+}
+
 /// Secret keys only: a publishable key is public by design.
 pub(super) fn stripe_key(rule: &str) -> bool {
     rule == "stripe-access-token"
@@ -103,6 +116,49 @@ pub(super) fn stripe(http: &Rc<Http>, base: &str) -> Probe {
         auth: Auth::Bearer,
         headers: &[],
         inactive: &[401],
+    }
+}
+
+pub(super) fn openai(http: &Rc<Http>, base: &str) -> Probe {
+    Probe {
+        http: Rc::clone(http),
+        url: format!("{base}/v1/models"),
+        auth: Auth::Bearer,
+        headers: &[],
+        inactive: &[401],
+    }
+}
+
+pub(super) fn anthropic(http: &Rc<Http>, base: &str) -> Probe {
+    Probe {
+        http: Rc::clone(http),
+        url: format!("{base}/v1/models"),
+        auth: Auth::Header("x-api-key"),
+        headers: &[("anthropic-version", "2023-06-01")],
+        inactive: &[401],
+    }
+}
+
+/// An API key tied to a project: valid but unusable for this API (403) is not a verdict.
+pub(super) struct Google {
+    http: Rc<Http>,
+    url: String,
+}
+
+pub(super) fn google(http: &Rc<Http>, base: &str) -> Google {
+    Google { http: Rc::clone(http), url: format!("{base}/v1beta/models") }
+}
+
+impl Verifier for Google {
+    fn verify(&self, candidate: &Candidate<'_>) -> Status {
+        let Some(token) = token(candidate.secret) else { return Status::Unsupported };
+        let headers = [USER_AGENT, ("x-goog-api-key", token)];
+        let Some(response) = self.http.get(&self.url, &headers) else { return Status::Error };
+        match response.status {
+            200 => Status::Active,
+            400 if String::from_utf8_lossy(&response.body).contains("API_KEY_INVALID") => Status::Inactive,
+            _ => Status::Error,
+        }
     }
 }
 
@@ -252,5 +308,59 @@ mod tests {
         assert!(slack_token("slack-bot-token") && slack_token("slack-user-token") && slack_token("slack-legacy-token"));
         assert!(!slack_token("slack-webhook-url") && !slack_token("slack-app-token") && !slack_token("kingfisher.slack.4"));
         assert!(stripe_key("stripe-access-token") && !stripe_key("kingfisher.stripe.1"));
+    }
+    fn join(parts: &[&str]) -> String {
+        parts.concat()
+    }
+
+    #[test]
+    fn openai_and_anthropic_contracts() {
+        let server = Server::start(vec![Reply::new(200, "{}"), Reply::new(401, "{}"), Reply::new(429, "")]);
+        let verifier = super::openai(&Rc::new(Http::new()), &server.base);
+        let key = join(&["sk", "-proj-", "0123456789abcdefghijklmnopqrstuvwxyz"]);
+        let outcomes: Vec<_> = (0..3).map(|_| check(&verifier, &key)).collect();
+        assert_eq!(outcomes, [Status::Active, Status::Inactive, Status::Error]);
+        let first = &server.requests()[0];
+        assert_eq!(first.request_line, "GET /v1/models HTTP/1.1");
+        assert_eq!(first.header("authorization"), Some(format!("Bearer {key}").as_str()));
+
+        let server = Server::start(vec![Reply::new(200, "{}"), Reply::new(401, "{}"), Reply::new(403, "{}"), Reply::new(529, "")]);
+        let verifier = super::anthropic(&Rc::new(Http::new()), &server.base);
+        let key = join(&["sk-", "ant-api03-", "0123456789abcdefghijklmnopqrstuvwxyz"]);
+        let outcomes: Vec<_> = (0..4).map(|_| check(&verifier, &key)).collect();
+        assert_eq!(outcomes, [Status::Active, Status::Inactive, Status::Error, Status::Error]);
+        let first = &server.requests()[0];
+        assert_eq!(first.request_line, "GET /v1/models HTTP/1.1");
+        assert_eq!(first.header("x-api-key"), Some(key.as_str()));
+        assert_eq!(first.header("anthropic-version"), Some("2023-06-01"));
+        assert!(first.header("authorization").is_none());
+    }
+
+    #[test]
+    fn google_keys_travel_in_a_header_and_unusable_is_not_inactive() {
+        let invalid = "{\"error\":{\"status\":\"INVALID_ARGUMENT\",\"details\":[{\"reason\":\"API_KEY_INVALID\"}]}}";
+        let server = Server::start(vec![
+            Reply::new(200, "{\"models\":[]}"),
+            Reply::new(400, invalid),
+            Reply::new(400, "{\"error\":{\"status\":\"INVALID_ARGUMENT\"}}"),
+            Reply::new(403, "{\"error\":{\"status\":\"PERMISSION_DENIED\"}}"),
+        ]);
+        let verifier = super::google(&Rc::new(Http::new()), &server.base);
+        let key = join(&["AI", "zaSy0123456789abcdefghijklmnopqrstuvwx"]);
+        let outcomes: Vec<_> = (0..4).map(|_| check(&verifier, &key)).collect();
+        assert_eq!(outcomes, [Status::Active, Status::Inactive, Status::Error, Status::Error]);
+        let first = &server.requests()[0];
+        assert_eq!(first.request_line, "GET /v1beta/models HTTP/1.1");
+        assert_eq!(first.header("x-goog-api-key"), Some(key.as_str()));
+        assert!(!first.request_line.contains(&key), "the key must not be in the URL");
+    }
+
+    #[test]
+    fn ai_and_google_rules_are_routed_narrowly() {
+        assert!(super::openai_key("openai-api-key") && super::openai_key("kingfisher.openai.3"));
+        assert!(!super::openai_key("kingfisher.azureopenai.1"));
+        assert!(super::anthropic_key("anthropic-api-key") && !super::anthropic_key("anthropic-admin-api-key"));
+        assert!(!super::anthropic_key("kingfisher.anthropic.2"));
+        assert!(super::google_key("gcp-api-key") && !super::google_key("kingfisher.gcp.3"));
     }
 }

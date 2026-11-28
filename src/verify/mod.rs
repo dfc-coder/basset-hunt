@@ -90,6 +90,21 @@ impl Engine {
                 verifier: Box::new(providers::stripe(&http, "https://api.stripe.com")),
             },
             Route {
+                provider: "openai",
+                matches: providers::openai_key,
+                verifier: Box::new(providers::openai(&http, "https://api.openai.com")),
+            },
+            Route {
+                provider: "anthropic",
+                matches: providers::anthropic_key,
+                verifier: Box::new(providers::anthropic(&http, "https://api.anthropic.com")),
+            },
+            Route {
+                provider: "google",
+                matches: providers::google_key,
+                verifier: Box::new(providers::google(&http, "https://generativelanguage.googleapis.com")),
+            },
+            Route {
                 provider: "aws",
                 matches: aws::aws_access_token,
                 verifier: Box::new(aws::sts(&http, "https://sts.amazonaws.com")),
