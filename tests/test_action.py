@@ -72,6 +72,13 @@ class Install(unittest.TestCase):
         self.assertNotEqual(run.returncode, 0)
         self.assertFalse((self.root / "escaped").exists())
 
+    def test_a_missing_release_fails_cleanly(self) -> None:
+        run = self.run_install()
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("could not download", run.stderr)
+        self.assertNotIn("Traceback", run.stderr)
+        self.assertFalse(self.dest.exists())
+
     def test_plain_http_is_refused(self) -> None:
         run = self.run_install(base="http://example.invalid/release")
         self.assertNotEqual(run.returncode, 0)

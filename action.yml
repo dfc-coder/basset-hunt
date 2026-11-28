@@ -35,7 +35,7 @@ runs:
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-        ACTION_REPOSITORY: ${{ github.action_repository }}
+        ACTION_REPOSITORY: ${{ github.action_repository || github.repository }}
         ACTION_PATH: ${{ github.action_path }}
         RUNNER_OS_NAME: ${{ runner.os }}
         RUNNER_ARCH_NAME: ${{ runner.arch }}

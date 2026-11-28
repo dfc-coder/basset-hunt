@@ -21,6 +21,7 @@ jobs:
       - run: python3 tests/test_iam.py
       - run: python3 vendor/secrets_scanner/scripts/validate_kingfisher_sanitization.py
       - run: python3 tests/test_bench_gate.py
+      - run: python3 tests/test_action.py
       - run: python3 tests/e2e.py target/release/basset
       - name: Scan pull request range
         if: github.event_name == 'pull_request'

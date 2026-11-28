@@ -28,8 +28,11 @@ MAX_BYTES = 128 * 1024 * 1024
 def fetch(url: str) -> bytes:
     if not url.startswith(("https://", "file://")):
         sys.exit(f"refusing non-HTTPS download: {url.split('://')[0]}")
-    with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 (scheme checked above)
-        data = response.read(MAX_BYTES + 1)
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:  # noqa: S310 (scheme checked above)
+            data = response.read(MAX_BYTES + 1)
+    except (OSError, ValueError) as error:
+        sys.exit(f"could not download {url.rsplit('/', 1)[-1]}: {error}")
     if len(data) > MAX_BYTES:
         sys.exit("download exceeds the size limit")
     return data
