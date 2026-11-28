@@ -88,7 +88,7 @@ pub(crate) fn expand(input: &[u8], max_depth: u32, byte_budget: &mut usize) -> V
                 }
             }
         }
-        bytes_left -= layer.segments.iter().map(|s| s.decoded_range.len()).sum::<usize>();
+        bytes_left -= layer.bytes.len();
         segments_left -= layer.segments.len();
         let finished = layer.segments.is_empty() || layer.truncated;
         if !layer.segments.is_empty() || layer.truncated {
@@ -160,8 +160,9 @@ impl DecodeBuilder<'_> {
 
     /// Stores `scratch[..decoded_len]` as a segment unless it is noise or over budget.
     fn accept(&mut self, decoded_len: usize, start: usize, kind: &str) -> bool {
+        let separator = usize::from(!self.document.segments.is_empty());
         let remaining = self.byte_limit.saturating_sub(self.decoded_bytes);
-        if decoded_len > remaining {
+        if decoded_len + separator > remaining {
             self.document.truncated = true;
             return false;
         }
@@ -191,7 +192,7 @@ impl DecodeBuilder<'_> {
             input_start: start,
             chain: kind.to_owned(),
         });
-        self.decoded_bytes += decoded_len;
+        self.decoded_bytes += decoded_len + separator;
         true
     }
 }
