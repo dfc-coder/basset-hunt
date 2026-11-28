@@ -194,6 +194,7 @@ impl Http {
         Self::with_limits(REQUEST_TIMEOUT, REQUESTS_PER_SECOND, BURST)
     }
 
+    #[cfg(test)]
     pub(crate) fn with_timeout(timeout: Duration) -> Self {
         Self::with_limits(timeout, REQUESTS_PER_SECOND, BURST)
     }
