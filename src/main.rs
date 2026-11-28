@@ -1,3 +1,4 @@
+mod archive;
 mod baseline;
 mod decode;
 mod evidence;
@@ -39,6 +40,9 @@ struct Cli {
     /// Maximum nested decoding layers for encoded content (0 disables decoding).
     #[arg(long, global = true, default_value_t = 5)]
     max_decode_depth: u32,
+    /// Maximum nested archive levels to open (0 disables archive scanning).
+    #[arg(long, global = true, default_value_t = 3)]
+    max_archive_depth: u32,
     /// Add validated detection rules from a TOML file to the bundled catalog.
     #[arg(long, global = true, value_name = "FILE")]
     rules: Option<PathBuf>,
@@ -110,6 +114,8 @@ pub struct Audit<W> {
     max_age: u64,
     limit: u64,
     max_decode_depth: u32,
+    max_archive_depth: u32,
+    entry: Option<String>,
     out: W,
     sarif: Option<sarif::Writer>,
     baseline_writer: Option<(PathBuf, baseline::Writer)>,
@@ -149,13 +155,58 @@ impl<W: Write> Audit<W> {
 
     fn document_selected(&mut self, loc: Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
         self.documents += 1;
-        self.process_bytes(&loc, bytes, added, None)?;
+        if added.is_none() && self.max_archive_depth > 0 && archive::detect(bytes).is_some() {
+            return self.scan_archive(&loc, bytes, "", 0, &mut archive::Budget::new());
+        }
+        self.scan_content(&loc, bytes, added)
+    }
+
+    fn scan_archive(
+        &mut self,
+        loc: &Location<'_>,
+        bytes: &[u8],
+        prefix: &str,
+        depth: u32,
+        budget: &mut archive::Budget,
+    ) -> Result<()> {
+        let Some(kind) = archive::detect(bytes).filter(|_| depth < self.max_archive_depth) else {
+            return Ok(());
+        };
+        let limit = self.limit;
+        let stop = archive::for_each(kind, bytes, budget, &mut |name, data, budget| {
+            let entry = match (name, prefix) {
+                (Some(name), "") => name.to_owned(),
+                (Some(name), prefix) => format!("{prefix}!{name}"),
+                (None, "") => "(gzip)".to_owned(),
+                (None, prefix) => prefix.to_owned(),
+            };
+            if depth + 1 < self.max_archive_depth && archive::detect(&data).is_some() {
+                let nested = if name.is_none() && prefix.is_empty() { "" } else { &entry };
+                return self.scan_archive(loc, &data, nested, depth + 1, budget);
+            }
+            if data.len() as u64 > limit {
+                return self.skip(loc, &format!("archive entry {entry} exceeds --max-bytes"));
+            }
+            self.documents += 1;
+            self.entry = Some(entry);
+            let result = self.scan_content(loc, &data, None);
+            self.entry = None;
+            result
+        })?;
+        if let Some(reason) = stop {
+            self.skip(loc, &format!("{reason} in {}", if prefix.is_empty() { loc.path } else { prefix }))?;
+        }
+        Ok(())
+    }
+
+    fn scan_content(&mut self, loc: &Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
+        self.process_bytes(loc, bytes, added, None)?;
         let layers = decode::expand(bytes, self.max_decode_depth);
         for layer in &layers {
-            self.process_bytes(&loc, &layer.bytes, added, Some(&layer.segments))?;
+            self.process_bytes(loc, &layer.bytes, added, Some(&layer.segments))?;
         }
         if layers.iter().any(|layer| layer.truncated) {
-            self.skip(&loc, "encoded content limits")?;
+            self.skip(loc, "encoded content limits")?;
         }
         Ok(())
     }
@@ -215,12 +266,16 @@ impl<W: Write> Audit<W> {
                 }
             }
             self.candidates += 1;
+            let identity = match &self.entry {
+                Some(entry) => format!("{}!{entry}", loc.path),
+                None => loc.path.to_owned(),
+            };
             if let Some((_, baseline)) = &mut self.baseline_writer {
-                baseline.add(&hit.rule_id, loc.path, line, column)?;
+                baseline.add(&hit.rule_id, &identity, line, column)?;
                 continue;
             }
             if let Some(baseline) = &self.baseline_filter {
-                if baseline.contains(&hit.rule_id, loc.path, line, column)? {
+                if baseline.contains(&hit.rule_id, &identity, line, column)? {
                     self.baselined += 1;
                     continue;
                 }
@@ -231,7 +286,7 @@ impl<W: Write> Audit<W> {
             if self.verified_only && status != "verified" { continue; }
             let metadata = FindingMetadata {
                 encoding: encoding.map(str::to_owned),
-                archive_entry: None,
+                archive_entry: self.entry.clone(),
             };
             if let Some(sarif) = &mut self.sarif {
                 let was_truncated = sarif.is_truncated();
@@ -387,7 +442,8 @@ fn run() -> Result<u8> {
     let now = match evidence::now() { Ok(now) => now, Err(error) => return preflight_failure(error, sarif_output) };
     let mut audit = Audit {
         engine, key, inventory, verified_only, now, max_age: cli.max_age_seconds,
-        limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth, out: BufWriter::new(io::stdout().lock()),
+        limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
+        max_archive_depth: cli.max_archive_depth, entry: None, out: BufWriter::new(io::stdout().lock()),
         sarif: sarif_output.then(sarif::Writer::default),
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
         baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0,

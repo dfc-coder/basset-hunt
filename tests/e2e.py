@@ -1,5 +1,6 @@
 """Run against the compiled CLI. All credential-shaped values are synthetic."""
 import base64
+import gzip
 import hashlib
 import hmac
 import json
@@ -107,6 +108,15 @@ def main() -> None:
     percent_findings = scan("stdin", data=f"comment\nq={percent_token}\n", code=1)
     assert any(row["line"] == 2 and row["encoding"] == "percent" for row in percent_findings)
     scan("stdin", "--max-decode-depth", "0", data=f"q={percent_token}\n")
+    gz_input = gzip.compress(encoded_plain)
+    gz_run = subprocess.run([BIN, "stdin", "--name", "sample.gz"], input=gz_input,
+                            capture_output=True, env=ENV)
+    assert gz_run.returncode == 1 and TOKEN.encode() not in gz_run.stdout + gz_run.stderr
+    gz_rows = [json.loads(line) for line in gz_run.stdout.splitlines()]
+    assert any(r["line"] == 2 and r["archive_entry"] == "(gzip)" for r in gz_rows)
+    gz_off = subprocess.run([BIN, "stdin", "--max-archive-depth", "0"], input=gz_input,
+                            capture_output=True, env=ENV)
+    assert gz_off.returncode == 0 and not gz_off.stdout
     url_payload = encoded_plain + b"\xfb"
     url_token = base64.urlsafe_b64encode(url_payload).decode()
     url_findings = scan("stdin", data=f"https://example.invalid/path/{url_token}\n", code=1)
