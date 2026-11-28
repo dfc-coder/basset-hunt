@@ -22,7 +22,7 @@ printf '%s\n' 'ordinary configuration' | basset stdin --name deployment.env
 
 Git history mode requires a full local clone. It scans regular-file versions reachable from all local refs, including fetched branches, tags and detached HEAD. It reads raw blobs and scans each distinct (path, blob) once, including files later deleted. The revision is one commit containing that version, not necessarily the original introduction. Staged mode reads the changed index blobs even when the working copy differs. Submodules need their own scan. Git LFS pointer files contain only pointers; scan the materialized LFS assets separately.
 
-`basset git-range` requires locally available base and head commits in a non-shallow repository. It fails incomplete on shallow history rather than treating a truncated history boundary as a root commit. It scans added lines in non-merge commits reachable from head but not base, using full blob context to detect multiline secrets. Merge commits themselves are omitted, matching TruffleHog v3.100.1; a secret introduced only while resolving a merge conflict is not covered by this mode. Use `basset git` for a separate full-history audit. Range output defaults to JSONL; `--format sarif` emits SARIF 2.1.0 with generic messages and location-only fingerprints, never matched values or inventory fingerprints. Result URIs are repository-relative; `%SRCROOT%` records the checkout's `file://` base URI, so protect SARIF artifacts if the local checkout path is sensitive. Partial SARIF retains available findings and marks the invocation unsuccessful.
+`basset git-range` requires locally available base and head commits in a non-shallow repository. It fails incomplete on shallow history rather than treating a truncated history boundary as a root commit. It scans added lines in non-merge commits reachable from head but not base, using full blob context to detect multiline secrets. Binary blobs, including compressed archives added in the range, have no line map: `git-range` reports them as incomplete (exit 2) instead of opening them, while `basset git` opens supported archives. Merge commits themselves are omitted, matching TruffleHog v3.100.1; a secret introduced only while resolving a merge conflict is not covered by this mode. Use `basset git` for a separate full-history audit. Range output defaults to JSONL; `--format sarif` emits SARIF 2.1.0 with generic messages and location-only fingerprints, never matched values or inventory fingerprints. Result URIs are repository-relative; `%SRCROOT%` records the checkout's `file://` base URI, so protect SARIF artifacts if the local checkout path is sensitive. Partial SARIF retains available findings and marks the invocation unsuccessful.
 
 ## Detection and triage
 
@@ -47,6 +47,8 @@ Stdout carries one JSON object per finding. Stderr carries coverage diagnostics.
 | 0 | Scan completed with zero findings matching the selected filter |
 | 1 | One or more findings matched the filter |
 | 2 | Input, configuration or coverage error. Earlier output can be partial |
+
+Exit 2 takes precedence over exit 1: a scan that finds secrets but could not fully read its input exits 2, never 1. Findings already found are still printed, and the stderr summary reports `reported`. A pipeline that treats 2 as an infrastructure failure must still read stdout.
 
 ### Accepting reviewed historical findings with a baseline
 

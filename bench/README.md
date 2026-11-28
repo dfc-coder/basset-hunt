@@ -35,6 +35,8 @@ Un hallazgo cuenta si coincide con la ruta y la línea etiquetadas. Varias regla
 
 ## Línea base v0.1.0
 
+> Histórica: es anterior a la compilación diferida, a la decodificación y a los archivos comprimidos. Las cifras de tiempo y memoria de esta sección ya no describen el binario actual; las vigentes están en «Compilación diferida» y «Repos reales».
+
 Informe del job `benchmark` de la ejecución [45943494163](https://github.com/dfc-coder/basset-hunt/actions/runs/45943494163), para el commit `d2c4626`, en un runner `ubuntu-latest`. El gate falla en `recall[api-key]`, `recall[token]` y el tiempo.
 
 ### Recall by family
@@ -109,3 +111,15 @@ Estas cifras locales incluyen el arranque y un escaneo pequeño; no reemplazan e
 ### Reproducibilidad y limitaciones
 
 Los casos de RSA son claves válidas y los casos AWS contienen access key ID y secret access key sintéticos. Los valores usan aleatoriedad determinista con semilla; no son credenciales reales. Las métricas funcionales son reproducibles; tiempo y memoria dependen del runner. Esta línea base corresponde al corpus de la semilla 1 y versiones fijadas indicadas arriba.
+
+## Repos reales (medición local, sin TruffleHog)
+
+Escaneo de historial completo con `basset git` (release) y `gitleaks git --redact`, en Linux x86_64, tres ejecuciones por caso (el tiempo varió menos de 0,02 s). TruffleHog no estaba instalado, así que no hay comparación con él. No se compararon los hallazgos entre herramientas: solo tiempo y memoria. Son repositorios privados del autor y no se publican sus nombres ni sus salidas.
+
+| Repo | Commits | Pack | Basset (s / MB RSS) | Gitleaks (s / MB RSS) |
+|---|---:|---:|---:|---:|
+| pequeño | 99 | 9 MB | 0,27 / 24 | 1,03 / 64 |
+| mediano (incluye `vendor/`) | 56 | 5 MB | 1,15 / 163 | 23,2 / 69 |
+| grande | 1.376 | 37 MiB | 0,35 / 47 | 0,50 / 60 |
+
+Antes de cambiar el recorrido del historial, Basset lanzaba un `git diff-tree` por commit y en el repo grande tardaba 1,65 s (3,3 veces Gitleaks, por encima del objetivo de 2×). Ahora usa una sola llamada a `git log --raw -m`, y la salida JSONL es byte por byte idéntica en los tres repos y en un repo sintético con commits vacíos, un merge y una ruta con salto de línea. Sigue pendiente un escenario sintético de miles de commits.
