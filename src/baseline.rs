@@ -33,8 +33,14 @@ pub(crate) struct Filter {
     entries: BTreeSet<Entry>,
 }
 
-fn location_fingerprint(rule: &str, path: &str, line: usize, column: usize) -> Result<String> {
-    let fingerprint = super::sarif::location_fingerprint(rule, path, line, column)?;
+fn location_fingerprint(
+    rule: &str,
+    path: &str,
+    entry: Option<&str>,
+    line: usize,
+    column: usize,
+) -> Result<String> {
+    let fingerprint = super::sarif::location_fingerprint(rule, path, entry, line, column)?;
     let digest = fingerprint
         .strip_prefix("sha256:")
         .context("invalid internal location fingerprint")?;
@@ -102,22 +108,30 @@ impl Filter {
         &self,
         rule: &str,
         path: &str,
+        entry: Option<&str>,
         line: usize,
         column: usize,
     ) -> Result<bool> {
         let entry = Entry {
             rule: rule.to_owned(),
-            location_fingerprint: location_fingerprint(rule, path, line, column)?,
+            location_fingerprint: location_fingerprint(rule, path, entry, line, column)?,
         };
         Ok(self.entries.contains(&entry))
     }
 }
 
 impl Writer {
-    pub(crate) fn add(&mut self, rule: &str, path: &str, line: usize, column: usize) -> Result<()> {
+    pub(crate) fn add(
+        &mut self,
+        rule: &str,
+        path: &str,
+        entry: Option<&str>,
+        line: usize,
+        column: usize,
+    ) -> Result<()> {
         self.entries.insert(Entry {
             rule: rule.to_owned(),
-            location_fingerprint: location_fingerprint(rule, path, line, column)?,
+            location_fingerprint: location_fingerprint(rule, path, entry, line, column)?,
         });
         Ok(())
     }

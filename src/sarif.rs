@@ -62,7 +62,7 @@ impl Writer {
         }
 
         let fingerprint = location_fingerprint(
-            rule_id, location.path, location.line, location.column,
+            rule_id, location.path, None, location.line, location.column,
         )?;
         self.rules
             .entry(rule_id.to_owned())
@@ -125,10 +125,16 @@ impl Writer {
 pub(crate) fn location_fingerprint(
     rule_id: &str,
     path: &str,
+    entry: Option<&str>,
     line: usize,
     column: usize,
 ) -> Result<String> {
-    let identity = serde_json::to_vec(&("basset/v1", rule_id, path, line, column))?;
+    // Without an archive entry the identity keeps its original shape, so existing
+    // baselines stay valid. JSON delimits each field, so `a!b` cannot alias `a` + `b`.
+    let identity = match entry {
+        None => serde_json::to_vec(&("basset/v1", rule_id, path, line, column))?,
+        Some(entry) => serde_json::to_vec(&("basset/v1", rule_id, path, entry, line, column))?,
+    };
     Ok(format!("sha256:{}", hex::encode(Sha256::digest(identity))))
 }
 
@@ -168,7 +174,7 @@ fn file_uri_root(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{FindingLocation, Writer};
+    use super::{FindingLocation, Writer, location_fingerprint};
     use serde_json::Value;
 
     #[test]
@@ -219,6 +225,20 @@ mod tests {
             repeat.results[0]["partialFingerprints"],
             result["partialFingerprints"]
         );
+    }
+
+    #[test]
+    fn location_fingerprint_keeps_path_only_value_and_separates_entries() {
+        let pinned = "sha256:dc0da2418d4aac0c7fc77c288fe228643fb1195877b53350676da804211173b9";
+        assert_eq!(location_fingerprint("rule", "a.txt", None, 3, 4).unwrap(), pinned);
+
+        let plain = location_fingerprint("rule", "a", None, 3, 4).unwrap();
+        let entry = location_fingerprint("rule", "a", Some("b"), 3, 4).unwrap();
+        let other = location_fingerprint("rule", "a", Some("c"), 3, 4).unwrap();
+        let looks_like_entry = location_fingerprint("rule", "a!b", None, 3, 4).unwrap();
+        assert_ne!(plain, entry);
+        assert_ne!(entry, other);
+        assert_ne!(entry, looks_like_entry);
     }
 
     #[test]

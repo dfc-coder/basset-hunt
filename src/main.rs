@@ -266,16 +266,13 @@ impl<W: Write> Audit<W> {
                 }
             }
             self.candidates += 1;
-            let identity = match &self.entry {
-                Some(entry) => format!("{}!{entry}", loc.path),
-                None => loc.path.to_owned(),
-            };
+            let entry = self.entry.as_deref();
             if let Some((_, baseline)) = &mut self.baseline_writer {
-                baseline.add(&hit.rule_id, &identity, line, column)?;
+                baseline.add(&hit.rule_id, loc.path, entry, line, column)?;
                 continue;
             }
             if let Some(baseline) = &self.baseline_filter {
-                if baseline.contains(&hit.rule_id, &identity, line, column)? {
+                if baseline.contains(&hit.rule_id, loc.path, entry, line, column)? {
                     self.baselined += 1;
                     continue;
                 }
