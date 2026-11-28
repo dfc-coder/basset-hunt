@@ -10,7 +10,7 @@ use crate::{Audit, Location};
 
 const COMMIT_MARK: u8 = 1;
 const FIELD_SEPARATOR: u8 = 0x1f;
-const FORMAT: &str = "--format=%x01%H%x1f%N%x1f%B";
+const FORMAT: &str = "--format=%x01%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%N%x1f%B";
 
 /// Scans the metadata of every commit selected by `selection` with one Git process.
 pub(super) fn scan<W: Write>(
@@ -26,9 +26,11 @@ pub(super) fn scan<W: Write>(
     metadata(repo, &args, |mut reader| {
         while let Some((record, oversized)) = read_record(&mut reader, limit)? {
             let record = record.strip_prefix(&[COMMIT_MARK]).unwrap_or(&record);
-            let mut fields = record.splitn(3, |&byte| byte == FIELD_SEPARATOR);
+            let mut fields = record.splitn(5, |&byte| byte == FIELD_SEPARATOR);
             let oid = std::str::from_utf8(fields.next().unwrap_or_default())?;
             ensure!(is_oid(oid), "invalid commit ID");
+            let author = fields.next().unwrap_or_default();
+            let committer = fields.next().unwrap_or_default();
             let notes = fields.next().unwrap_or_default();
             let message = fields.next().unwrap_or_default();
             if oversized {
@@ -37,6 +39,8 @@ pub(super) fn scan<W: Write>(
                 audit.skip(&loc, "commit metadata exceeds --max-bytes")?;
                 continue;
             }
+            document(audit, source, oid, "author", author)?;
+            document(audit, source, oid, "committer", committer)?;
             document(audit, source, oid, "notes", notes)?;
             document(audit, source, oid, "message", message)?;
         }

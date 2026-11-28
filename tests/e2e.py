@@ -128,6 +128,24 @@ def commit_metadata() -> None:
         commit_file(repo, "d.txt", "long message\n" + "x" * 3000)
         scan("git", str(repo), "--max-bytes", "1024", code=2)
 
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        init_repo(repo)
+        base = commit_file(repo, "a.txt", "seed")
+        (repo / "b.txt").write_text("ordinary content\n")
+        git(repo, "add", "--", "b.txt")
+        identity = {**os.environ, "GIT_AUTHOR_NAME": f"dev {TOKEN}",
+                    "GIT_COMMITTER_EMAIL": f"{TOKEN}@invalid.local"}
+        subprocess.run(["git", "-C", str(repo), "commit", "-qm", "identity"], env=identity, check=True)
+        head = git(repo, "rev-parse", "HEAD")
+        found = scan("git", str(repo), code=1)
+        assert {(r["location"]["revision"], r["field"], r["line"]) for r in found if r.get("field")} == {
+            (head, "author", 1), (head, "committer", 1)}, found
+        assert {r["location"]["path"] for r in found} == {f"{head}:author", f"{head}:committer"}
+        ranged = scan("git-range", str(repo), "--base", base, "--head", head, code=1)
+        assert {r["field"] for r in ranged} == {"author", "committer"}
+        scan("git-range", str(repo), "--base", head, "--head", head, code=2)
+
 
 def main() -> None:
     startup_budget()
