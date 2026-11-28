@@ -50,6 +50,23 @@ Stdout carries one JSON object per finding. Stderr carries coverage diagnostics.
 
 Exit 2 takes precedence over exit 1: a scan that finds secrets but could not fully read its input exits 2, never 1. Findings already found are still printed, and the stderr summary reports `reported`. A pipeline that treats 2 as an infrastructure failure must still read stdout.
 
+### Encoded content and archives
+
+Basset also scans content hidden behind one or more encodings and inside archives, always in memory: nothing is ever extracted to disk, so an entry named `../../etc/passwd` is only a label in the finding.
+
+```bash
+basset fs ./image.tar                         # docker save, tar, tar.gz, zip, gzip
+basset fs ./service --max-decode-depth 0      # skip Base64, hex and percent decoding
+basset fs ./service --max-archive-depth 1     # open archives but not archives inside them
+basset stdin --max-archive-depth 0 < image.tgz
+```
+
+- **Decoding:** Base64 (standard and URL-safe), hexadecimal and percent-encoding, nested up to `--max-decode-depth` layers (default 5, `0` disables). Findings carry an `encoding` field such as `base64>hex` and point to the outermost encoded segment.
+- **Archives:** zip, tar and gzip are detected by their content, not their extension, and may be nested up to `--max-archive-depth` levels (default 3, `0` disables). Findings carry `archive_entry`, for example `0a1b2c/layer.tar!app/config`. Directories, links and special files are skipped; a corrupt or unreadable archive makes the run incomplete.
+- **Limits, shared by one top-level file and everything inside it:** 64 MiB of expanded bytes, 10,000 archive entries, and 8 MiB of decoded bytes (`--max-bytes` still caps each document). Reaching a limit keeps the findings already reported, marks the run incomplete and exits 2.
+- **Uncompressed tar:** its entries are plain bytes, so the raw scan can still report a secret in it, without `archive_entry`, even when `--max-archive-depth 0` is set.
+- **Git:** `basset git` opens archives stored in history. `basset git-range` reports an archive added in the range as incomplete instead.
+
 ### Accepting reviewed historical findings with a baseline
 
 A baseline accepts only findings whose detector and location fingerprint match an entry. Generate one after reviewing the existing findings:
@@ -71,7 +88,7 @@ Matched entries are omitted and counted as `baselined` in the stderr summary. Ne
 
 Fingerprints are location-based, not value-based. Moving a finding to a different path or line makes it new; replacing a value at the exact same detector/path/line/column can still match the existing entry. Review baseline changes carefully, and regenerate it only from findings that have been explicitly accepted.
 
-Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it (maximum 256 MiB). Export records stream independently; raw stdin is one bounded document. Oversized documents and detector truncation mark the run incomplete. Directory scans include hidden files and inspect regular files only, skipping symlinks and .git entries. Archives and model weights are not recursively decoded. Use a stable local snapshot when scanning a concurrently changing directory.
+Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it (maximum 256 MiB). Export records stream independently; raw stdin is one bounded document. Oversized documents and detector truncation mark the run incomplete. Directory scans include hidden files and inspect regular files only, skipping symlinks and .git entries. Model weights are not decoded; see below for encoded content and archives. Use a stable local snapshot when scanning a concurrently changing directory.
 
 ## Inventory-backed verification
 
