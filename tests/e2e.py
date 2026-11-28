@@ -14,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import zipfile
 
 BIN = Path(sys.argv[1]).resolve()
 TOKEN = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
@@ -155,6 +156,35 @@ def main() -> None:
     off = subprocess.run([BIN, "stdin", "--max-archive-depth", "0"], input=gzip.compress(image),
                          capture_output=True, env=ENV)
     assert off.returncode == 0 and not off.stdout, "--max-archive-depth 0 must not open archives"
+    def make_zip(files: dict[str, bytes], method: int = zipfile.ZIP_DEFLATED) -> bytes:
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w", method) as archive:
+            for name, data in files.items():
+                archive.writestr(name, data)
+        return buffer.getvalue()
+
+    inner_zip = make_zip({"deep/config": encoded_plain})
+    outer_zip = make_zip({"readme.txt": b"hello", "bundle.zip": inner_zip}, zipfile.ZIP_STORED)
+    plain_zip = make_zip({"app/config": encoded_plain})
+    run = subprocess.run([BIN, "stdin", "--name", "x.zip"], input=plain_zip, capture_output=True, env=ENV)
+    assert run.returncode == 1 and TOKEN.encode() not in run.stdout + run.stderr
+    assert any(r["line"] == 2 and r["archive_entry"] == "app/config"
+               for r in map(json.loads, run.stdout.splitlines()))
+    run = subprocess.run([BIN, "stdin"], input=outer_zip, capture_output=True, env=ENV)
+    assert run.returncode == 1
+    assert any(r["archive_entry"] == "bundle.zip!deep/config"
+               for r in map(json.loads, run.stdout.splitlines()))
+    for depth, code in (("1", 0), ("0", 0), ("2", 1)):
+        run = subprocess.run([BIN, "stdin", "--max-archive-depth", depth], input=outer_zip,
+                             capture_output=True, env=ENV)
+        assert run.returncode == code, (depth, run.returncode, run.stderr)
+    with tempfile.TemporaryDirectory() as zip_dir:
+        (Path(zip_dir) / "bundle.zip").write_bytes(plain_zip)
+        files = scan("fs", zip_dir, code=1)
+        assert any(r["location"]["path"].endswith("bundle.zip") and r["archive_entry"] == "app/config"
+                   for r in files)
+    broken = subprocess.run([BIN, "stdin"], input=plain_zip[:-12], capture_output=True, env=ENV)
+    assert broken.returncode == 2, "a truncated zip must be incomplete, never clean"
     # The decoded-bytes budget belongs to the whole archive, not to each entry.
     chunk = base64.b64encode(b"ordinary text line\n" * 55000).decode().encode()
     many = make_tar({f"part{i}.txt": chunk for i in range(12)})

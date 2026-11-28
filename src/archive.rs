@@ -10,6 +10,7 @@ pub(crate) const MAX_ENTRIES: usize = 10_000;
 pub(crate) enum Kind {
     Gzip,
     Tar,
+    Zip,
 }
 
 /// Shared by a top-level document and everything expanded from it.
@@ -44,6 +45,9 @@ pub(crate) fn detect(bytes: &[u8]) -> Option<Kind> {
     if bytes.starts_with(&[0x1f, 0x8b, 0x08]) {
         return Some(Kind::Gzip);
     }
+    if bytes.starts_with(b"PK\x03\x04") {
+        return Some(Kind::Zip);
+    }
     (bytes.get(257..262) == Some(b"ustar")).then_some(Kind::Tar)
 }
 
@@ -66,6 +70,7 @@ pub(crate) fn for_each(
             }
         }
         Kind::Tar => return for_each_tar(bytes, budget, visit),
+        Kind::Zip => return for_each_zip(bytes, budget, visit),
     }
     Ok(None)
 }
@@ -88,6 +93,34 @@ fn for_each_tar(
         }
         let name = entry.path().map(|path| path.to_string_lossy().into_owned());
         let Ok(name) = name else { return Ok(Some("unreadable archive")) };
+        match budget.read(&mut entry) {
+            Ok(data) => visit(Some(&name), data, budget)?,
+            Err(reason) => return Ok(Some(reason)),
+        }
+    }
+    Ok(None)
+}
+
+/// Encrypted or unsupported entries make the walk incomplete instead of silently clean.
+fn for_each_zip(
+    bytes: &[u8],
+    budget: &mut Budget,
+    visit: &mut dyn FnMut(Option<&str>, Vec<u8>, &mut Budget) -> Result<()>,
+) -> Result<Option<&'static str>> {
+    let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else {
+        return Ok(Some("unreadable archive"));
+    };
+    for index in 0..archive.len() {
+        let Ok(mut entry) = archive.by_index(index) else { return Ok(Some("unreadable archive")) };
+        if !entry.is_file() {
+            continue;
+        }
+        if let Err(reason) = budget.take_entry() {
+            return Ok(Some(reason));
+        }
+        let Ok(name) = entry.name().map(|name| name.into_owned()) else {
+            return Ok(Some("unreadable archive"));
+        };
         match budget.read(&mut entry) {
             Ok(data) => visit(Some(&name), data, budget)?,
             Err(reason) => return Ok(Some(reason)),
@@ -165,6 +198,58 @@ mod tests {
         let mut small = Budget { bytes_left: 4, entries_left: 10 };
         let stop = for_each(Kind::Tar, &packed, &mut small, &mut |_, _, _| Ok(())).unwrap();
         assert_eq!(stop, Some("expanded bytes limit"));
+    }
+
+    fn zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, data) in entries {
+            writer.start_file(*name, options).unwrap();
+            writer.write_all(data).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn zip_entries_are_named_skip_directories_and_share_the_budget() {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        writer.add_directory("dir/", options).unwrap();
+        writer.start_file("dir/a.txt", options).unwrap();
+        writer.write_all(b"one").unwrap();
+        writer.start_file("../../etc/passwd", options).unwrap();
+        writer.write_all(b"two").unwrap();
+        let packed = writer.finish().unwrap().into_inner();
+        assert!(matches!(detect(&packed), Some(Kind::Zip)));
+
+        let mut seen = Vec::new();
+        let stop = for_each(Kind::Zip, &packed, &mut Budget::new(), &mut |name, data, _| {
+            seen.push((name.map(str::to_owned), data));
+            Ok(())
+        })
+        .unwrap();
+        assert!(stop.is_none());
+        assert_eq!(seen, vec![
+            (Some("dir/a.txt".to_owned()), b"one".to_vec()),
+            (Some("../../etc/passwd".to_owned()), b"two".to_vec()),
+        ]);
+
+        let mut few = Budget { bytes_left: 100, entries_left: 1 };
+        let stop = for_each(Kind::Zip, &packed, &mut few, &mut |_, _, _| Ok(())).unwrap();
+        assert_eq!(stop, Some("archive entry limit"));
+        let mut small = Budget { bytes_left: 4, entries_left: 10 };
+        let stop = for_each(Kind::Zip, &packed, &mut small, &mut |_, _, _| Ok(())).unwrap();
+        assert_eq!(stop, Some("expanded bytes limit"));
+    }
+
+    #[test]
+    fn corrupt_zip_is_unreadable_not_clean() {
+        let mut packed = zip(&[("a.txt", b"hello hello hello")]);
+        let len = packed.len();
+        packed.truncate(len - 10);
+        let stop = for_each(Kind::Zip, &packed, &mut Budget::new(), &mut |_, _, _| Ok(())).unwrap();
+        assert_eq!(stop, Some("unreadable archive"));
     }
 
     #[test]

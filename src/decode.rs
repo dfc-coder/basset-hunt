@@ -506,7 +506,7 @@ mod tests {
         let inner = STANDARD.encode(b"synthetic token payload");
         let outer = STANDARD.encode(inner.as_bytes());
         let input = format!("line\nTOKEN={outer}");
-        let layers = super::expand(input.as_bytes(), 5, &mut MAX_DECODED_BYTES);
+        let layers = super::expand(input.as_bytes(), 5, &mut { MAX_DECODED_BYTES });
         assert_eq!(layers.len(), 2);
         let last = &layers[1].segments[0];
         assert_eq!(layers[1].bytes[last.decoded_range.clone()], *b"synthetic token payload");
@@ -519,8 +519,8 @@ mod tests {
     fn depth_limits_the_number_of_layers() {
         let inner = STANDARD.encode(b"synthetic token payload");
         let outer = STANDARD.encode(inner.as_bytes());
-        assert!(super::expand(outer.as_bytes(), 0, &mut MAX_DECODED_BYTES).is_empty());
-        assert_eq!(super::expand(outer.as_bytes(), 1, &mut MAX_DECODED_BYTES).len(), 1);
+        assert!(super::expand(outer.as_bytes(), 0, &mut { MAX_DECODED_BYTES }).is_empty());
+        assert_eq!(super::expand(outer.as_bytes(), 1, &mut { MAX_DECODED_BYTES }).len(), 1);
     }
 
     #[test]
@@ -532,7 +532,7 @@ mod tests {
         assert_eq!(found.segments[0].column, 5);
 
         let outer = STANDARD.encode(hex_token.as_bytes());
-        let layers = super::expand(format!("x {outer}").as_bytes(), 5, &mut MAX_DECODED_BYTES);
+        let layers = super::expand(format!("x {outer}").as_bytes(), 5, &mut { MAX_DECODED_BYTES });
         assert_eq!(layers.len(), 2);
         assert_eq!(layers[1].segments[0].chain, "base64>hex");
         assert_eq!(layers[1].segments[0].column, 3);
@@ -556,7 +556,7 @@ mod tests {
         assert_eq!(&found.bytes[found.segments[0].decoded_range.clone()], b"url=password=synthetic value&x=1");
 
         let outer = STANDARD.encode(b"password%3Dsynthetic%20value");
-        let layers = super::expand(format!("k {outer}").as_bytes(), 5, &mut MAX_DECODED_BYTES);
+        let layers = super::expand(format!("k {outer}").as_bytes(), 5, &mut { MAX_DECODED_BYTES });
         assert_eq!(layers[1].segments[0].chain, "base64>percent");
     }
 
