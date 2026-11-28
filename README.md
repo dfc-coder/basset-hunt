@@ -326,7 +326,7 @@ These numbers measure the corpus, not your repositories. The corpus is synthetic
 - **SARIF for commit metadata has no file location** (see Commit metadata), so some viewers may not show those results.
 - **Windows is covered by the end-to-end suite in CI. macOS and arm64 builds are compiled and smoke-tested** (they report the full rule catalog) but do not run the end-to-end suite.
 - **The detection engine is a patched copy of `secrets_scanner` 0.2.3** kept in `vendor/`; the patch is proposed upstream.
-- **Not assessed:** fuzzing of the decoders and diff parsers, regular-expression denial of service in custom rules beyond the size limits, and conformance with any security standard. This is a scanner, not a certification.
+- **Security assessment scope.** Parsers were fuzzed with seeded mutation (not coverage-guided) and the binary was tested against hostile inputs; see `docs/security-assessment.md` for evidence, findings and what was not covered. Nothing here is a certification or a claim of OWASP compliance.
 
 ## Development and license
 
