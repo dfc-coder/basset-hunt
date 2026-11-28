@@ -185,6 +185,23 @@ def main() -> None:
                    for r in files)
     broken = subprocess.run([BIN, "stdin"], input=plain_zip[:-12], capture_output=True, env=ENV)
     assert broken.returncode == 2, "a truncated zip must be incomplete, never clean"
+    # Limits: a finding found before the limit is kept and the analysis is incomplete (exit 2).
+    bomb_tar = make_tar({"first.txt": encoded_plain, "bomb.gz": gzip.compress(bytes(70 * 1024 * 1024), 1)})
+    run = subprocess.run([BIN, "stdin"], input=bomb_tar, capture_output=True, env=ENV)
+    assert run.returncode == 2, run.returncode
+    assert b"expanded bytes limit" in run.stderr
+    assert any(r["archive_entry"] == "first.txt" for r in map(json.loads, run.stdout.splitlines()))
+    assert TOKEN.encode() not in run.stdout + run.stderr
+    run = subprocess.run([BIN, "stdin"], input=gzip.compress(make_tar({f"f{i}": b"x" for i in range(10_001)})),
+                         capture_output=True, env=ENV)
+    assert run.returncode == 2 and b"archive entry limit" in run.stderr, run.stderr[:200]
+    with tempfile.TemporaryDirectory() as cwd:
+        run = subprocess.run([BIN, "stdin"], input=make_tar({"../../escape/passwd": encoded_plain}),
+                             capture_output=True, env=ENV, cwd=cwd)
+        assert run.returncode == 1
+        assert any(r["archive_entry"] == "../../escape/passwd" for r in map(json.loads, run.stdout.splitlines()))
+        assert not (Path(cwd) / "escape").exists() and not (Path(cwd).parent.parent / "escape").exists()
+        assert list(Path(cwd).iterdir()) == [], "archive entries must never be written to disk"
     # The decoded-bytes budget belongs to the whole archive, not to each entry.
     chunk = base64.b64encode(b"ordinary text line\n" * 55000).decode().encode()
     many = make_tar({f"part{i}.txt": chunk for i in range(12)})
