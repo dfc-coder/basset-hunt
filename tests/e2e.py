@@ -96,6 +96,13 @@ def main() -> None:
     double_findings = scan("stdin", data=f"comment\nTOKEN={double_token}\n", code=1)
     assert any(row["line"] == 2 and row["encoding"] == "base64>base64" for row in double_findings)
     scan("stdin", "--max-decode-depth", "1", data=f"comment\nTOKEN={double_token}\n")
+    hex_token = encoded_plain.hex()
+    hex_findings = scan("stdin", data=f"comment\nTOKEN={hex_token}\n", code=1)
+    assert any(row["line"] == 2 and row["encoding"] == "hex" for row in hex_findings)
+    nested = base64.b64encode(hex_token.encode()).decode()
+    nested_findings = scan("stdin", data=f"comment\nTOKEN={nested}\n", code=1)
+    assert any(row["line"] == 2 and row["encoding"] == "base64>hex" for row in nested_findings)
+    scan("stdin", "--max-decode-depth", "0", data=f"TOKEN={hex_token}\n")
     url_payload = encoded_plain + b"\xfb"
     url_token = base64.urlsafe_b64encode(url_payload).decode()
     url_findings = scan("stdin", data=f"https://example.invalid/path/{url_token}\n", code=1)

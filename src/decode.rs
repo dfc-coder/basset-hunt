@@ -5,7 +5,7 @@ use base64::{DecodeSliceError, Engine as _};
 
 pub(crate) const MAX_DECODED_BYTES: usize = 8 * 1024 * 1024;
 pub(crate) const MAX_BASE64_SEGMENTS: usize = 4096;
-const MIN_BASE64_CHARS: usize = 16;
+const MIN_ENCODED_CHARS: usize = 16;
 const SEPARATOR: u8 = b'\n';
 
 pub(crate) struct Segment {
@@ -33,6 +33,8 @@ struct Position {
 }
 
 impl Position {
+    const START: Self = Self { line: 1, column: 1, column_utf16: 1, utf8_remaining: 0 };
+
     fn advance(&mut self, byte: u8) {
         if byte == b'\n' {
             self.line += 1;
@@ -115,7 +117,7 @@ struct DecodeBuilder<'a> {
 
 impl DecodeBuilder<'_> {
     fn try_candidate(&mut self, start: usize, end: usize, position: Position) -> bool {
-        if end - start < MIN_BASE64_CHARS {
+        if end - start < MIN_ENCODED_CHARS {
             return true;
         }
         let remaining = self.byte_limit.saturating_sub(self.decoded_bytes);
@@ -140,6 +142,12 @@ impl DecodeBuilder<'_> {
                 return false;
             }
         };
+        self.accept(decoded_len, start, position, "base64")
+    }
+
+    /// Stores `scratch[..decoded_len]` as a segment unless it is noise or over budget.
+    fn accept(&mut self, decoded_len: usize, start: usize, position: Position, kind: &str) -> bool {
+        let remaining = self.byte_limit.saturating_sub(self.decoded_bytes);
         if decoded_len > remaining {
             self.document.truncated = true;
             return false;
@@ -167,7 +175,7 @@ impl DecodeBuilder<'_> {
             column: position.column,
             column_utf16: position.column_utf16,
             input_start: start,
-            chain: "base64".to_owned(),
+            chain: kind.to_owned(),
         });
         self.decoded_bytes += decoded_len;
         true
@@ -198,12 +206,7 @@ fn decode_with_limits(input: &[u8], byte_limit: usize, segment_limit: usize) -> 
             truncated: false,
         },
     };
-    let mut position = Position {
-        line: 1,
-        column: 1,
-        column_utf16: 1,
-        utf8_remaining: 0,
-    };
+    let mut position = Position::START;
     let mut index = 0usize;
 
     while index < input.len() {
@@ -263,7 +266,47 @@ fn decode_with_limits(input: &[u8], byte_limit: usize, segment_limit: usize) -> 
         }
     }
 
+    if !builder.document.truncated {
+        scan_hex(&mut builder);
+    }
     builder.document
+}
+
+/// Hex candidates are whole alphanumeric words made only of hex digits.
+fn scan_hex(builder: &mut DecodeBuilder<'_>) {
+    let input = builder.input;
+    let mut position = Position::START;
+    let mut index = 0usize;
+    while index < input.len() {
+        if !input[index].is_ascii_alphanumeric() {
+            position.advance(input[index]);
+            index += 1;
+            continue;
+        }
+        let start = index;
+        let start_position = position;
+        while index < input.len() && input[index].is_ascii_alphanumeric() {
+            position.advance(input[index]);
+            index += 1;
+        }
+        let word = &input[start..index];
+        if word.len() < MIN_ENCODED_CHARS
+            || word.len() % 2 != 0
+            || !word.iter().all(u8::is_ascii_hexdigit)
+        {
+            continue;
+        }
+        let decoded_len = word.len() / 2;
+        if builder.scratch.len() < decoded_len {
+            builder.scratch.resize(decoded_len, 0);
+        }
+        if hex::decode_to_slice(word, &mut builder.scratch[..decoded_len]).is_err() {
+            continue;
+        }
+        if !builder.accept(decoded_len, start, start_position, "hex") {
+            break;
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -418,5 +461,29 @@ mod tests {
         let outer = STANDARD.encode(inner.as_bytes());
         assert!(super::expand(outer.as_bytes(), 0).is_empty());
         assert_eq!(super::expand(outer.as_bytes(), 1).len(), 1);
+    }
+
+    #[test]
+    fn decodes_hex_words_and_nested_base64_then_hex() {
+        let hex_token = hex::encode(b"synthetic token payload");
+        let found = base64_layer(format!("KEY={hex_token}").as_bytes());
+        assert_eq!(found.segments.len(), 1);
+        assert_eq!(found.segments[0].chain, "hex");
+        assert_eq!(found.segments[0].column, 5);
+
+        let outer = STANDARD.encode(hex_token.as_bytes());
+        let layers = super::expand(format!("x {outer}").as_bytes(), 5);
+        assert_eq!(layers.len(), 2);
+        assert_eq!(layers[1].segments[0].chain, "base64>hex");
+        assert_eq!(layers[1].segments[0].column, 3);
+    }
+
+    #[test]
+    fn ignores_odd_short_embedded_and_binary_hex() {
+        assert!(base64_layer(b"abcdef012345678").segments.is_empty());
+        assert!(base64_layer(format!("zz{}", hex::encode(b"synthetic payload")).as_bytes())
+            .segments.iter().all(|s| s.chain != "hex"));
+        assert!(base64_layer(hex::encode([0xffu8, 0xfe, 0x00, 0x01, 0x80, 0x81, 0x90, 0x91]).as_bytes())
+            .segments.is_empty());
     }
 }
