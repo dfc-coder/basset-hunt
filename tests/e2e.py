@@ -160,6 +160,32 @@ def commit_metadata() -> None:
         scan("git-range", str(repo), "--base", head, "--head", head, code=2)
 
 
+def octopus_merge() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        init_repo(repo)
+        (repo / "f.txt").write_text("one\ntwo\n")
+        git(repo, "add", "--", "f.txt")
+        git(repo, "commit", "-qm", "base")
+        base = git(repo, "rev-parse", "HEAD")
+        for branch in ("b1", "b2"):
+            git(repo, "switch", "-qc", branch, base)
+            commit_file(repo, f"{branch}.txt", f"add {branch}")
+        git(repo, "switch", "-q", "main")
+        git(repo, "merge", "--no-ff", "--no-commit", "-q", "b1", "b2")
+        (repo / "f.txt").write_text(f"one\ntwo\nTOKEN={TOKEN}\n")
+        git(repo, "add", "--", "f.txt")
+        git(repo, "commit", "-qm", "octopus merge")
+        head = git(repo, "rev-parse", "HEAD")
+        assert len(git(repo, "rev-list", "--parents", "-n", "1", head).split()) == 4, "not an octopus"
+
+        found = scan("git-range", str(repo), "--base", base, "--head", head, code=1)
+        merged = [r for r in found if r["location"]["revision"] == head]
+        assert [(r["location"]["path"], r["line"]) for r in merged] == [("f.txt", 3)], found
+        for branch in ("b1", "b2"):
+            assert all(r["location"]["path"] != f"{branch}.txt" for r in found), "imports must not be reported"
+
+
 def main() -> None:
     startup_budget()
     binary_throughput()
@@ -820,6 +846,7 @@ def main() -> None:
         assert gap and all(r["location"]["revision"] == merge_gap_head for r in gap), gap
         assert all(r["location"]["path"] == conflict_file.name and r["line"] >= 2 for r in gap), gap
     commit_metadata()
+    octopus_merge()
     print("CLI integration checks passed")
 
 
