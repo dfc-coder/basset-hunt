@@ -13,6 +13,9 @@ pub(crate) struct Segment {
     pub(crate) line: usize,
     pub(crate) column: usize,
     pub(crate) column_utf16: usize,
+    pub(crate) input_start: usize,
+    /// Encodings from the outermost to the innermost, e.g. `base64>hex`.
+    pub(crate) chain: String,
 }
 
 pub(crate) struct Document {
@@ -64,8 +67,40 @@ impl Position {
     }
 }
 
-pub(crate) fn base64(input: &[u8]) -> Document {
-    decode_with_limits(input, MAX_DECODED_BYTES, MAX_BASE64_SEGMENTS)
+/// Decodes `input` into layers, each one decoded from the previous layer.
+/// Segments report the position of the outermost encoded segment in `input`.
+pub(crate) fn expand(input: &[u8], max_depth: u32) -> Vec<Document> {
+    let mut layers: Vec<Document> = Vec::new();
+    let mut bytes_left = MAX_DECODED_BYTES;
+    let mut segments_left = MAX_BASE64_SEGMENTS;
+    for _ in 0..max_depth {
+        let source = layers.last().map_or(input, |parent| parent.bytes.as_slice());
+        let mut layer = decode_with_limits(source, bytes_left, segments_left);
+        if let Some(parent) = layers.last() {
+            for segment in &mut layer.segments {
+                let origin = parent
+                    .segments
+                    .iter()
+                    .find(|origin| origin.decoded_range.contains(&segment.input_start));
+                if let Some(origin) = origin {
+                    segment.line = origin.line;
+                    segment.column = origin.column;
+                    segment.column_utf16 = origin.column_utf16;
+                    segment.chain = format!("{}>{}", origin.chain, segment.chain);
+                }
+            }
+        }
+        bytes_left -= layer.segments.iter().map(|s| s.decoded_range.len()).sum::<usize>();
+        segments_left -= layer.segments.len();
+        let finished = layer.segments.is_empty() || layer.truncated;
+        if !layer.segments.is_empty() || layer.truncated {
+            layers.push(layer);
+        }
+        if finished {
+            break;
+        }
+    }
+    layers
 }
 
 struct DecodeBuilder<'a> {
@@ -131,6 +166,8 @@ impl DecodeBuilder<'_> {
             line: position.line,
             column: position.column,
             column_utf16: position.column_utf16,
+            input_start: start,
+            chain: "base64".to_owned(),
         });
         self.decoded_bytes += decoded_len;
         true
@@ -262,8 +299,12 @@ mod tests {
     use base64::Engine as _;
     use base64::engine::general_purpose::{STANDARD, URL_SAFE};
 
+    fn base64_layer(input: &[u8]) -> super::Document {
+        decode_with_limits(input, MAX_DECODED_BYTES, MAX_BASE64_SEGMENTS)
+    }
+
     fn decoded(bytes: &[u8]) -> Vec<Vec<u8>> {
-        let document = super::base64(bytes);
+        let document = base64_layer(bytes);
         document
             .segments
             .iter()
@@ -295,13 +336,13 @@ mod tests {
     fn finds_assignment_values_and_url_path_segments() {
         let standard = STANDARD.encode(b"synthetic token payload");
         let assignment = format!("TOKEN={standard}");
-        let found = super::base64(assignment.as_bytes());
+        let found = base64_layer(assignment.as_bytes());
         assert_eq!(found.segments.len(), 1);
         assert_eq!(found.segments[0].column, 7);
 
         let url_payload = URL_SAFE.encode(b"synthetic token payload");
         let path = format!("host/path/{url_payload}");
-        let found = super::base64(path.as_bytes());
+        let found = base64_layer(path.as_bytes());
         assert!(found.segments.iter().any(|segment| {
             found.bytes[segment.decoded_range.clone()] == *b"synthetic token payload"
                 && segment.column == 11
@@ -312,7 +353,7 @@ mod tests {
     fn maps_line_and_utf16_column_of_encoded_segment() {
         let encoded = STANDARD.encode(b"synthetic token payload");
         let input = format!("\u{1f600} TOKEN={encoded}");
-        let found = super::base64(input.as_bytes());
+        let found = base64_layer(input.as_bytes());
         let segment = &found.segments[0];
         assert_eq!(segment.line, 1);
         assert_eq!(segment.column, 12);
@@ -344,7 +385,7 @@ mod tests {
     fn derived_document_keeps_separate_segment_ranges() {
         let first = STANDARD.encode(b"first synthetic payload");
         let second = STANDARD.encode(b"second synthetic payload");
-        let document = super::base64(format!("{first} {second}").as_bytes());
+        let document = base64_layer(format!("{first} {second}").as_bytes());
         assert_eq!(document.segments.len(), 2);
         assert_ne!(
             document.segments[0].decoded_range.end,
@@ -355,5 +396,27 @@ mod tests {
             b'\n'
         );
         assert!(!document.truncated);
+    }
+
+    #[test]
+    fn expands_nested_layers_with_chain_and_outer_position() {
+        let inner = STANDARD.encode(b"synthetic token payload");
+        let outer = STANDARD.encode(inner.as_bytes());
+        let input = format!("line\nTOKEN={outer}");
+        let layers = super::expand(input.as_bytes(), 5);
+        assert_eq!(layers.len(), 2);
+        let last = &layers[1].segments[0];
+        assert_eq!(layers[1].bytes[last.decoded_range.clone()], *b"synthetic token payload");
+        assert_eq!((last.line, last.column), (2, 7));
+        assert_eq!(last.chain, "base64>base64");
+        assert_eq!(layers[0].segments[0].chain, "base64");
+    }
+
+    #[test]
+    fn depth_limits_the_number_of_layers() {
+        let inner = STANDARD.encode(b"synthetic token payload");
+        let outer = STANDARD.encode(inner.as_bytes());
+        assert!(super::expand(outer.as_bytes(), 0).is_empty());
+        assert_eq!(super::expand(outer.as_bytes(), 1).len(), 1);
     }
 }

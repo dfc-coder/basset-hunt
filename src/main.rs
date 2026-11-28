@@ -36,6 +36,9 @@ struct Cli {
     /// Maximum bytes per document. Oversized inputs cause exit 2.
     #[arg(long, global = true, default_value_t = 8388608, value_parser = clap::value_parser!(u64).range(1..=268435456))]
     max_bytes: u64,
+    /// Maximum nested decoding layers for encoded content (0 disables decoding).
+    #[arg(long, global = true, default_value_t = 5)]
+    max_decode_depth: u32,
     /// Add validated detection rules from a TOML file to the bundled catalog.
     #[arg(long, global = true, value_name = "FILE")]
     rules: Option<PathBuf>,
@@ -106,6 +109,7 @@ pub struct Audit<W> {
     now: u64,
     max_age: u64,
     limit: u64,
+    max_decode_depth: u32,
     out: W,
     sarif: Option<sarif::Writer>,
     baseline_writer: Option<(PathBuf, baseline::Writer)>,
@@ -146,9 +150,11 @@ impl<W: Write> Audit<W> {
     fn document_selected(&mut self, loc: Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
         self.documents += 1;
         self.process_bytes(&loc, bytes, added, None)?;
-        let decoded = decode::base64(bytes);
-        self.process_bytes(&loc, &decoded.bytes, added, Some(&decoded.segments))?;
-        if decoded.truncated {
+        let layers = decode::expand(bytes, self.max_decode_depth);
+        for layer in &layers {
+            self.process_bytes(&loc, &layer.bytes, added, Some(&layer.segments))?;
+        }
+        if layers.iter().any(|layer| layer.truncated) {
             self.skip(&loc, "encoded content limits")?;
         }
         Ok(())
@@ -192,7 +198,7 @@ impl<W: Write> Audit<W> {
                     segment.line,
                     segment.column,
                     segment.column_utf16,
-                    Some("base64"),
+                    Some(segment.chain.as_str()),
                 ),
                 None => (hit.line, hit.col, hit.col_utf16, None),
             };
@@ -381,7 +387,7 @@ fn run() -> Result<u8> {
     let now = match evidence::now() { Ok(now) => now, Err(error) => return preflight_failure(error, sarif_output) };
     let mut audit = Audit {
         engine, key, inventory, verified_only, now, max_age: cli.max_age_seconds,
-        limit: cli.max_bytes, out: BufWriter::new(io::stdout().lock()),
+        limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth, out: BufWriter::new(io::stdout().lock()),
         sarif: sarif_output.then(sarif::Writer::default),
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
         baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0,

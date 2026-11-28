@@ -91,6 +91,11 @@ def main() -> None:
     encoded_token = base64.b64encode(encoded_plain).decode()
     encoded_findings = scan("stdin", data=f"comment\nTOKEN={encoded_token}\n", code=1)
     assert any(row["line"] == 2 and row["encoding"] == "base64" for row in encoded_findings)
+    scan("stdin", "--max-decode-depth", "0", data=f"comment\nTOKEN={encoded_token}\n")
+    double_token = base64.b64encode(encoded_token.encode()).decode()
+    double_findings = scan("stdin", data=f"comment\nTOKEN={double_token}\n", code=1)
+    assert any(row["line"] == 2 and row["encoding"] == "base64>base64" for row in double_findings)
+    scan("stdin", "--max-decode-depth", "1", data=f"comment\nTOKEN={double_token}\n")
     url_payload = encoded_plain + b"\xfb"
     url_token = base64.urlsafe_b64encode(url_payload).decode()
     url_findings = scan("stdin", data=f"https://example.invalid/path/{url_token}\n", code=1)
