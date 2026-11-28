@@ -74,16 +74,29 @@ impl Writer {
         if let Some(archive_entry) = metadata.archive_entry.as_deref() {
             properties["archive_entry"] = json!(archive_entry);
         }
-        self.results.push(json!({
-            "ruleId": rule_id,
-            "level": "warning",
-            "message": { "text": "Potential secret detected." },
-            "locations": [{
+        // Commit metadata is not a file: name the commit and field, and keep the line in properties.
+        let sarif_location = match metadata.field.as_deref() {
+            Some(field) => {
+                properties["field"] = json!(field);
+                properties["line"] = json!(location.line.max(1));
+                json!({ "logicalLocations": [{
+                    "name": field,
+                    "fullyQualifiedName": location.path,
+                    "kind": "member"
+                }] })
+            }
+            None => json!({
                 "physicalLocation": {
                     "artifactLocation": { "uri": uri_path(location.path, false), "uriBaseId": SRCROOT },
                     "region": { "startLine": location.line.max(1), "startColumn": location.column.max(1) }
                 }
-            }],
+            }),
+        };
+        self.results.push(json!({
+            "ruleId": rule_id,
+            "level": "warning",
+            "message": { "text": "Potential secret detected." },
+            "locations": [sarif_location],
             "partialFingerprints": { "primaryLocationLineHash": fingerprint },
             "properties": properties
         }));
@@ -239,6 +252,32 @@ mod tests {
         assert_ne!(plain, entry);
         assert_ne!(entry, other);
         assert_ne!(entry, looks_like_entry);
+    }
+
+    #[test]
+    fn metadata_findings_use_a_logical_location_instead_of_an_artifact() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        let path = format!("{commit}:message");
+        let metadata = crate::FindingMetadata { field: Some("message".to_owned()), ..Default::default() };
+        let mut writer = Writer::default();
+        writer.add(
+            "rule", "Rule",
+            FindingLocation { path: &path, line: 3, column: 5, commit: Some(commit) },
+            &metadata,
+        ).expect("add finding");
+        let mut output = Vec::new();
+        writer.write(&mut output, true).expect("write SARIF");
+        let document: Value = serde_json::from_slice(&output).expect("parse SARIF");
+        let result = &document["runs"][0]["results"][0];
+        let location = &result["locations"][0];
+        assert!(location.get("physicalLocation").is_none(), "{location}");
+        assert_eq!(location["logicalLocations"][0]["name"], "message");
+        assert_eq!(location["logicalLocations"][0]["fullyQualifiedName"], path);
+        assert_eq!(result["message"]["text"], "Potential secret detected.");
+        assert_eq!(result["properties"]["field"], "message");
+        assert_eq!(result["properties"]["commit"], commit);
+        assert_eq!(result["properties"]["line"], 3);
+        assert!(result["partialFingerprints"]["primaryLocationLineHash"].is_string());
     }
 
     #[test]

@@ -50,6 +50,17 @@ Stdout carries one JSON object per finding. Stderr carries coverage diagnostics.
 
 Exit 2 takes precedence over exit 1: a scan that finds secrets but could not fully read its input exits 2, never 1. Findings already found are still printed, and the stderr summary reports `reported`. A pipeline that treats 2 as an infrastructure failure must still read stdout.
 
+### Commit metadata
+
+`basset git` and `basset git-range` also scan what is not in any file: the commit message, git notes (from every `refs/notes/*`), and the author and committer name and email. Each field is scanned as its own document. A finding names the commit and the field (`message`, `notes`, `author` or `committer`), with `location.path` set to `<commit>:<field>` and `line` counted inside that field; it never includes the field's text. `git-range` only covers commits in the range. A commit whose metadata exceeds `--max-bytes` is reported as incomplete (exit 2).
+
+```bash
+basset git ./service
+basset git-range ./service --base origin/main --head HEAD --format sarif
+```
+
+In SARIF, a metadata finding has a `logicalLocations` entry (`name` is the field, `fullyQualifiedName` is `<commit>:<field>`) and no `physicalLocation`; the line is in `properties.line`. Tools that only show results anchored to a file, GitHub code scanning among them, may not display these results, so keep the SARIF artifact too.
+
 ### Encoded content and archives
 
 Basset also scans content hidden behind one or more encodings and inside archives, always in memory: nothing is ever extracted to disk, so an entry named `../../etc/passwd` is only a label in the finding.

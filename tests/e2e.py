@@ -125,6 +125,19 @@ def commit_metadata() -> None:
         outside = scan("git-range", str(repo), "--base", clean, "--head", added, code=1)
         assert not any(r.get("field") == "notes" for r in outside)
 
+        sarif_run = subprocess.run(
+            [BIN, "git-range", str(repo), "--base", clean, "--head", added, "--format", "sarif"],
+            text=True, capture_output=True, env=ENV)
+        assert sarif_run.returncode == 1 and TOKEN not in sarif_run.stdout + sarif_run.stderr
+        results = json.loads(sarif_run.stdout)["runs"][0]["results"]
+        assert len(results) == 1, results
+        location = results[0]["locations"][0]
+        assert "physicalLocation" not in location
+        assert location["logicalLocations"][0]["name"] == "message"
+        assert location["logicalLocations"][0]["fullyQualifiedName"] == f"{added}:message"
+        assert results[0]["properties"]["field"] == "message" and results[0]["properties"]["line"] == 4
+        assert results[0]["message"]["text"] == "Potential secret detected."
+
         commit_file(repo, "d.txt", "long message\n" + "x" * 3000)
         scan("git", str(repo), "--max-bytes", "1024", code=2)
 
