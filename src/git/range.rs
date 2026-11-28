@@ -5,6 +5,7 @@ use std::str;
 
 use anyhow::{ensure, Context, Result};
 
+use super::combined::{parse_combined_ranges, parse_combined_raw};
 use super::{is_oid, metadata, Objects};
 use crate::{Audit, Location};
 
@@ -173,6 +174,52 @@ fn changes(repo: &Path, parent: Option<&str>, commit: &str) -> Result<Vec<Change
         }
         Ok(changes)
     })
+}
+
+/// Files whose merge result differs from every parent (`--cc` raw records).
+fn merge_changes(repo: &Path, commit: &str, parents: usize) -> Result<Vec<Change>> {
+    let args = [
+        "diff-tree", "--cc", "-r", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-relative",
+        "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--no-commit-id", commit, "--",
+    ];
+    metadata(repo, &args, |reader| {
+        let mut fields = reader.split(0);
+        let mut changes = Vec::new();
+        while let Some(header) = fields.next() {
+            let header = header?;
+            if header.is_empty() {
+                continue;
+            }
+            let path = fields.next().context("missing Git change path")??;
+            let header = str::from_utf8(&header).context("invalid Git change header")?;
+            let Some((new_mode, new_oid)) = parse_combined_raw(header, parents)? else {
+                continue;
+            };
+            ensure!(changes.len() < MAX_COMMIT_CHANGES, "commit has too many changed files");
+            changes.push(Change {
+                old_mode: String::new(),
+                new_mode,
+                old_oid: String::new(),
+                new_oid,
+                path,
+            });
+        }
+        Ok(changes)
+    })
+}
+
+fn combined_line_ranges(
+    repo: &Path,
+    commit: &str,
+    parents: usize,
+    path: &str,
+    max_bytes: u64,
+) -> Result<Vec<RangeInclusive<usize>>> {
+    let args = [
+        "diff-tree", "--cc", "-p", "--unified=0", "--no-commit-id", "--no-ext-diff", "--no-textconv",
+        "--no-renames", "--no-color", commit, "--", path,
+    ];
+    metadata(repo, &args, |mut reader| parse_combined_ranges(&mut reader, parents, max_bytes))
 }
 
 pub(super) fn parse_range(value: &str, prefix: char) -> Result<(usize, usize)> {
@@ -365,11 +412,14 @@ pub(crate) fn scan<W: std::io::Write>(
                 continue;
             }
         };
-        if parents.len() > 1 {
-            continue;
-        }
+        let merge = parents.len() > 1;
         let parent = parents.first().map(String::as_str);
-        let changes = match changes(&repo, parent, &commit) {
+        let listed = if merge {
+            merge_changes(&repo, &commit, parents.len())
+        } else {
+            changes(&repo, parent, &commit)
+        };
+        let changes = match listed {
             Ok(changes) => changes,
             Err(_) => {
                 let loc = Location {
@@ -446,7 +496,12 @@ pub(crate) fn scan<W: std::io::Write>(
                     }
                 }
             }
-            let ranges = match line_ranges(&repo, parent, &commit, path, audit.limit) {
+            let mapped = if merge {
+                combined_line_ranges(&repo, &commit, parents.len(), path, audit.limit)
+            } else {
+                line_ranges(&repo, parent, &commit, path, audit.limit)
+            };
+            let ranges = match mapped {
                 Ok(ranges) if ranges.is_empty() => continue,
                 Ok(ranges) => ranges,
                 Err(_) => {

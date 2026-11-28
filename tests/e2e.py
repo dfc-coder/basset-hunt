@@ -815,8 +815,10 @@ def main() -> None:
         git(merge_gap_repo, "add", "--", conflict_file.name)
         git(merge_gap_repo, "commit", "-qm", "resolve merge with key")
         merge_gap_head = git(merge_gap_repo, "rev-parse", "HEAD")
-        assert scan("git-range", str(merge_gap_repo), "--base", merge_gap_base,
-                    "--head", merge_gap_head) == []
+        gap = scan("git-range", str(merge_gap_repo), "--base", merge_gap_base,
+                   "--head", merge_gap_head, code=1)
+        assert gap and all(r["location"]["revision"] == merge_gap_head for r in gap), gap
+        assert all(r["location"]["path"] == conflict_file.name and r["line"] >= 2 for r in gap), gap
     commit_metadata()
     print("CLI integration checks passed")
 

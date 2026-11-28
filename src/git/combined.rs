@@ -3,8 +3,6 @@
 //! A line of the merge result counts as added only when it is absent from every
 //! parent, that is, when every parent column carries `+`.
 
-#![allow(dead_code)] // wired into the range scan by the next commit
-
 use std::io::BufRead;
 use std::ops::RangeInclusive;
 
