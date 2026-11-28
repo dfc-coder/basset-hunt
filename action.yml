@@ -5,7 +5,7 @@ branding:
   color: blue
 inputs:
   version:
-    description: Release tag to install (vX.Y.Z). Defaults to the tag the Action itself was pinned to, so `uses: ...@v1.0.0` installs v1.0.0. Required when the Action is pinned by commit SHA or a branch. The download is verified against its published SHA-256 before it runs.
+    description: Release tag to install (vX.Y.Z). Defaults to the tag the Action itself was pinned to, so pinning the Action at v1.0.0 installs v1.0.0. Required when the Action is pinned by commit SHA or a branch. The download is verified against its published SHA-256 before it runs.
     default: ""
   path:
     description: Repository to scan.
