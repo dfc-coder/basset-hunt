@@ -40,6 +40,16 @@ pub(super) fn google_key(rule: &str) -> bool {
     matches!(rule, "gcp-api-key" | "kingfisher.gcp.1")
 }
 
+pub(super) fn npm_token(rule: &str) -> bool {
+    matches!(rule, "npm-access-token" | "kingfisher.npm.2")
+}
+
+/// Azure DevOps personal access tokens. Other Azure secrets need more than one value
+/// (tenant, account, client id) and are not verified.
+pub(super) fn azure_devops_pat(rule: &str) -> bool {
+    rule == "kingfisher.azure.devops.2"
+}
+
 /// Secret keys only: a publishable key is public by design.
 pub(super) fn stripe_key(rule: &str) -> bool {
     rule == "stripe-access-token"
@@ -136,6 +146,28 @@ pub(super) fn anthropic(http: &Rc<Http>, base: &str) -> Probe {
         auth: Auth::Header("x-api-key"),
         headers: &[("anthropic-version", "2023-06-01")],
         inactive: &[401],
+    }
+}
+
+pub(super) fn npm(http: &Rc<Http>, base: &str) -> Probe {
+    Probe {
+        http: Rc::clone(http),
+        url: format!("{base}/-/whoami"),
+        auth: Auth::Bearer,
+        headers: &[],
+        inactive: &[401],
+    }
+}
+
+/// A 401 can also mean a token whose scope excludes profiles, so it is an error. Only 203,
+/// the sign-in page served to an unauthenticated request, counts as the provider rejecting it.
+pub(super) fn azure_devops(http: &Rc<Http>, base: &str) -> Probe {
+    Probe {
+        http: Rc::clone(http),
+        url: format!("{base}/_apis/profile/profiles/me?api-version=7.1"),
+        auth: Auth::BasicToken,
+        headers: &[],
+        inactive: &[203],
     }
 }
 
@@ -362,5 +394,42 @@ mod tests {
         assert!(super::anthropic_key("anthropic-api-key") && !super::anthropic_key("anthropic-admin-api-key"));
         assert!(!super::anthropic_key("kingfisher.anthropic.2"));
         assert!(super::google_key("gcp-api-key") && !super::google_key("kingfisher.gcp.3"));
+    }
+    #[test]
+    fn npm_contract_and_outcomes() {
+        let server = Server::start(vec![Reply::new(200, "{\"username\":\"x\"}"), Reply::new(401, "{}"), Reply::new(502, "")]);
+        let verifier = super::npm(&Rc::new(Http::new()), &server.base);
+        let token = join(&["npm_", "0123456789abcdefghijklmnopqrstuvwxyz"]);
+        let outcomes: Vec<_> = (0..3).map(|_| check(&verifier, &token)).collect();
+        assert_eq!(outcomes, [Status::Active, Status::Inactive, Status::Error]);
+        let first = &server.requests()[0];
+        assert_eq!(first.request_line, "GET /-/whoami HTTP/1.1");
+        assert_eq!(first.header("authorization"), Some(format!("Bearer {token}").as_str()));
+    }
+
+    #[test]
+    fn azure_devops_uses_basic_auth_and_treats_401_as_ambiguous() {
+        let server = Server::start(vec![
+            Reply::new(200, "{\"id\":\"x\"}"),
+            Reply::new(203, "<html>sign in</html>"),
+            Reply::new(401, ""),
+            Reply::new(302, "").header("Location", "https://login.example.invalid/"),
+        ]);
+        let verifier = super::azure_devops(&Rc::new(Http::new()), &server.base);
+        let token = join(&["a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6", "q7r8s9t0u1v2w3x4y5z6"]);
+        let outcomes: Vec<_> = (0..4).map(|_| check(&verifier, &token)).collect();
+        assert_eq!(outcomes, [Status::Active, Status::Inactive, Status::Error, Status::Error]);
+        let first = &server.requests()[0];
+        assert_eq!(first.request_line, "GET /_apis/profile/profiles/me?api-version=7.1 HTTP/1.1");
+        use base64::Engine as _;
+        let expected = format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!(":{token}")));
+        assert_eq!(first.header("authorization"), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn npm_and_azure_rules_are_routed_narrowly() {
+        assert!(super::npm_token("npm-access-token") && super::npm_token("kingfisher.npm.2"));
+        assert!(super::azure_devops_pat("kingfisher.azure.devops.2"));
+        assert!(!super::azure_devops_pat("azure-ad-client-secret") && !super::azure_devops_pat("kingfisher.azure.1"));
     }
 }

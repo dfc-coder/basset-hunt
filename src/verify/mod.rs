@@ -4,8 +4,6 @@
 //! provider's official host only, never follows redirects, and reports failures
 //! as [`Status::Error`] without any detail: error text could echo the credential.
 
-#![allow(dead_code)] // the HTTP client is used as each provider verifier lands
-
 mod aws;
 mod providers;
 
@@ -103,6 +101,16 @@ impl Engine {
                 provider: "google",
                 matches: providers::google_key,
                 verifier: Box::new(providers::google(&http, "https://generativelanguage.googleapis.com")),
+            },
+            Route {
+                provider: "npm",
+                matches: providers::npm_token,
+                verifier: Box::new(providers::npm(&http, "https://registry.npmjs.org")),
+            },
+            Route {
+                provider: "azure",
+                matches: providers::azure_devops_pat,
+                verifier: Box::new(providers::azure_devops(&http, "https://app.vssps.visualstudio.com")),
             },
             Route {
                 provider: "aws",
