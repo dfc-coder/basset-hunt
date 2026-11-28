@@ -293,7 +293,7 @@ docker run --rm --network=none --read-only --user "$(id -u):$(id -g)" \
   -v "$PWD:/data:ro" basset:local git /data
 ```
 
-The same build and run commands work with Podman. For rootless Podman use `--userns=keep-id` with the user option to preserve host ownership. The runtime requires read access to the mounted files.
+The same build and run commands work with Podman. For rootless Podman use `--userns=keep-id` with the user option to preserve host ownership. The runtime requires read access to the mounted files. On a host with SELinux enforcing (Fedora, RHEL) the mount is denied and Git reports "not a git repository"; add `--security-opt label=disable` to the run command for a read-only scan, or `:z` to the volume if you accept relabeling the directory.
 
 ## Benchmark
 

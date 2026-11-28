@@ -40,6 +40,14 @@ jobs:
           path: basset.sarif
           if-no-files-found: warn
           retention-days: 14
+  container:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -t basset:local .
+      - run: docker run --rm --network=none basset:local rules
   windows:
     runs-on: windows-latest
     env:
