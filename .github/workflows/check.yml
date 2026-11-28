@@ -12,6 +12,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Validate the Action and workflow manifests
+        run: ruby -ryaml -e 'ARGV.each { |f| YAML.load_file(f) }' action.yml .github/workflows/*.yml
       - run: cargo build --release --locked
       - run: cargo test --locked
       - name: Test vendored scanner engine
