@@ -1,5 +1,7 @@
 # Basset Hunt
 
+<p align="center"><img src="docs/animated_basset_hunt_pulse_trail.gif" alt="Basset Hunt: un basset hound olfateando una llave enterrada" width="100%"></p>
+
 Basset Hunt is an open-source Rust CLI that detects exposed credentials in files, staged changes, and Git history, reports where they appear, and checks their status against a trusted inventory. Findings are JSON Lines with a detector ID, credential classification, path and line. Git findings include a repository, commit and blob. Optional owner inventory adds credential status, permissions and a rotation runbook.
 
 ## Quick start
