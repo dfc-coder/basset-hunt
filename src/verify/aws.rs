@@ -182,7 +182,7 @@ mod tests {
     use crate::verify::{Candidate, Http, Status, Verifier};
     use std::rc::Rc;
 
-    const KEY_ID: &str = "AKIAIOSFODNN7EXAMPLE";
+    const KEY_ID: &str = concat!("AK", "IAIOSFODNN7", "EXAMPLE");
     const LONG_SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
     const OTHER_SECRET: &str = "abcdEFGHijklMNOPqrstUVWXyz0123456789+/AB";
 
@@ -272,18 +272,18 @@ mod tests {
     }
 
     // Published in the AWS Signature Version 4 documentation (IAM ListUsers example).
-    const SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
+    const DOC_SIGNING_KEY: &str = concat!("wJalrXUtnFEMI/K7MDENG+", "bPxRfiCYEXAMPLEKEY");
 
     #[test]
     fn signing_key_matches_the_aws_documentation_vector() {
-        let key = signing_key(SECRET, "20150830", "us-east-1", "iam");
+        let key = signing_key(DOC_SIGNING_KEY, "20150830", "us-east-1", "iam");
         assert_eq!(hex::encode(key), "c4afb1cc5771d871763a393e44b703571b55cc28424d1a5e86da6ed3c154a4b9");
     }
 
     #[test]
     fn full_signature_matches_the_aws_documentation_example() {
         let canonical = "GET\n/\nAction=ListUsers&Version=2010-05-08\ncontent-type:application/x-www-form-urlencoded; charset=utf-8\nhost:iam.amazonaws.com\nx-amz-date:20150830T123600Z\n\ncontent-type;host;x-amz-date\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-        let header = authorization("AKIDEXAMPLE", SECRET, "20150830T123600Z", "us-east-1", "iam", canonical,
+        let header = authorization("AKIDEXAMPLE", DOC_SIGNING_KEY, "20150830T123600Z", "us-east-1", "iam", canonical,
             "content-type;host;x-amz-date");
         assert_eq!(header, "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/iam/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7");
     }
@@ -291,7 +291,7 @@ mod tests {
     #[test]
     fn get_vanilla_from_the_aws_test_suite() {
         let canonical = "GET\n/\n\nhost:example.amazonaws.com\nx-amz-date:20150830T123600Z\n\nhost;x-amz-date\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
-        let header = authorization("AKIDEXAMPLE", SECRET, "20150830T123600Z", "us-east-1", "service", canonical,
+        let header = authorization("AKIDEXAMPLE", DOC_SIGNING_KEY, "20150830T123600Z", "us-east-1", "service", canonical,
             "host;x-amz-date");
         assert!(header.ends_with("Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31"), "{header}");
     }

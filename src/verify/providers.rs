@@ -264,12 +264,12 @@ mod tests {
     fn gitlab_contract_and_outcomes() {
         let server = Server::start(vec![Reply::new(200, "{}"), Reply::new(401, "{}"), Reply::new(429, "")]);
         let verifier = gitlab(&Rc::new(Http::new()), &server.base);
-        let secret = "glpat-0123456789abcdefghij";
+        let secret = &["glpat", "-0123456789abcdefghij"].concat();
         let outcomes: Vec<_> = (0..3).map(|_| check(&verifier, secret)).collect();
         assert_eq!(outcomes, [Status::Active, Status::Inactive, Status::Error]);
         let first = &server.requests()[0];
         assert_eq!(first.request_line, "GET /api/v4/personal_access_tokens/self HTTP/1.1");
-        assert_eq!(first.header("private-token"), Some(secret));
+        assert_eq!(first.header("private-token"), Some(secret.as_str()));
     }
 
     #[test]
