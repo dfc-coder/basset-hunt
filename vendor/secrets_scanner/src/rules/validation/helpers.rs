@@ -1,5 +1,7 @@
 //! rules/validation/helpers.rs — Regex compilation and escaping helpers.
 
+// A smaller cache makes large rules thrash and fall back to the PikeVM (10x slower).
+const LAZY_DFA_CACHE_LIMIT: usize = 8 * 1024 * 1024;
 const REGEX_SIZE_LIMIT: usize = 100 * 1024 * 1024;
 
 /// Helper to compile a regex pattern using the scanner's standard builder.
@@ -139,9 +141,17 @@ fn build_regex(pattern: &str) -> Result<regex::Regex, regex::Error> {
 }
 
 fn build_bytes_regex(pattern: &str) -> Result<regex::bytes::Regex, regex::Error> {
-    let mut builder = regex::bytes::RegexBuilder::new(pattern);
-    builder.size_limit(REGEX_SIZE_LIMIT);
-    builder.build()
+    // ASCII classes keep the automata (and their per-thread caches) small, and
+    // `\w{50,1000}`-style rules fit the lazy DFA instead of falling back to the
+    // PikeVM. Patterns that need Unicode (`\p{L}`) are retried with it enabled.
+    let build = |unicode: bool| {
+        let mut builder = regex::bytes::RegexBuilder::new(pattern);
+        builder.size_limit(REGEX_SIZE_LIMIT);
+        builder.dfa_size_limit(LAZY_DFA_CACHE_LIMIT);
+        builder.unicode(unicode);
+        builder.build()
+    };
+    build(false).or_else(|_| build(true))
 }
 
 fn build_bytes_regex_set(patterns: &[String]) -> Result<regex::bytes::RegexSet, regex::Error> {

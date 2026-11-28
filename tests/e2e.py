@@ -65,8 +65,24 @@ def startup_budget() -> None:
         assert rss_mib < 100, f"2-byte stdin scan used {rss_mib:.1f} MiB RSS"
 
 
+def binary_throughput() -> None:
+    """Keyword-dense binary data must not push the regex engine into its slow fallback."""
+    import random
+
+    rng = random.Random(7)
+    words = [b"api_key=", b"password:", b"token ", b"secret=", b"Authorization: Bearer ", b"AKIA"]
+    data = b"".join(rng.randbytes(48) + rng.choice(words) for _ in range(130000))
+    started = time.perf_counter()
+    run = subprocess.run([BIN, "stdin", "--max-decode-depth", "0"], input=data,
+                         capture_output=True, env=ENV, timeout=60)
+    elapsed = time.perf_counter() - started
+    assert run.returncode in (0, 1), run.stderr
+    assert elapsed < 1.5, f"{len(data) >> 20} MiB of binary data took {elapsed:.1f}s"
+
+
 def main() -> None:
     startup_budget()
+    binary_throughput()
     assert scan("rules")[0]["compiled_rules"] >= 800
     catalog = scan("rules", "--list")
     assert len({r["id"] for r in catalog}) >= 800
