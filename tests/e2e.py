@@ -186,6 +186,25 @@ def octopus_merge() -> None:
             assert all(r["location"]["path"] != f"{branch}.txt" for r in found), "imports must not be reported"
 
 
+def offline_without_verify() -> None:
+    """A scan opens no socket unless --verify is set: a fake proxy must see no connection."""
+    import socket
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(8)
+    listener.settimeout(1.0)
+    proxy = f"http://127.0.0.1:{listener.getsockname()[1]}"
+    env = {**ENV, "ALL_PROXY": proxy, "HTTPS_PROXY": proxy, "HTTP_PROXY": proxy, "https_proxy": proxy}
+    run = subprocess.run([BIN, "stdin"], input=f"GITHUB_TOKEN={TOKEN}\n", text=True,
+                         capture_output=True, env=env)
+    assert run.returncode == 1 and TOKEN not in run.stdout + run.stderr
+    try:
+        listener.accept()
+    except socket.timeout:
+        return
+    raise AssertionError("a scan without --verify opened a network connection")
+
+
 def main() -> None:
     startup_budget()
     binary_throughput()
@@ -847,6 +866,7 @@ def main() -> None:
         assert all(r["location"]["path"] == conflict_file.name and r["line"] >= 2 for r in gap), gap
     commit_metadata()
     octopus_merge()
+    offline_without_verify()
     print("CLI integration checks passed")
 
 

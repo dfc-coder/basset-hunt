@@ -1,0 +1,283 @@
+//! Opt-in live verification of detected credentials.
+//!
+//! Nothing here runs unless the user passes `--verify`. A verifier talks to one
+//! provider's official host only, never follows redirects, and reports failures
+//! as [`Status::Error`] without any detail: error text could echo the credential.
+
+#![allow(dead_code)] // wired into the scan by --verify in the next commits
+
+use std::time::Duration;
+
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_BODY_BYTES: u64 = 8 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Status {
+    Active,
+    Inactive,
+    Error,
+    Unsupported,
+}
+
+impl Status {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Active => "active",
+            Self::Inactive => "inactive",
+            Self::Error => "error",
+            Self::Unsupported => "unsupported",
+        }
+    }
+}
+
+/// A detected value and the document it was found in.
+pub(crate) struct Candidate<'a> {
+    pub(crate) secret: &'a [u8],
+    pub(crate) document: &'a [u8],
+}
+
+/// Checks one provider's credentials against that provider's official endpoint.
+pub(crate) trait Verifier {
+    fn verify(&self, candidate: &Candidate<'_>) -> Status;
+}
+
+pub(crate) struct Response {
+    pub(crate) status: u16,
+    pub(crate) body: Vec<u8>,
+}
+
+/// Blocking HTTPS client with a hard timeout and no redirects.
+pub(crate) struct Http {
+    agent: ureq::Agent,
+}
+
+impl Http {
+    pub(crate) fn new() -> Self {
+        Self::with_timeout(REQUEST_TIMEOUT)
+    }
+
+    pub(crate) fn with_timeout(timeout: Duration) -> Self {
+        let config = ureq::Agent::config_builder()
+            .timeout_global(Some(timeout))
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .build();
+        Self { agent: config.into() }
+    }
+
+    pub(crate) fn get(&self, url: &str, headers: &[(&str, &str)]) -> Option<Response> {
+        let mut request = self.agent.get(url);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        Self::finish(request.call())
+    }
+
+    pub(crate) fn post(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Option<Response> {
+        let mut request = self.agent.post(url);
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        Self::finish(request.send(body))
+    }
+
+    /// Any transport failure, redirect or oversized body yields `None`; callers map it to `Error`.
+    fn finish(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Option<Response> {
+        let response = result.ok()?;
+        let status = response.status().as_u16();
+        if (300..400).contains(&status) {
+            return None;
+        }
+        let body = response
+            .into_body()
+            .with_config()
+            .limit(MAX_BODY_BYTES)
+            .read_to_vec()
+            .ok()?;
+        Some(Response { status, body })
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    //! A scripted HTTP server on the loopback interface for contract tests.
+
+    use std::io::{Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::{Arc, Mutex};
+    use std::thread::{self, JoinHandle};
+    use std::time::Duration;
+
+    #[derive(Clone, Debug)]
+    pub(crate) struct Recorded {
+        pub(crate) request_line: String,
+        pub(crate) headers: Vec<(String, String)>,
+        pub(crate) body: String,
+    }
+
+    impl Recorded {
+        pub(crate) fn header(&self, name: &str) -> Option<&str> {
+            self.headers
+                .iter()
+                .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.as_str())
+        }
+    }
+
+    pub(crate) struct Reply {
+        pub(crate) status: u16,
+        pub(crate) headers: Vec<(&'static str, String)>,
+        pub(crate) body: String,
+        pub(crate) delay: Duration,
+    }
+
+    impl Reply {
+        pub(crate) fn new(status: u16, body: &str) -> Self {
+            Self { status, headers: Vec::new(), body: body.to_owned(), delay: Duration::ZERO }
+        }
+        pub(crate) fn header(mut self, name: &'static str, value: &str) -> Self {
+            self.headers.push((name, value.to_owned()));
+            self
+        }
+        pub(crate) fn delayed(mut self, delay: Duration) -> Self {
+            self.delay = delay;
+            self
+        }
+    }
+
+    pub(crate) struct Server {
+        pub(crate) base: String,
+        pub(crate) seen: Arc<Mutex<Vec<Recorded>>>,
+        thread: Option<JoinHandle<()>>,
+    }
+
+    impl Server {
+        /// Answers one request per reply, in order, then stops.
+        pub(crate) fn start(replies: Vec<Reply>) -> Self {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
+            let base = format!("http://{}", listener.local_addr().expect("local address"));
+            let seen = Arc::new(Mutex::new(Vec::new()));
+            let log = Arc::clone(&seen);
+            let thread = thread::spawn(move || {
+                for reply in replies {
+                    let Ok((stream, _)) = listener.accept() else { return };
+                    serve(stream, &reply, &log);
+                }
+            });
+            Self { base, seen, thread: Some(thread) }
+        }
+
+        pub(crate) fn requests(&self) -> Vec<Recorded> {
+            if let Some(thread) = self.thread.as_ref() {
+                for _ in 0..200 {
+                    if thread.is_finished() {
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+            self.seen.lock().expect("request log").clone()
+        }
+    }
+
+    fn serve(mut stream: TcpStream, reply: &Reply, log: &Mutex<Vec<Recorded>>) {
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let mut data = Vec::new();
+        let mut chunk = [0u8; 1024];
+        let head_end = loop {
+            if let Some(position) = data.windows(4).position(|window| window == b"\r\n\r\n") {
+                break position + 4;
+            }
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => return,
+                Ok(count) => data.extend_from_slice(&chunk[..count]),
+            }
+        };
+        let head = String::from_utf8_lossy(&data[..head_end]).into_owned();
+        let mut lines = head.split("\r\n");
+        let request_line = lines.next().unwrap_or_default().to_owned();
+        let headers: Vec<(String, String)> = lines
+            .filter_map(|line| line.split_once(':'))
+            .map(|(name, value)| (name.trim().to_owned(), value.trim().to_owned()))
+            .collect();
+        let length = headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            .and_then(|(_, value)| value.parse::<usize>().ok())
+            .unwrap_or(0);
+        while data.len() < head_end + length {
+            match stream.read(&mut chunk) {
+                Ok(0) | Err(_) => break,
+                Ok(count) => data.extend_from_slice(&chunk[..count]),
+            }
+        }
+        let body = String::from_utf8_lossy(&data[head_end..]).into_owned();
+        log.lock().expect("request log").push(Recorded { request_line, headers, body });
+        thread::sleep(reply.delay);
+        let mut response = format!("HTTP/1.1 {} X\r\nConnection: close\r\nContent-Length: {}\r\n", reply.status, reply.body.len());
+        for (name, value) in &reply.headers {
+            response.push_str(&format!("{name}: {value}\r\n"));
+        }
+        response.push_str("\r\n");
+        response.push_str(&reply.body);
+        let _ = stream.write_all(response.as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::{Reply, Server};
+    use super::{Http, Status};
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn get_and_post_return_status_and_body_and_send_headers() {
+        let server = Server::start(vec![Reply::new(200, "{\"ok\":true}"), Reply::new(401, "nope")]);
+        let http = Http::new();
+        let got = http.get(&format!("{}/user", server.base), &[("Authorization", "Bearer abc")]).unwrap();
+        assert_eq!((got.status, got.body.as_slice()), (200, &b"{\"ok\":true}"[..]));
+        let posted = http.post(&format!("{}/x", server.base), &[("X-Test", "1")], "a=b").unwrap();
+        assert_eq!(posted.status, 401);
+        let seen = server.requests();
+        assert_eq!(seen[0].request_line, "GET /user HTTP/1.1");
+        assert_eq!(seen[0].header("authorization"), Some("Bearer abc"));
+        assert_eq!(seen[1].request_line, "POST /x HTTP/1.1");
+        assert_eq!(seen[1].body, "a=b");
+    }
+
+    #[test]
+    fn redirects_are_never_followed_and_count_as_errors() {
+        let target = Server::start(vec![Reply::new(200, "should not be reached")]);
+        let origin = Server::start(vec![
+            Reply::new(302, "").header("Location", &format!("{}/steal", target.base)),
+        ]);
+        let result = Http::new().get(&format!("{}/start", origin.base), &[("Authorization", "Bearer secret")]);
+        assert!(result.is_none());
+        assert!(target.seen.lock().unwrap().is_empty(), "the redirect target received a request");
+    }
+
+    #[test]
+    fn slow_servers_time_out_instead_of_hanging() {
+        let server = Server::start(vec![Reply::new(200, "late").delayed(Duration::from_secs(3))]);
+        let started = Instant::now();
+        let result = Http::with_timeout(Duration::from_millis(300)).get(&server.base, &[]);
+        assert!(result.is_none());
+        assert!(started.elapsed() < Duration::from_secs(2));
+    }
+
+    #[test]
+    fn unreachable_hosts_are_errors() {
+        let server = Server::start(Vec::new());
+        let base = server.base.clone();
+        drop(server);
+        assert!(Http::with_timeout(Duration::from_millis(500)).get(&base, &[]).is_none());
+    }
+
+    #[test]
+    fn status_names_are_stable() {
+        let names: Vec<_> = [Status::Active, Status::Inactive, Status::Error, Status::Unsupported]
+            .map(Status::as_str)
+            .to_vec();
+        assert_eq!(names, ["active", "inactive", "error", "unsupported"]);
+    }
+}

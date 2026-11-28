@@ -5,6 +5,7 @@ mod evidence;
 mod git;
 mod inputs;
 mod sarif;
+mod verify;
 
 use std::io::{self, BufWriter, Read, Write};
 use std::ops::RangeInclusive;
