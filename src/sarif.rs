@@ -74,6 +74,9 @@ impl Writer {
         if let Some(archive_entry) = metadata.archive_entry.as_deref() {
             properties["archive_entry"] = json!(archive_entry);
         }
+        if let Some(verification) = &metadata.verification {
+            properties["verification"] = json!({ "status": verification.status, "source": verification.source });
+        }
         // Commit metadata is not a file: name the commit and field, and keep the line in properties.
         let sarif_location = match metadata.field.as_deref() {
             Some(field) => {

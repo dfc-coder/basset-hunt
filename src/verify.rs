@@ -4,9 +4,15 @@
 //! provider's official host only, never follows redirects, and reports failures
 //! as [`Status::Error`] without any detail: error text could echo the credential.
 
-#![allow(dead_code)] // wired into the scan by --verify in the next commits
+#![allow(dead_code)] // the HTTP client is used as each provider verifier lands
 
+use std::collections::HashMap;
+use std::hash::BuildHasher;
+use std::hash::RandomState;
 use std::time::Duration;
+
+use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_BODY_BYTES: u64 = 8 * 1024;
@@ -33,12 +39,79 @@ impl Status {
 /// A detected value and the document it was found in.
 pub(crate) struct Candidate<'a> {
     pub(crate) secret: &'a [u8],
+    #[allow(dead_code)] // read by verifiers that need a second value from the same file
     pub(crate) document: &'a [u8],
 }
 
 /// Checks one provider's credentials against that provider's official endpoint.
 pub(crate) trait Verifier {
     fn verify(&self, candidate: &Candidate<'_>) -> Status;
+}
+
+struct Route {
+    provider: &'static str,
+    matches: fn(&str) -> bool,
+    verifier: Box<dyn Verifier>,
+}
+
+/// Routes findings to their provider's verifier and remembers answers for this run.
+pub(crate) struct Engine {
+    routes: Vec<Route>,
+    answers: HashMap<[u8; 32], Status>,
+    salt: [u64; 2],
+}
+
+impl Engine {
+    /// The live verifiers. Each provider joins as its verifier lands.
+    pub(crate) fn new() -> Self {
+        Self::with_routes(Vec::new())
+    }
+
+    fn with_routes(routes: Vec<Route>) -> Self {
+        let state = RandomState::new();
+        Self { routes, answers: HashMap::new(), salt: [state.hash_one(0u8), state.hash_one(1u8)] }
+    }
+
+    /// `Unsupported` families make no request. A value seen again in this run reuses the
+    /// answer, so the same secret in many commits costs one request; errors are retried.
+    pub(crate) fn check(&mut self, rule_id: &str, candidate: &Candidate<'_>) -> Status {
+        let Some(route) = self.routes.iter().find(|route| (route.matches)(rule_id)) else {
+            return Status::Unsupported;
+        };
+        let key = self.key(route.provider, candidate.secret);
+        if let Some(status) = self.answers.get(&key) {
+            return *status;
+        }
+        let status = route.verifier.verify(candidate);
+        if status != Status::Error {
+            self.answers.insert(key, status);
+        }
+        status
+    }
+
+    /// Salted so the table is useless outside this process; it is never printed.
+    fn key(&self, provider: &str, secret: &[u8]) -> [u8; 32] {
+        let mut digest = Sha256::new();
+        digest.update(self.salt[0].to_le_bytes());
+        digest.update(self.salt[1].to_le_bytes());
+        digest.update(provider.as_bytes());
+        digest.update([0]);
+        digest.update(secret);
+        digest.finalize().into()
+    }
+}
+
+/// Live activity is evidence of its own: it makes a finding `verified` even when the
+/// owner inventory does not know it. Any other outcome leaves the inventory's verdict.
+pub(crate) fn effective_status(inventory: &'static str, live: Status) -> &'static str {
+    if live == Status::Active { "verified" } else { inventory }
+}
+
+/// What `--verify` learned about a finding, and where the verdict came from.
+#[derive(Clone, Debug, Serialize)]
+pub(crate) struct Verification {
+    pub(crate) status: &'static str,
+    pub(crate) source: &'static str,
 }
 
 pub(crate) struct Response {
@@ -227,7 +300,7 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::testing::{Reply, Server};
-    use super::{Http, Status};
+    use super::{Candidate, Engine, Http, Route, Status, Verifier, effective_status};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -271,6 +344,65 @@ mod tests {
         let base = server.base.clone();
         drop(server);
         assert!(Http::with_timeout(Duration::from_millis(500)).get(&base, &[]).is_none());
+    }
+
+    struct Counting(std::rc::Rc<std::cell::Cell<usize>>, Status);
+
+    impl Verifier for Counting {
+        fn verify(&self, _: &Candidate<'_>) -> Status {
+            self.0.set(self.0.get() + 1);
+            self.1
+        }
+    }
+
+    fn engine(calls: &std::rc::Rc<std::cell::Cell<usize>>, answer: Status) -> Engine {
+        Engine::with_routes(vec![Route {
+            provider: "mock",
+            matches: |rule| rule.starts_with("mock-"),
+            verifier: Box::new(Counting(calls.clone(), answer)),
+        }])
+    }
+
+    fn candidate(secret: &[u8]) -> Candidate<'_> {
+        Candidate { secret, document: b"" }
+    }
+
+    #[test]
+    fn families_without_a_verifier_are_unsupported_and_make_no_call() {
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut engine = engine(&calls, Status::Active);
+        assert_eq!(engine.check("other-rule", &candidate(b"s")), Status::Unsupported);
+        assert_eq!(calls.get(), 0);
+        assert_eq!(Engine::new().check("github-pat", &candidate(b"s")), Status::Unsupported);
+    }
+
+    #[test]
+    fn the_same_value_is_verified_once_but_errors_are_retried() {
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut engine = engine(&calls, Status::Active);
+        for _ in 0..3 {
+            assert_eq!(engine.check("mock-a", &candidate(b"same")), Status::Active);
+        }
+        assert_eq!(calls.get(), 1);
+        assert_eq!(engine.check("mock-a", &candidate(b"other")), Status::Active);
+        assert_eq!(calls.get(), 2);
+
+        let errors = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut flaky = self::engine(&errors, Status::Error);
+        flaky.check("mock-a", &candidate(b"v"));
+        flaky.check("mock-a", &candidate(b"v"));
+        assert_eq!(errors.get(), 2, "an error is transient and must not be cached");
+    }
+
+    #[test]
+    fn live_activity_makes_a_finding_verified_and_nothing_else_does() {
+        assert_eq!(effective_status("unknown", Status::Active), "verified");
+        assert_eq!(effective_status("stale", Status::Active), "verified");
+        assert_eq!(effective_status("revoked", Status::Active), "verified");
+        for live in [Status::Inactive, Status::Error, Status::Unsupported] {
+            assert_eq!(effective_status("unknown", live), "unknown");
+            assert_eq!(effective_status("verified", live), "verified", "the owner inventory still counts");
+        }
     }
 
     #[test]

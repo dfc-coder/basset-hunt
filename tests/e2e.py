@@ -205,6 +205,19 @@ def offline_without_verify() -> None:
     raise AssertionError("a scan without --verify opened a network connection")
 
 
+def verify_flag() -> None:
+    plain = scan("stdin", data=f"GITHUB_TOKEN={TOKEN}\n", code=1)
+    assert all("verification" not in row for row in plain), "offline output must not change"
+    rows = scan("stdin", "--verify", data=f"GITHUB_TOKEN={TOKEN}\n", code=1)
+    assert rows and all(row["verification"] == {"status": "unsupported", "source": "live"} for row in rows), rows
+    # Only live-active or inventory-verified findings pass the verified filter.
+    scan("stdin", "--verify", "--results=verified", data=f"GITHUB_TOKEN={TOKEN}\n", code=0)
+    scan("stdin", "--verify", "--only-verified", data=f"GITHUB_TOKEN={TOKEN}\n", code=0)
+    refused = subprocess.run([BIN, "stdin", "--results=verified"], input="x", text=True,
+                             capture_output=True, env=ENV)
+    assert refused.returncode == 2 and "--inventory or --verify" in refused.stderr
+
+
 def main() -> None:
     startup_budget()
     binary_throughput()
@@ -867,6 +880,7 @@ def main() -> None:
     commit_metadata()
     octopus_merge()
     offline_without_verify()
+    verify_flag()
     print("CLI integration checks passed")
 
 

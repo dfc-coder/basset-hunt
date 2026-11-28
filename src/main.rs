@@ -35,6 +35,9 @@ struct Cli {
     results: Filter,
     #[arg(long, global = true)]
     only_verified: bool,
+    /// Ask each credential's provider whether it is still active. Sends the value to that provider only.
+    #[arg(long, global = true)]
+    verify: bool,
     /// Maximum bytes per document. Oversized inputs cause exit 2.
     #[arg(long, global = true, default_value_t = 8388608, value_parser = clap::value_parser!(u64).range(1..=268435456))]
     max_bytes: u64,
@@ -93,6 +96,9 @@ pub(crate) struct FindingMetadata {
     /// Commit metadata field (`message`, `notes`, `author`, `committer`) instead of file content.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) field: Option<String>,
+    /// Present only with `--verify`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) verification: Option<verify::Verification>,
 }
 
 #[derive(Serialize)]
@@ -114,6 +120,7 @@ pub struct Audit<W> {
     key: Option<evidence::Key>,
     inventory: evidence::Inventory,
     verified_only: bool,
+    verifier: Option<verify::Engine>,
     now: u64,
     max_age: u64,
     limit: u64,
@@ -287,11 +294,23 @@ impl<W: Write> Audit<W> {
             let digest = self.key.as_ref().filter(|_| !raw.is_empty())
                 .map(|key| evidence::fingerprint(key, raw));
             let (status, record) = self.inventory.lookup(digest.as_deref(), self.now, self.max_age);
+            let (status, verification) = match &mut self.verifier {
+                Some(_) if status == "verified" => {
+                    (status, Some(verify::Verification { status: "active", source: "inventory" }))
+                }
+                Some(engine) if !raw.is_empty() => {
+                    let live = engine.check(&hit.rule_id, &verify::Candidate { secret: raw, document: bytes });
+                    (verify::effective_status(status, live),
+                     Some(verify::Verification { status: live.as_str(), source: "live" }))
+                }
+                _ => (status, None),
+            };
             if self.verified_only && status != "verified" { continue; }
             let metadata = FindingMetadata {
                 encoding: encoding.map(str::to_owned),
                 archive_entry: self.entry.clone(),
                 field: self.field.map(str::to_owned),
+                verification,
             };
             if let Some(sarif) = &mut self.sarif {
                 let was_truncated = sarif.is_truncated();
@@ -434,8 +453,8 @@ fn run() -> Result<u8> {
     let baseline_path = cli.write_baseline.clone();
     let verified_only = cli.only_verified || cli.results == Filter::Verified;
     let key = match evidence::key() { Ok(key) => key, Err(error) => return preflight_failure(error, sarif_output) };
-    if verified_only && cli.inventory.is_none() {
-        return preflight_failure(anyhow::anyhow!("verified filtering requires --inventory"), sarif_output);
+    if verified_only && cli.inventory.is_none() && !cli.verify {
+        return preflight_failure(anyhow::anyhow!("verified filtering requires --inventory or --verify"), sarif_output);
     }
     if cli.inventory.is_some() && key.is_none() {
         return preflight_failure(anyhow::anyhow!("--inventory requires BASSET_HMAC_KEY"), sarif_output);
@@ -446,7 +465,7 @@ fn run() -> Result<u8> {
     };
     let now = match evidence::now() { Ok(now) => now, Err(error) => return preflight_failure(error, sarif_output) };
     let mut audit = Audit {
-        engine, key, inventory, verified_only, now, max_age: cli.max_age_seconds,
+        engine, key, inventory, verified_only, verifier: cli.verify.then(verify::Engine::new), now, max_age: cli.max_age_seconds,
         limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
         max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, field: None, out: BufWriter::new(io::stdout().lock()),
         sarif: sarif_output.then(sarif::Writer::default),
