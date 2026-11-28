@@ -295,6 +295,39 @@ docker run --rm --network=none --read-only --user "$(id -u):$(id -g)" \
 
 The same build and run commands work with Podman. For rootless Podman use `--userns=keep-id` with the user option to preserve host ownership. The runtime requires read access to the mounted files.
 
+## Benchmark
+
+`bench/run.py` runs Basset, Gitleaks 8.30.1 and TruffleHog 3.100.1 (without remote verification) over the same seeded synthetic corpus of 52 labeled cases: plain files, Base64/hex/nested encodings, zip and `tar.gz` archives, and a Git repository with secrets in files, messages, notes, an imported branch and a merge-conflict resolution. `bench/gate.py` is the release gate and the release workflow publishes only if it passes. Results from the release workflow (Linux x86_64, corpus seed 1):
+
+| | precision | recall | false positives | time (s) | peak RSS (MB) |
+|---|---|---|---|---|---|
+| Basset | 1.0 | 1.0 | 0 | 0.081 | 17 |
+| Gitleaks | 1.0 | 0.8462 | 0 | 0.953 | 65 |
+| TruffleHog | 1.0 | 0.7885 | 0 | 4.305 | 208 |
+
+| Recall by family | Basset | Gitleaks | TruffleHog |
+|---|---|---|---|
+| api-key | 1.0 | 1.0 | 0.75 |
+| db-connection | 1.0 | 0.0 | 0.5 |
+| private-key | 1.0 | 1.0 | 1.0 |
+| token | 1.0 | 0.8947 | 0.8947 |
+
+Gitleaks misses merge-conflict resolutions, commit messages and the database connection strings; TruffleHog misses merge resolutions, several encoded secrets and some provider keys. Details and reproduction steps are in `bench/README.md`.
+
+These numbers measure the corpus, not your repositories. The corpus is synthetic, written by this project and small (one case is about two points of recall), so it shows that each family is covered and that no value leaks, not that detection is complete on real code. Timing comes from a tiny corpus; on three of the author's private repositories (a few dozen to about 1,400 commits) a full-history scan took 0.3 to 1.2 s against 0.5 to 23 s for Gitleaks, and `bench/README.md` records how that was measured.
+
+## Known limitations
+
+- **Live verification is untested against the real providers.** Requests follow each provider's documentation and are covered by contract tests on a local server only. Verification covers ten providers and a limited set of credential types (see its table); AWS pairs a key ID with a secret found next to it, and anything ambiguous is `error`, never `inactive`.
+- **Binary files a commit modifies are incomplete (exit 2).** A binary has no line map, so only files a range creates are scanned whole.
+- **Range limits.** `git-range` stops with exit 2 beyond 1,000 commits or 1,000 changed files, and starts one Git process per commit; full-history scans use a single Git process.
+- **One thread.** Scanning is sequential, which is fast on the tested repositories but untested on very large monorepos.
+- **Baselines are positional.** A secret that moves to another line reappears, and the same secret in many blob revisions needs one entry per location. In SARIF, two archive entries of one file at the same line and column share a location fingerprint.
+- **SARIF for commit metadata has no file location** (see Commit metadata), so some viewers may not show those results.
+- **Windows is covered by the end-to-end suite in CI. macOS and arm64 builds are compiled and smoke-tested** (they report the full rule catalog) but do not run the end-to-end suite.
+- **The detection engine is a patched copy of `secrets_scanner` 0.2.3** kept in `vendor/`; the patch is proposed upstream.
+- **Not assessed:** fuzzing of the decoders and diff parsers, regular-expression denial of service in custom rules beyond the size limits, and conformance with any security standard. This is a scanner, not a certification.
+
 ## Development and license
 
 ```bash
