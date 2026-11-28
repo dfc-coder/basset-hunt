@@ -205,14 +205,41 @@ def offline_without_verify() -> None:
     raise AssertionError("a scan without --verify opened a network connection")
 
 
+def proxied_env(port: int) -> dict:
+    proxy = f"http://127.0.0.1:{port}"
+    return {**ENV, "ALL_PROXY": proxy, "HTTPS_PROXY": proxy, "HTTP_PROXY": proxy, "https_proxy": proxy}
+
+
 def verify_flag() -> None:
+    import socket
     plain = scan("stdin", data=f"GITHUB_TOKEN={TOKEN}\n", code=1)
     assert all("verification" not in row for row in plain), "offline output must not change"
-    rows = scan("stdin", "--verify", data=f"GITHUB_TOKEN={TOKEN}\n", code=1)
+
+    # With --verify the only host contacted for a GitHub token is api.github.com.
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen(8)
+    listener.settimeout(15)
+    run = subprocess.Popen([BIN, "stdin", "--verify"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, env=proxied_env(listener.getsockname()[1]))
+    run.stdin.write(f"GITHUB_TOKEN={TOKEN}\n".encode())
+    run.stdin.close()
+    connection, _ = listener.accept()
+    first_line = connection.recv(4096).split(b"\r\n")[0]
+    assert first_line == b"CONNECT api.github.com:443 HTTP/1.1", first_line
+    assert TOKEN.encode() not in first_line
+    connection.close()
+    out, err = run.communicate(timeout=30)
+    assert run.returncode == 1 and TOKEN.encode() not in out + err
+    rows = [json.loads(line) for line in out.splitlines()]
+    assert rows and all(row["verification"] == {"status": "error", "source": "live"} for row in rows), rows
+    listener.close()
+
+    # Families without a verifier make no request and are `unsupported`.
+    webhook = "https://hooks.slack.com/services/T01234567/B01234567/" + "a1B2c3D4e5F6g7H8i9J0k1L2"
+    rows = scan("stdin", "--verify", data=f"hook={webhook}\n", code=1)
     assert rows and all(row["verification"] == {"status": "unsupported", "source": "live"} for row in rows), rows
-    # Only live-active or inventory-verified findings pass the verified filter.
-    scan("stdin", "--verify", "--results=verified", data=f"GITHUB_TOKEN={TOKEN}\n", code=0)
-    scan("stdin", "--verify", "--only-verified", data=f"GITHUB_TOKEN={TOKEN}\n", code=0)
+    scan("stdin", "--verify", "--results=verified", data=f"hook={webhook}\n", code=0)
     refused = subprocess.run([BIN, "stdin", "--results=verified"], input="x", text=True,
                              capture_output=True, env=ENV)
     assert refused.returncode == 2 and "--inventory or --verify" in refused.stderr

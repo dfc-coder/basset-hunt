@@ -6,7 +6,10 @@
 
 #![allow(dead_code)] // the HTTP client is used as each provider verifier lands
 
+mod providers;
+
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::hash::BuildHasher;
 use std::hash::RandomState;
 use std::time::Duration;
@@ -62,9 +65,21 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    /// The live verifiers. Each provider joins as its verifier lands.
+    /// The live verifiers, each pinned to its provider's official HTTPS host.
     pub(crate) fn new() -> Self {
-        Self::with_routes(Vec::new())
+        let http = Rc::new(Http::new());
+        Self::with_routes(vec![
+            Route {
+                provider: "github",
+                matches: providers::github_pat,
+                verifier: Box::new(providers::github(&http, "https://api.github.com")),
+            },
+            Route {
+                provider: "gitlab",
+                matches: providers::gitlab_pat,
+                verifier: Box::new(providers::gitlab(&http, "https://gitlab.com")),
+            },
+        ])
     }
 
     fn with_routes(routes: Vec<Route>) -> Self {
@@ -373,7 +388,7 @@ mod tests {
         let mut engine = engine(&calls, Status::Active);
         assert_eq!(engine.check("other-rule", &candidate(b"s")), Status::Unsupported);
         assert_eq!(calls.get(), 0);
-        assert_eq!(Engine::new().check("github-pat", &candidate(b"s")), Status::Unsupported);
+        assert_eq!(Engine::new().check("slack-webhook-url", &candidate(b"s")), Status::Unsupported);
     }
 
     #[test]
