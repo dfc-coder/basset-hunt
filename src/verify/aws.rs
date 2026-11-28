@@ -1,0 +1,298 @@
+//! AWS: `sts:GetCallerIdentity` signed with SigV4. The verifier needs the access key ID and
+//! its secret key, so the secret is looked for next to the ID in the same document.
+
+use std::rc::Rc;
+
+use hmac::{Hmac, Mac};
+use sha2::{Digest, Sha256};
+
+use super::{Candidate, Http, Status, Verifier};
+
+type HmacSha256 = Hmac<Sha256>;
+
+const REGION: &str = "us-east-1";
+const SERVICE: &str = "sts";
+const BODY: &str = "Action=GetCallerIdentity&Version=2011-06-15";
+
+fn hmac(key: &[u8], data: &str) -> Vec<u8> {
+    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts any key length");
+    mac.update(data.as_bytes());
+    mac.finalize().into_bytes().to_vec()
+}
+
+fn sha256_hex(data: &str) -> String {
+    hex::encode(Sha256::digest(data.as_bytes()))
+}
+
+pub(super) fn signing_key(secret: &str, date: &str, region: &str, service: &str) -> Vec<u8> {
+    let date_key = hmac(format!("AWS4{secret}").as_bytes(), date);
+    let region_key = hmac(&date_key, region);
+    let service_key = hmac(&region_key, service);
+    hmac(&service_key, "aws4_request")
+}
+
+/// Signs a request whose canonical form is already built; returns the Authorization header.
+pub(super) fn authorization(
+    access_key: &str,
+    secret: &str,
+    amz_date: &str,
+    region: &str,
+    service: &str,
+    canonical_request: &str,
+    signed_headers: &str,
+) -> String {
+    let day = &amz_date[..8];
+    let scope = format!("{day}/{region}/{service}/aws4_request");
+    let to_sign = format!("AWS4-HMAC-SHA256\n{amz_date}\n{scope}\n{}", sha256_hex(canonical_request));
+    let signature = hex::encode(hmac(&signing_key(secret, day, region, service), &to_sign));
+    format!("AWS4-HMAC-SHA256 Credential={access_key}/{scope}, SignedHeaders={signed_headers}, Signature={signature}")
+}
+
+pub(super) fn aws_access_token(rule: &str) -> bool {
+    rule == "aws-access-token"
+}
+
+/// Long-term access key IDs only: temporary `ASIA` keys also need a session token.
+fn access_key_id(secret: &[u8]) -> Option<&str> {
+    let text = std::str::from_utf8(secret).ok()?;
+    let start = text.find("AKIA")?;
+    let id = text.get(start..start + 20)?;
+    id.bytes().all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit()).then_some(id)
+}
+
+const SEARCH_RADIUS: usize = 512;
+const MAX_SECRET_CANDIDATES: usize = 3;
+
+/// 40-character base64-like strings near the key ID. Pure hex is skipped: it is a commit hash.
+fn secret_candidates<'a>(document: &'a [u8], key_id: &str) -> Vec<&'a str> {
+    let mut found: Vec<&str> = Vec::new();
+    let positions = document.windows(key_id.len()).enumerate().filter(|(_, window)| *window == key_id.as_bytes());
+    for (position, _) in positions.take(3) {
+        let start = position.saturating_sub(SEARCH_RADIUS);
+        let end = (position + key_id.len() + SEARCH_RADIUS).min(document.len());
+        let window = &document[start..end];
+        let is_secret_byte = |byte: &u8| byte.is_ascii_alphanumeric() || *byte == b'/' || *byte == b'+';
+        for run in window.split(|byte| !is_secret_byte(byte)) {
+            let Ok(text) = std::str::from_utf8(run) else { continue };
+            let is_hex = text.bytes().all(|byte| byte.is_ascii_hexdigit());
+            if text.len() == 40 && !is_hex && !found.contains(&text) && text != key_id {
+                found.push(text);
+            }
+        }
+    }
+    found.truncate(MAX_SECRET_CANDIDATES);
+    found
+}
+
+enum Attempt {
+    Active,
+    UnknownKey,
+    WrongSecret,
+    Error,
+}
+
+pub(super) struct Sts {
+    http: Rc<Http>,
+    base: String,
+}
+
+pub(super) fn sts(http: &Rc<Http>, base: &str) -> Sts {
+    Sts { http: Rc::clone(http), base: base.to_owned() }
+}
+
+impl Sts {
+    fn attempt(&self, key_id: &str, secret: &str, amz_date: &str) -> Attempt {
+        let host = self.base.split_once("://").map_or(self.base.as_str(), |(_, rest)| rest);
+        let content_type = "application/x-www-form-urlencoded; charset=utf-8";
+        let canonical = format!(
+            "POST\n/\n\ncontent-type:{content_type}\nhost:{host}\nx-amz-date:{amz_date}\n\ncontent-type;host;x-amz-date\n{}",
+            sha256_hex(BODY)
+        );
+        let authorization = authorization(key_id, secret, amz_date, REGION, SERVICE, &canonical, "content-type;host;x-amz-date");
+        let headers = [
+            ("Content-Type", content_type),
+            ("X-Amz-Date", amz_date),
+            ("Authorization", authorization.as_str()),
+            ("Accept", "text/xml"),
+            ("User-Agent", "basset-hunt"),
+        ];
+        let Some(response) = self.http.post(&format!("{}/", self.base), &headers, BODY) else {
+            return Attempt::Error;
+        };
+        let body = String::from_utf8_lossy(&response.body);
+        match response.status {
+            200 => Attempt::Active,
+            403 if body.contains("<Code>InvalidClientTokenId</Code>") => Attempt::UnknownKey,
+            403 if body.contains("<Code>SignatureDoesNotMatch</Code>") => Attempt::WrongSecret,
+            _ => Attempt::Error,
+        }
+    }
+}
+
+impl Verifier for Sts {
+    fn verify(&self, candidate: &Candidate<'_>) -> Status {
+        let Some(key_id) = access_key_id(candidate.secret) else { return Status::Unsupported };
+        let secrets = secret_candidates(candidate.document, key_id);
+        if secrets.is_empty() {
+            return Status::Unsupported;
+        }
+        let amz_date = amz_date_now();
+        let mut wrong = 0;
+        for secret in &secrets {
+            match self.attempt(key_id, secret, &amz_date) {
+                Attempt::Active => return Status::Active,
+                Attempt::UnknownKey => return Status::Inactive,
+                Attempt::WrongSecret => wrong += 1,
+                Attempt::Error => return Status::Error,
+            }
+        }
+        // The ID exists but no secret next to it signs for it: this pair is not a working credential.
+        if wrong == secrets.len() { Status::Inactive } else { Status::Error }
+    }
+}
+
+fn amz_date_now() -> String {
+    let seconds = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    amz_date(seconds)
+}
+
+/// `20150830T123600Z` for a Unix timestamp (civil-from-days, proleptic Gregorian).
+fn amz_date(seconds: u64) -> String {
+    let (days, rest) = ((seconds / 86_400) as i64, seconds % 86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let day_of_era = z.rem_euclid(146_097);
+    let year_of_era = (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+    let month = if month_index < 10 { month_index + 3 } else { month_index - 9 };
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!("{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z", rest / 3600, rest % 3600 / 60, rest % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{authorization, signing_key};
+
+    use super::super::testing::{Reply, Server};
+    use super::{access_key_id, amz_date, aws_access_token, secret_candidates, sts};
+    use crate::verify::{Candidate, Http, Status, Verifier};
+    use std::rc::Rc;
+
+    const KEY_ID: &str = "AKIAIOSFODNN7EXAMPLE";
+    const LONG_SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
+    const OTHER_SECRET: &str = "abcdEFGHijklMNOPqrstUVWXyz0123456789+/AB";
+
+    fn document() -> String {
+        format!("aws_access_key_id = {KEY_ID}\naws_secret_access_key = {LONG_SECRET}\n")
+    }
+
+    fn check(verifier: &dyn Verifier, document: &str) -> Status {
+        verifier.verify(&Candidate { secret: KEY_ID.as_bytes(), document: document.as_bytes() })
+    }
+
+    const INVALID_ID: &str = "<ErrorResponse><Error><Code>InvalidClientTokenId</Code></Error></ErrorResponse>";
+    const BAD_SIGNATURE: &str = "<ErrorResponse><Error><Code>SignatureDoesNotMatch</Code></Error></ErrorResponse>";
+
+    #[test]
+    fn dates_are_formatted_like_amz_date() {
+        assert_eq!(amz_date(1_440_938_160), "20150830T123600Z");
+        assert_eq!(amz_date(0), "19700101T000000Z");
+        assert_eq!(amz_date(1_709_164_800 + 86_399), "20240229T235959Z");
+    }
+
+    #[test]
+    fn finds_the_key_id_and_nearby_secrets_but_not_hashes() {
+        assert_eq!(access_key_id(format!("key={KEY_ID}").as_bytes()), Some(KEY_ID));
+        assert_eq!(access_key_id(b"ASIAIOSFODNN7EXAMPLE"), None, "temporary keys need a session token");
+        let sha = "a".repeat(40);
+        let document = format!("{KEY_ID}\ncommit {sha}\n{LONG_SECRET}\n{OTHER_SECRET}\n{LONG_SECRET}");
+        assert_eq!(secret_candidates(document.as_bytes(), KEY_ID), [LONG_SECRET, OTHER_SECRET]);
+        assert!(secret_candidates(format!("{KEY_ID} nothing here").as_bytes(), KEY_ID).is_empty());
+        let far = format!("{KEY_ID}\n{}\n{LONG_SECRET}", "x\n".repeat(600));
+        assert!(secret_candidates(far.as_bytes(), KEY_ID).is_empty(), "too far from the ID to be its pair");
+    }
+
+    #[test]
+    fn routes_only_the_access_key_rule() {
+        assert!(aws_access_token("aws-access-token"));
+        assert!(!aws_access_token("kingfisher.aws.2") && !aws_access_token("github-pat"));
+    }
+
+    #[test]
+    fn contract_signs_for_sts_and_never_sends_the_secret() {
+        let server = Server::start(vec![Reply::new(200, "<GetCallerIdentityResponse/>")]);
+        let verifier = sts(&Rc::new(Http::new()), &server.base);
+        assert_eq!(check(&verifier, &document()), Status::Active);
+        let request = &server.requests()[0];
+        assert_eq!(request.request_line, "POST / HTTP/1.1");
+        assert_eq!(request.body, "Action=GetCallerIdentity&Version=2011-06-15");
+        let authorization = request.header("authorization").unwrap();
+        let date = request.header("x-amz-date").unwrap();
+        assert!(authorization.starts_with(&format!(
+            "AWS4-HMAC-SHA256 Credential={KEY_ID}/{}/us-east-1/sts/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=",
+            &date[..8]
+        )), "{authorization}");
+        let sent = format!("{request:?}");
+        assert!(!sent.contains(LONG_SECRET), "the secret key must only be used to sign");
+    }
+
+    #[test]
+    fn outcomes_follow_the_error_code() {
+        let unknown = Server::start(vec![Reply::new(403, INVALID_ID)]);
+        assert_eq!(check(&sts(&Rc::new(Http::new()), &unknown.base), &document()), Status::Inactive);
+
+        let throttled = Server::start(vec![Reply::new(400, "<Code>Throttling</Code>")]);
+        assert_eq!(check(&sts(&Rc::new(Http::new()), &throttled.base), &document()), Status::Error);
+
+        let down = Server::start(vec![Reply::new(500, "")]);
+        assert_eq!(check(&sts(&Rc::new(Http::new()), &down.base), &document()), Status::Error);
+    }
+
+    #[test]
+    fn tries_each_candidate_and_a_pair_that_never_signs_is_inactive() {
+        let document = format!("{KEY_ID}\n{OTHER_SECRET}\n{LONG_SECRET}\n");
+        let second_works = Server::start(vec![Reply::new(403, BAD_SIGNATURE), Reply::new(200, "")]);
+        assert_eq!(check(&sts(&Rc::new(Http::new()), &second_works.base), &document), Status::Active);
+        assert_eq!(second_works.requests().len(), 2);
+
+        let none_work = Server::start(vec![Reply::new(403, BAD_SIGNATURE), Reply::new(403, BAD_SIGNATURE)]);
+        assert_eq!(check(&sts(&Rc::new(Http::new()), &none_work.base), &document), Status::Inactive);
+    }
+
+    #[test]
+    fn without_a_secret_next_to_the_id_nothing_is_sent() {
+        let server = Server::start(vec![Reply::new(200, "")]);
+        let verifier = sts(&Rc::new(Http::new()), &server.base);
+        assert_eq!(check(&verifier, KEY_ID), Status::Unsupported);
+        assert!(server.seen.lock().unwrap().is_empty());
+    }
+
+    // Published in the AWS Signature Version 4 documentation (IAM ListUsers example).
+    const SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
+
+    #[test]
+    fn signing_key_matches_the_aws_documentation_vector() {
+        let key = signing_key(SECRET, "20150830", "us-east-1", "iam");
+        assert_eq!(hex::encode(key), "c4afb1cc5771d871763a393e44b703571b55cc28424d1a5e86da6ed3c154a4b9");
+    }
+
+    #[test]
+    fn full_signature_matches_the_aws_documentation_example() {
+        let canonical = "GET\n/\nAction=ListUsers&Version=2010-05-08\ncontent-type:application/x-www-form-urlencoded; charset=utf-8\nhost:iam.amazonaws.com\nx-amz-date:20150830T123600Z\n\ncontent-type;host;x-amz-date\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        let header = authorization("AKIDEXAMPLE", SECRET, "20150830T123600Z", "us-east-1", "iam", canonical,
+            "content-type;host;x-amz-date");
+        assert_eq!(header, "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/iam/aws4_request, SignedHeaders=content-type;host;x-amz-date, Signature=5d672d79c15b13162d9279b0855cfba6789a8edb4c82c400e06b5924a6f2b5d7");
+    }
+
+    #[test]
+    fn get_vanilla_from_the_aws_test_suite() {
+        let canonical = "GET\n/\n\nhost:example.amazonaws.com\nx-amz-date:20150830T123600Z\n\nhost;x-amz-date\ne3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+        let header = authorization("AKIDEXAMPLE", SECRET, "20150830T123600Z", "us-east-1", "service", canonical,
+            "host;x-amz-date");
+        assert!(header.ends_with("Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31"), "{header}");
+    }
+}

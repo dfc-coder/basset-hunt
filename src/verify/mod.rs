@@ -6,6 +6,7 @@
 
 #![allow(dead_code)] // the HTTP client is used as each provider verifier lands
 
+mod aws;
 mod providers;
 
 use std::collections::HashMap;
@@ -42,7 +43,6 @@ impl Status {
 /// A detected value and the document it was found in.
 pub(crate) struct Candidate<'a> {
     pub(crate) secret: &'a [u8],
-    #[allow(dead_code)] // read by verifiers that need a second value from the same file
     pub(crate) document: &'a [u8],
 }
 
@@ -78,6 +78,11 @@ impl Engine {
                 provider: "gitlab",
                 matches: providers::gitlab_pat,
                 verifier: Box::new(providers::gitlab(&http, "https://gitlab.com")),
+            },
+            Route {
+                provider: "aws",
+                matches: aws::aws_access_token,
+                verifier: Box::new(aws::sts(&http, "https://sts.amazonaws.com")),
             },
         ])
     }
