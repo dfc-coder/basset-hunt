@@ -160,6 +160,35 @@ def commit_metadata() -> None:
         scan("git-range", str(repo), "--base", head, "--head", head, code=2)
 
 
+def binaries_in_range() -> None:
+    """A binary the range adds is scanned whole; one it modifies has no line map and is incomplete."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        init_repo(repo)
+        base = commit_file(repo, "a.txt", "base")
+        (repo / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00 binary payload")
+        git(repo, "add", "--", "logo.png")
+        git(repo, "commit", "-qm", "add image")
+        image = git(repo, "rev-parse", "HEAD")
+        scan("git-range", str(repo), "--base", base, "--head", image)
+
+        bundle = io.BytesIO()
+        with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("app/config", f"x\nGITHUB_TOKEN={TOKEN}\n")
+        (repo / "bundle.zip").write_bytes(bundle.getvalue())
+        git(repo, "add", "--", "bundle.zip")
+        git(repo, "commit", "-qm", "add archive with a secret")
+        archived = git(repo, "rev-parse", "HEAD")
+        rows = scan("git-range", str(repo), "--base", image, "--head", archived, code=1)
+        assert [(r["location"]["path"], r["archive_entry"], r["line"]) for r in rows] == [("bundle.zip", "app/config", 2)], rows
+
+        (repo / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00 changed payload")
+        git(repo, "add", "--", "logo.png")
+        git(repo, "commit", "-qm", "change image")
+        changed = git(repo, "rev-parse", "HEAD")
+        scan("git-range", str(repo), "--base", archived, "--head", changed, code=2)
+
+
 def octopus_merge() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp)
@@ -784,7 +813,10 @@ def main() -> None:
         binary = range_repo / "binary.dat"
         binary.write_bytes(b"\x00binary\xffdata")
         git(range_repo, "add", "--", binary.name)
-        git(range_repo, "commit", "-qm", "add unsupported binary")
+        git(range_repo, "commit", "-qm", "add binary")
+        binary.write_bytes(b"\x00binary\xffdata, changed")
+        git(range_repo, "add", "--", binary.name)
+        git(range_repo, "commit", "-qm", "change unsupported binary")
         binary_head = git(range_repo, "rev-parse", "HEAD")
         incomplete = subprocess.run(
             [BIN, "git-range", str(range_repo), "--base", base, "--head", binary_head],
@@ -925,6 +957,7 @@ def main() -> None:
         assert all(r["location"]["path"] == conflict_file.name and r["line"] >= 2 for r in gap), gap
     commit_metadata()
     octopus_merge()
+    binaries_in_range()
     offline_without_verify()
     verify_flag()
     print("CLI integration checks passed")

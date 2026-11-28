@@ -496,6 +496,21 @@ pub(crate) fn scan<W: std::io::Write>(
                     }
                 }
             }
+            // Everything in a file this commit creates is added, so it is scanned whole:
+            // binaries and archives need no line map.
+            if !merge && !matches!(change.old_mode.as_str(), "100644" | "100755") {
+                if objects.scan(&change.new_oid, loc, audit).is_err() {
+                    let loc = Location {
+                        source: &repo_label,
+                        path,
+                        revision: Some(&commit),
+                        blob: Some(&change.new_oid),
+                    };
+                    audit.skip(&loc, "could not scan added Git blob")?;
+                    return Ok(());
+                }
+                continue;
+            }
             let mapped = if merge {
                 combined_line_ranges(&repo, &commit, parents.len(), path, audit.limit)
             } else {
