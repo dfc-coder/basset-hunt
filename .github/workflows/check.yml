@@ -39,6 +39,16 @@ jobs:
           path: basset.sarif
           if-no-files-found: warn
           retention-days: 14
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: cargo build --release --locked
+      - run: cargo test --locked
+      - run: python tests/e2e.py target/release/basset.exe
   benchmark:
     runs-on: ubuntu-latest
     steps:
