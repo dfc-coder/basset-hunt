@@ -1,0 +1,91 @@
+"""Tests for scripts/install.py: nothing is unpacked or run unless the checksum matches."""
+import hashlib
+import io
+import subprocess
+import sys
+import tarfile
+import tempfile
+import unittest
+from pathlib import Path
+
+INSTALL = Path(__file__).resolve().parents[1] / "scripts" / "install.py"
+NAME = "basset-1.2.3-x86_64-unknown-linux-gnu"
+
+
+def make_tar(members: dict[str, bytes]) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as bundle:
+        for path, data in members.items():
+            info = tarfile.TarInfo(path)
+            info.size = len(data)
+            bundle.addfile(info, io.BytesIO(data))
+    return buffer.getvalue()
+
+
+class Install(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.release = self.root / "release"
+        self.release.mkdir()
+        self.dest = self.root / "bin"
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def publish(self, archive: bytes, digest: str | None = None, label: str | None = None) -> None:
+        file = f"{NAME}.tar.gz"
+        (self.release / file).write_bytes(archive)
+        digest = digest or hashlib.sha256(archive).hexdigest()
+        (self.release / f"{file}.sha256").write_text(f"{digest}  {label or file}\n")
+
+    def run_install(self, base: str | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [sys.executable, str(INSTALL), "--version", "v1.2.3", "--repo", "o/r", "--dest", str(self.dest),
+             "--os", "Linux", "--arch", "X64", "--base-url", base or self.release.as_uri()],
+            capture_output=True, text=True,
+        )
+
+    def test_matching_checksum_unpacks_the_binary(self) -> None:
+        self.publish(make_tar({f"{NAME}/basset": b"binary"}))
+        run = self.run_install()
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(Path(run.stdout.strip()), self.dest / NAME)
+        self.assertEqual((self.dest / NAME / "basset").read_bytes(), b"binary")
+
+    def test_checksum_mismatch_fails_and_unpacks_nothing(self) -> None:
+        self.publish(make_tar({f"{NAME}/basset": b"tampered"}), digest="0" * 64)
+        run = self.run_install()
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("mismatch", run.stderr)
+        self.assertFalse(self.dest.exists(), "a rejected download must not be unpacked")
+
+    def test_checksum_file_for_another_archive_is_rejected(self) -> None:
+        self.publish(make_tar({f"{NAME}/basset": b"x"}), label="basset-other.tar.gz")
+        run = self.run_install()
+        self.assertNotEqual(run.returncode, 0)
+        self.assertFalse(self.dest.exists())
+
+    def test_members_cannot_escape_the_destination(self) -> None:
+        self.publish(make_tar({"../escaped": b"x"}))
+        run = self.run_install()
+        self.assertNotEqual(run.returncode, 0)
+        self.assertFalse((self.root / "escaped").exists())
+
+    def test_plain_http_is_refused(self) -> None:
+        run = self.run_install(base="http://example.invalid/release")
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("non-HTTPS", run.stderr)
+
+    def test_unsupported_platform_is_refused(self) -> None:
+        run = subprocess.run(
+            [sys.executable, str(INSTALL), "--version", "v1", "--repo", "o/r", "--dest", str(self.dest),
+             "--os", "Linux", "--arch", "ARM", "--base-url", self.release.as_uri()],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("unsupported platform", run.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
