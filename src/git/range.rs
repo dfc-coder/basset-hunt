@@ -175,7 +175,7 @@ fn changes(repo: &Path, parent: Option<&str>, commit: &str) -> Result<Vec<Change
     })
 }
 
-fn parse_range(value: &str, prefix: char) -> Result<(usize, usize)> {
+pub(super) fn parse_range(value: &str, prefix: char) -> Result<(usize, usize)> {
     let value = value
         .strip_prefix(prefix)
         .context("invalid diff hunk range")?;
