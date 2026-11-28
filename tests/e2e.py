@@ -116,6 +116,18 @@ def commit_metadata() -> None:
         assert not any(r.get("field") == "message" and r["location"]["revision"] == leaked for r in ranged)
         scan("git-range", str(repo), "--base", leaked, "--head", clean)
 
+        git(repo, "notes", "--ref=review", "add", "-m", f"reviewed\nTOKEN={TOKEN}", clean)
+        notes = [r for r in scan("git", str(repo), code=1) if r.get("field") == "notes"]
+        assert [(r["location"]["revision"], r["line"]) for r in notes] == [(clean, 2)], notes
+        assert notes[0]["location"]["path"] == f"{clean}:notes"
+        in_range = scan("git-range", str(repo), "--base", leaked, "--head", clean, code=1)
+        assert [r["location"]["revision"] for r in in_range if r.get("field") == "notes"] == [clean]
+        outside = scan("git-range", str(repo), "--base", clean, "--head", added, code=1)
+        assert not any(r.get("field") == "notes" for r in outside)
+
+        commit_file(repo, "d.txt", "long message\n" + "x" * 3000)
+        scan("git", str(repo), "--max-bytes", "1024", code=2)
+
 
 def main() -> None:
     startup_budget()

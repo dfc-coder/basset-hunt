@@ -10,7 +10,7 @@ use crate::{Audit, Location};
 
 const COMMIT_MARK: u8 = 1;
 const FIELD_SEPARATOR: u8 = 0x1f;
-const FORMAT: &str = "--format=%x01%H%x1f%B";
+const FORMAT: &str = "--format=%x01%H%x1f%N%x1f%B";
 
 /// Scans the metadata of every commit selected by `selection` with one Git process.
 pub(super) fn scan<W: Write>(
@@ -19,18 +19,26 @@ pub(super) fn scan<W: Write>(
     selection: &[&str],
     audit: &mut Audit<W>,
 ) -> Result<()> {
-    let mut args = vec!["log", "-z", "--reverse", "--topo-order", "--no-show-signature", "--no-color", FORMAT];
+    let mut args = vec!["log", "-z", "--reverse", "--topo-order", "--no-show-signature", "--no-color", "--notes=*", FORMAT];
     args.extend(selection);
     args.push("--");
     let limit = usize::try_from(audit.limit).unwrap_or(usize::MAX);
     metadata(repo, &args, |mut reader| {
         while let Some((record, oversized)) = read_record(&mut reader, limit)? {
             let record = record.strip_prefix(&[COMMIT_MARK]).unwrap_or(&record);
-            let mut fields = record.splitn(2, |&byte| byte == FIELD_SEPARATOR);
+            let mut fields = record.splitn(3, |&byte| byte == FIELD_SEPARATOR);
             let oid = std::str::from_utf8(fields.next().unwrap_or_default())?;
             ensure!(is_oid(oid), "invalid commit ID");
+            let notes = fields.next().unwrap_or_default();
             let message = fields.next().unwrap_or_default();
-            document(audit, source, oid, "message", message, oversized)?;
+            if oversized {
+                let path = format!("{oid}:metadata");
+                let loc = Location { source, path: &path, revision: Some(oid), blob: None };
+                audit.skip(&loc, "commit metadata exceeds --max-bytes")?;
+                continue;
+            }
+            document(audit, source, oid, "notes", notes)?;
+            document(audit, source, oid, "message", message)?;
         }
         Ok(())
     })
@@ -42,16 +50,12 @@ fn document<W: Write>(
     oid: &str,
     field: &'static str,
     text: &[u8],
-    oversized: bool,
 ) -> Result<()> {
-    if text.iter().all(u8::is_ascii_whitespace) && !oversized {
+    if text.iter().all(u8::is_ascii_whitespace) {
         return Ok(());
     }
     let path = format!("{oid}:{field}");
     let loc = Location { source, path: &path, revision: Some(oid), blob: None };
-    if oversized {
-        return audit.skip(&loc, "commit metadata exceeds --max-bytes");
-    }
     audit.field = Some(field);
     let result = audit.document(loc, text);
     audit.field = None;
