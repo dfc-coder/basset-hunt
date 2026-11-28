@@ -80,6 +80,16 @@ impl Engine {
                 verifier: Box::new(providers::gitlab(&http, "https://gitlab.com")),
             },
             Route {
+                provider: "slack",
+                matches: providers::slack_token,
+                verifier: Box::new(providers::slack(&http, "https://slack.com")),
+            },
+            Route {
+                provider: "stripe",
+                matches: providers::stripe_key,
+                verifier: Box::new(providers::stripe(&http, "https://api.stripe.com")),
+            },
+            Route {
                 provider: "aws",
                 matches: aws::aws_access_token,
                 verifier: Box::new(aws::sts(&http, "https://sts.amazonaws.com")),

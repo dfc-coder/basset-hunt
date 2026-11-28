@@ -17,6 +17,21 @@ pub(super) fn gitlab_pat(rule: &str) -> bool {
     matches!(rule, "gitlab-pat" | "gitlab-pat-routable")
 }
 
+/// Bot, user and legacy tokens work with `auth.test`. App-level, configuration and webhook
+/// secrets do not, and a webhook can only be tested by posting a message, so they stay out.
+pub(super) fn slack_token(rule: &str) -> bool {
+    matches!(
+        rule,
+        "slack-bot-token" | "slack-user-token" | "slack-legacy-bot-token" | "slack-legacy-token"
+            | "slack-legacy-workspace-token"
+    )
+}
+
+/// Secret keys only: a publishable key is public by design.
+pub(super) fn stripe_key(rule: &str) -> bool {
+    rule == "stripe-access-token"
+}
+
 /// A token is sent in a header, so only plain token characters are accepted.
 fn token(secret: &[u8]) -> Option<&str> {
     let text = std::str::from_utf8(secret).ok()?;
@@ -81,10 +96,53 @@ pub(super) fn gitlab(http: &Rc<Http>, base: &str) -> Probe {
     }
 }
 
+pub(super) fn stripe(http: &Rc<Http>, base: &str) -> Probe {
+    Probe {
+        http: Rc::clone(http),
+        url: format!("{base}/v1/balance"),
+        auth: Auth::Bearer,
+        headers: &[],
+        inactive: &[401],
+    }
+}
+
+/// Slack answers 200 to everything: the verdict is in the JSON body.
+pub(super) struct Slack {
+    http: Rc<Http>,
+    url: String,
+}
+
+pub(super) fn slack(http: &Rc<Http>, base: &str) -> Slack {
+    Slack { http: Rc::clone(http), url: format!("{base}/api/auth.test") }
+}
+
+impl Verifier for Slack {
+    fn verify(&self, candidate: &Candidate<'_>) -> Status {
+        let Some(token) = token(candidate.secret) else { return Status::Unsupported };
+        let bearer = format!("Bearer {token}");
+        let headers = [
+            USER_AGENT,
+            ("Authorization", bearer.as_str()),
+            ("Content-Type", "application/x-www-form-urlencoded"),
+        ];
+        let Some(response) = self.http.post(&self.url, &headers, "") else { return Status::Error };
+        let Ok(body) = serde_json::from_slice::<serde_json::Value>(&response.body) else {
+            return Status::Error;
+        };
+        match (response.status, body["ok"].as_bool(), body["error"].as_str()) {
+            (200, Some(true), _) => Status::Active,
+            (200, Some(false), Some("invalid_auth" | "token_revoked" | "token_expired" | "account_inactive" | "not_authed")) => {
+                Status::Inactive
+            }
+            _ => Status::Error,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::testing::{Reply, Server};
-    use super::{github, gitlab, github_pat, gitlab_pat};
+    use super::{github, github_pat, gitlab, gitlab_pat, slack, slack_token, stripe, stripe_key};
     use crate::verify::{Candidate, Http, Status, Verifier};
     use std::rc::Rc;
 
@@ -147,5 +205,52 @@ mod tests {
         assert!(!github_pat("github-app-token") && !github_pat("gitlab-pat"));
         assert!(gitlab_pat("gitlab-pat") && gitlab_pat("gitlab-pat-routable"));
         assert!(!gitlab_pat("gitlab-ptt") && !gitlab_pat("github-pat"));
+    }
+    #[test]
+    fn stripe_contract_and_outcomes() {
+        let server = Server::start(vec![
+            Reply::new(200, "{\"object\":\"balance\"}"),
+            Reply::new(401, "{\"error\":{\"type\":\"invalid_request_error\"}}"),
+            Reply::new(403, "{}"),
+            Reply::new(429, ""),
+        ]);
+        let verifier = stripe(&Rc::new(Http::new()), &server.base);
+        let secret = &["sk_", "live_", "0123456789abcdefghijklmn"].concat();
+        let outcomes: Vec<_> = (0..4).map(|_| check(&verifier, secret)).collect();
+        assert_eq!(outcomes, [Status::Active, Status::Inactive, Status::Error, Status::Error]);
+        let first = &server.requests()[0];
+        assert_eq!(first.request_line, "GET /v1/balance HTTP/1.1");
+        assert_eq!(first.header("authorization"), Some(format!("Bearer {secret}").as_str()));
+    }
+
+    #[test]
+    fn slack_reads_the_verdict_from_the_json_body() {
+        let server = Server::start(vec![
+            Reply::new(200, "{\"ok\":true,\"team\":\"t\"}"),
+            Reply::new(200, "{\"ok\":false,\"error\":\"invalid_auth\"}"),
+            Reply::new(200, "{\"ok\":false,\"error\":\"token_revoked\"}"),
+            Reply::new(200, "{\"ok\":false,\"error\":\"ratelimited\"}"),
+            Reply::new(429, "{\"ok\":false,\"error\":\"ratelimited\"}"),
+            Reply::new(200, "<html>proxy login</html>"),
+            Reply::new(500, ""),
+        ]);
+        let verifier = slack(&Rc::new(Http::new()), &server.base);
+        let secret = &["xox", "b-0123456789-0123456789012-", "abcdefghijklmnopqrstuvwx"].concat();
+        let outcomes: Vec<_> = (0..7).map(|_| check(&verifier, secret)).collect();
+        assert_eq!(outcomes, [
+            Status::Active, Status::Inactive, Status::Inactive, Status::Error,
+            Status::Error, Status::Error, Status::Error,
+        ]);
+        let first = &server.requests()[0];
+        assert_eq!(first.request_line, "POST /api/auth.test HTTP/1.1");
+        assert_eq!(first.header("authorization"), Some(format!("Bearer {secret}").as_str()));
+        assert!(first.body.is_empty() && !first.request_line.contains(secret));
+    }
+
+    #[test]
+    fn slack_and_stripe_rules_are_routed_narrowly() {
+        assert!(slack_token("slack-bot-token") && slack_token("slack-user-token") && slack_token("slack-legacy-token"));
+        assert!(!slack_token("slack-webhook-url") && !slack_token("slack-app-token") && !slack_token("kingfisher.slack.4"));
+        assert!(stripe_key("stripe-access-token") && !stripe_key("kingfisher.stripe.1"));
     }
 }
