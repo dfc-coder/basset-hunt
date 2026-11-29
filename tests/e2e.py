@@ -325,7 +325,8 @@ def main() -> None:
     double_token = base64.b64encode(encoded_token.encode()).decode()
     double_findings = scan("stdin", data=f"comment\nTOKEN={double_token}\n", code=1)
     assert any(row["line"] == 2 and row["encoding"] == "base64>base64" for row in double_findings)
-    scan("stdin", "--max-decode-depth", "1", data=f"comment\nTOKEN={double_token}\n")
+    # Stopping at the depth limit with another layer left is incomplete, never a clean exit.
+    scan("stdin", "--max-decode-depth", "1", data=f"comment\nTOKEN={double_token}\n", code=2)
     hex_token = encoded_plain.hex()
     hex_findings = scan("stdin", data=f"comment\nTOKEN={hex_token}\n", code=1)
     assert any(row["line"] == 2 and row["encoding"] == "hex" for row in hex_findings)

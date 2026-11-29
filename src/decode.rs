@@ -71,6 +71,7 @@ pub(crate) fn expand(input: &[u8], max_depth: u32, byte_budget: &mut usize) -> V
     let mut layers: Vec<Document> = Vec::new();
     let mut bytes_left = *byte_budget;
     let mut segments_left = MAX_BASE64_SEGMENTS;
+    let mut stopped_by_depth = max_depth > 0;
     for _ in 0..max_depth {
         let source = layers.last().map_or(input, |parent| parent.bytes.as_slice());
         let mut layer = decode_with_limits(source, bytes_left, segments_left);
@@ -95,7 +96,16 @@ pub(crate) fn expand(input: &[u8], max_depth: u32, byte_budget: &mut usize) -> V
             layers.push(layer);
         }
         if finished {
+            stopped_by_depth = false;
             break;
+        }
+    }
+    // The depth limit hides whatever the last layer still encodes, so it counts as a limit like the
+    // byte and segment budgets. The probe's output is dropped and spends no budget.
+    if stopped_by_depth {
+        if let Some(last) = layers.last_mut() {
+            let rest = decode_with_limits(&last.bytes, bytes_left, segments_left);
+            last.truncated |= !rest.segments.is_empty() || rest.truncated;
         }
     }
     *byte_budget = bytes_left;
@@ -522,6 +532,22 @@ mod tests {
         let outer = STANDARD.encode(inner.as_bytes());
         assert!(super::expand(outer.as_bytes(), 0, &mut { MAX_DECODED_BYTES }).is_empty());
         assert_eq!(super::expand(outer.as_bytes(), 1, &mut { MAX_DECODED_BYTES }).len(), 1);
+    }
+
+    /// Stopping at the depth limit while the last layer still holds an encoded segment leaves bytes
+    /// unseen, so it must be flagged like any other limit. Depth 0 is an explicit opt-out.
+    #[test]
+    fn reaching_the_depth_limit_with_more_to_decode_is_flagged() {
+        let inner = STANDARD.encode(b"synthetic token payload");
+        let outer = STANDARD.encode(inner.as_bytes());
+        let flagged = |depth| super::expand(outer.as_bytes(), depth, &mut { MAX_DECODED_BYTES })
+            .iter().any(|layer| layer.truncated);
+        assert!(flagged(1), "one layer decoded and another is left");
+        assert!(!flagged(2), "everything was decoded");
+        assert!(!flagged(5));
+        assert!(!flagged(0), "depth 0 turns decoding off on purpose");
+        let flat = STANDARD.encode(b"synthetic token payload");
+        assert!(!super::expand(flat.as_bytes(), 1, &mut { MAX_DECODED_BYTES }).iter().any(|layer| layer.truncated));
     }
 
     #[test]

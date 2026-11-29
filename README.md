@@ -125,7 +125,7 @@ basset fs ./service --max-archive-depth 1     # open archives but not archives i
 basset stdin --max-archive-depth 0 < image.tgz
 ```
 
-- **Decoding:** Base64 (standard and URL-safe), hexadecimal and percent-encoding, nested up to `--max-decode-depth` layers (default 5, `0` disables). Findings carry an `encoding` field such as `base64>hex` and point to the outermost encoded segment.
+- **Decoding:** Base64 (standard and URL-safe), hexadecimal and percent-encoding, nested up to `--max-decode-depth` layers (default 5, `0` disables). Stopping at that depth while the last layer still holds an encoded segment makes the scan incomplete (exit 2). Findings carry an `encoding` field such as `base64>hex` and point to the outermost encoded segment.
 - **Archives:** zip, tar and gzip are detected by their content, not their extension, and may be nested up to `--max-archive-depth` levels (default 3, `0` disables). Findings carry `archive_entry`, for example `0a1b2c/layer.tar!app/config`. Directories, links and special files are skipped; a corrupt or unreadable archive makes the run incomplete.
 - **Limits, shared by one top-level file and everything inside it:** 64 MiB of expanded bytes, 10,000 archive entries, and 8 MiB of decoded bytes (`--max-bytes` still caps each document). Reaching a limit keeps the findings already reported, marks the run incomplete and exits 2.
 - **Uncompressed tar:** its entries are plain bytes, so the raw scan can still report a secret in it, without `archive_entry`, even when `--max-archive-depth 0` is set.
