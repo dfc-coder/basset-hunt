@@ -1,7 +1,7 @@
 use std::io::Read;
 
 use anyhow::Result;
-use flate2::read::GzDecoder;
+use flate2::read::MultiGzDecoder;
 
 pub(crate) const MAX_EXPANDED_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) const MAX_ENTRIES: usize = 10_000;
@@ -64,7 +64,7 @@ pub(crate) fn for_each(
             if let Err(reason) = budget.take_entry() {
                 return Ok(Some(reason));
             }
-            match budget.read(GzDecoder::new(bytes)) {
+            match budget.read(MultiGzDecoder::new(bytes)) {
                 Ok(data) => visit(None, data, budget)?,
                 Err(reason) => return Ok(Some(reason)),
             }
@@ -82,6 +82,8 @@ fn for_each_tar(
     visit: &mut dyn FnMut(Option<&str>, Vec<u8>, &mut Budget) -> Result<()>,
 ) -> Result<Option<&'static str>> {
     let mut archive = tar::Archive::new(bytes);
+    // Reading on past the end marker makes appended data an entry or a read error, never skipped.
+    archive.set_ignore_zeros(true);
     let Ok(entries) = archive.entries() else { return Ok(Some("unreadable archive")) };
     for entry in entries {
         let Ok(mut entry) = entry else { return Ok(Some("unreadable archive")) };
@@ -101,12 +103,27 @@ fn for_each_tar(
     Ok(None)
 }
 
+/// True when an end-of-central-directory record (22 bytes plus its comment) closes the input, so no
+/// byte follows the archive. The zip reader finds that record from the end and ignores anything after.
+fn ends_at_end_record(bytes: &[u8]) -> bool {
+    const SIGNATURE: &[u8] = b"PK\x05\x06";
+    let Some(last) = bytes.len().checked_sub(22) else { return false };
+    (0..=last.min(usize::from(u16::MAX))).any(|back| {
+        let at = last - back;
+        let comment = usize::from(u16::from_le_bytes([bytes[at + 20], bytes[at + 21]]));
+        bytes[at..].starts_with(SIGNATURE) && at + 22 + comment == bytes.len()
+    })
+}
+
 /// Encrypted or unsupported entries make the walk incomplete instead of silently clean.
 fn for_each_zip(
     bytes: &[u8],
     budget: &mut Budget,
     visit: &mut dyn FnMut(Option<&str>, Vec<u8>, &mut Budget) -> Result<()>,
 ) -> Result<Option<&'static str>> {
+    if !ends_at_end_record(bytes) {
+        return Ok(Some("unreadable archive"));
+    }
     let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else {
         return Ok(Some("unreadable archive"));
     };
@@ -267,6 +284,48 @@ mod tests {
         let mut names = 0;
         let stop = for_each(Kind::Tar, &packed, &mut Budget::new(), &mut |_, _, _| { names += 1; Ok(()) }).unwrap();
         assert_eq!((names, stop), (0, None));
+    }
+
+    fn walk(kind: Kind, packed: &[u8]) -> (Vec<u8>, Option<&'static str>) {
+        let mut seen = Vec::new();
+        let stop = for_each(kind, packed, &mut Budget::new(), &mut |_, data, _| {
+            seen.extend_from_slice(&data);
+            Ok(())
+        })
+        .unwrap();
+        (seen, stop)
+    }
+
+    /// Bytes after the end of an archive are never silently skipped: they are scanned or the walk
+    /// is incomplete. Otherwise a secret appended to a clean archive would exit 0.
+    #[test]
+    fn a_second_gzip_member_is_scanned_and_trailing_bytes_are_incomplete() {
+        let both = [gzip(b"clean "), gzip(b"SECOND-MEMBER")].concat();
+        assert_eq!(walk(Kind::Gzip, &both), (b"clean SECOND-MEMBER".to_vec(), None));
+
+        let trailing = [gzip(b"clean"), b"TRAILING-SECRET".to_vec()].concat();
+        let (seen, stop) = walk(Kind::Gzip, &trailing);
+        assert!(stop.is_some(), "bytes after the last member were skipped without a flag: {seen:?}");
+    }
+
+    #[test]
+    fn a_second_tar_is_scanned_and_trailing_bytes_are_incomplete() {
+        let both = [tar(&[("a", b"clean")]), tar(&[("b", b"SECOND-TAR")])].concat();
+        assert_eq!(walk(Kind::Tar, &both), (b"cleanSECOND-TAR".to_vec(), None));
+
+        let trailing = [tar(&[("a", b"clean")]), b"TRAILING-SECRET".to_vec()].concat();
+        let (seen, stop) = walk(Kind::Tar, &trailing);
+        assert!(stop.is_some(), "bytes after the end marker were skipped without a flag: {seen:?}");
+
+        let padded = [tar(&[("a", b"clean")]), vec![0u8; 8192]].concat();
+        assert_eq!(walk(Kind::Tar, &padded), (b"clean".to_vec(), None), "zero padding is normal");
+    }
+
+    #[test]
+    fn bytes_after_a_zip_are_incomplete() {
+        let trailing = [zip(&[("a", b"clean")]), b"TRAILING-SECRET".to_vec()].concat();
+        let (seen, stop) = walk(Kind::Zip, &trailing);
+        assert!(stop.is_some(), "bytes after the zip were skipped without a flag: {seen:?}");
     }
 
     #[test]

@@ -404,6 +404,18 @@ def main() -> None:
                    for r in files)
     broken = subprocess.run([BIN, "stdin"], input=plain_zip[:-12], capture_output=True, env=ENV)
     assert broken.returncode == 2, "a truncated zip must be incomplete, never clean"
+    # Bytes after the end of an archive are scanned or make the analysis incomplete, never skipped.
+    clean_gz, secret_gz = gzip.compress(b"nothing here\n"), gzip.compress(encoded_plain)
+    clean_tar, secret_tar = make_tar({"a": b"nothing here\n"}), make_tar({"b": encoded_plain})
+    for label, payload, code in (
+        ("second gzip member", clean_gz + secret_gz, 1),
+        ("data after a gzip member", clean_gz + b"trailing bytes", 2),
+        ("second tar", clean_tar + secret_tar, 1),
+        ("data after a tar", clean_tar + b"trailing bytes", 2),
+        ("data after a zip", plain_zip + b"trailing bytes", 2),
+    ):
+        run = subprocess.run([BIN, "stdin"], input=payload, capture_output=True, env=ENV)
+        assert run.returncode == code and TOKEN.encode() not in run.stdout + run.stderr, (label, run.returncode)
     # Limits: a finding found before the limit is kept and the analysis is incomplete (exit 2).
     bomb_tar = make_tar({"first.txt": encoded_plain, "bomb.gz": gzip.compress(bytes(70 * 1024 * 1024), 1)})
     run = subprocess.run([BIN, "stdin"], input=bomb_tar, capture_output=True, env=ENV)

@@ -319,6 +319,7 @@ These numbers measure the corpus, not your repositories. The corpus is synthetic
 ## Known limitations
 
 - **Live verification follows each provider's documentation and was tested on a local server; only OpenAI and GitHub were also checked with real credentials.** Anything ambiguous is `error`, never `inactive`.
+- **Only zip, tar and gzip are opened.** bzip2, xz, zstd, 7z and rar are scanned as raw bytes, which hides their contents, and Basset does not report them as incomplete. Bytes after the end of a gzip, tar or zip make the scan incomplete (exit 2).
 - **Binary files a commit modifies are incomplete (exit 2).** A binary has no line map, so only files a range creates are scanned whole.
 - **Range limits.** `git-range` stops with exit 2 beyond 1,000 commits or 1,000 changed files, and starts one Git process per commit; full-history scans use a single Git process.
 - **One thread.** Scanning is sequential, which is fast on the tested repositories but untested on very large monorepos.
