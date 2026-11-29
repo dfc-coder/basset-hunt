@@ -6,6 +6,7 @@ import hmac
 import io
 import json
 import os
+import re
 from pathlib import Path
 import secrets
 import string
@@ -417,6 +418,17 @@ def main() -> None:
     ):
         run = subprocess.run([BIN, "stdin"], input=payload, capture_output=True, env=ENV)
         assert run.returncode == code and TOKEN.encode() not in run.stdout + run.stderr, (label, run.returncode)
+    # The baselines the project's own CI relies on hold only rule IDs and fingerprints, never a value,
+    # and do not accept a new secret.
+    root = Path(__file__).resolve().parent.parent
+    for name in ("vendor-secrets", "history-secrets"):
+        path = root / "bench" / f"{name}.baseline.json"
+        document = json.loads(path.read_text())
+        assert document["version"] == 1 and document["entries"], path
+        for entry in document["entries"]:
+            assert set(entry) == {"rule", "location_fingerprint"}, entry
+            assert re.fullmatch(r"sha256:([0-9a-f]{4}-){15}[0-9a-f]{4}", entry["location_fingerprint"]), entry
+        scan("stdin", "--baseline", str(path), data=f"GITHUB_TOKEN={TOKEN}\n", code=1)
     # Limits: a finding found before the limit is kept and the analysis is incomplete (exit 2).
     bomb_tar = make_tar({"first.txt": encoded_plain, "bomb.gz": gzip.compress(bytes(70 * 1024 * 1024), 1)})
     run = subprocess.run([BIN, "stdin"], input=bomb_tar, capture_output=True, env=ENV)
