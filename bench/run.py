@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Basset, Gitleaks and TruffleHog on the same synthetic corpus and score them."""
+"""Run Basset, Gitleaks, TruffleHog and Kingfisher on the same synthetic corpus and score them."""
 import argparse
 import json
 import os
@@ -9,7 +9,9 @@ import sys
 import time
 from pathlib import Path
 
-PINNED = {"gitleaks": "8.30.1", "trufflehog": "3.100.1"}
+PINNED = {"gitleaks": "8.30.1", "trufflehog": "3.100.1", "kingfisher": "2.20.0"}
+# Kingfisher exits 200 when it reports findings; the other tools exit 0 (Basset also 1 with findings).
+EXIT_CODES = {"basset": (0, 1), "gitleaks": (0,), "trufflehog": (0,), "kingfisher": (0, 200)}
 CATEGORIES = ["plain", "encoded", "archive", "git-file", "git-message", "git-notes", "merge-resolution"]
 
 
@@ -34,9 +36,31 @@ def hit(path, line, commit=None):
     return {"path": os.path.normpath(path) if path else None, "line": line, "commit": commit}
 
 
-def parse(tool, mode, raw):
+def kingfisher_hits(raw, root):
+    """Hits from the findings of the first JSON document; later documents are a summary that is not scored."""
+    try:
+        document = json.JSONDecoder().raw_decode(raw.lstrip())[0]
+    except ValueError:
+        sys.exit("kingfisher output is not JSON")
+    findings = document.get("findings") if isinstance(document, dict) else None
+    if not isinstance(findings, list):
+        sys.exit("kingfisher output has no findings list")
+    hits = []
+    for record in findings:
+        finding = record["finding"]
+        path = finding["path"]
+        if os.path.isabs(path):
+            path = os.path.relpath(path, root)
+        commit = finding["git_metadata"]["commit"]["id"] if "git_metadata" in finding else None
+        hits.append(hit(path, finding["line"], commit))
+    return hits
+
+
+def parse(tool, mode, raw, root):
     if tool == "gitleaks":
         return [hit(f["File"], f["StartLine"], f["Commit"] or None) for f in json.loads(raw or "[]")]
+    if tool == "kingfisher":
+        return kingfisher_hits(raw, root)
     hits = []
     for line in raw.splitlines():
         rec = json.loads(line)
@@ -64,6 +88,10 @@ def matches(case, mode, h):
 def commands(tool, binary, mode, target, report):
     if tool == "basset":
         return [binary, "fs" if mode == "fs" else "git", target], None
+    if tool == "kingfisher":
+        history = ["--git-history", "none" if mode == "fs" else "full"]
+        return [binary, "scan", target, "--no-validate", "--no-update-check", "--no-dedup", "--format", "json",
+                "--redact", *history], None
     if tool == "gitleaks":
         sub = "dir" if mode == "fs" else "git"
         return [binary, sub, target, "--no-banner", "--redact", "--max-archive-depth", "3",
@@ -138,11 +166,12 @@ def main():
     parser.add_argument("--basset", default="target/release/basset")
     parser.add_argument("--gitleaks", default="gitleaks")
     parser.add_argument("--trufflehog", default="trufflehog")
+    parser.add_argument("--kingfisher", default="kingfisher")
     args = parser.parse_args()
     if args.out.exists():
         parser.error(f"{args.out} already exists")
     binaries = {t: str(Path(getattr(args, t)).resolve()) if os.sep in getattr(args, t) else getattr(args, t)
-                for t in ("basset", "gitleaks", "trufflehog")}
+                for t in ("basset", "gitleaks", "trufflehog", "kingfisher")}
     versions = {t: check_version(t, b) for t, b in binaries.items()}
     corpus = args.out / "corpus"
     subprocess.run([sys.executable, str(Path(__file__).with_name("generate.py")), str(corpus), "--seed", str(args.seed)], check=True)
@@ -159,10 +188,10 @@ def main():
             target = "." if mode == "fs" else str(cwd.resolve())
             argv, report_file = commands(tool, binary, mode, target, args.out.resolve() / f"{tool}-{mode}.json")
             code, spent, peak = measure(argv, cwd, raw_file)
-            if code not in ((0, 1) if tool == "basset" else (0,)):
+            if code not in EXIT_CODES[tool]:
                 sys.exit(f"{tool} {mode} exited {code}")
             raw = Path(report_file).read_text() if report_file else raw_file.read_text()
-            hits += [(mode, h) for h in parse(tool, mode, raw)]
+            hits += [(mode, h) for h in parse(tool, mode, raw, cwd.resolve())]
             texts += [raw, Path(f"{raw_file}.err").read_text(errors="replace")]
             seconds, rss = seconds + spent, max(rss, peak)
         report["tools"][tool] = score(cases, hits) | {"version": versions[tool], "time_s": round(seconds, 3), "max_rss_kb": rss,

@@ -1,6 +1,6 @@
 # Benchmark comparativo
 
-Mide la detección de Basset frente a Gitleaks 8.30.1 y TruffleHog 3.100.1 (sin verificación remota) sobre el mismo corpus sintético. Es el criterio de aceptación de la versión 1.0.
+Mide la detección de Basset frente a Gitleaks 8.30.1, TruffleHog 3.100.1 y Kingfisher 2.20.0 (sin verificación remota) sobre el mismo corpus sintético. Es el criterio de aceptación de la versión 1.0.
 
 ## Uso
 
@@ -10,7 +10,18 @@ python3 bench/run.py /tmp/bench              # escribe report.json y report.md
 python3 bench/gate.py /tmp/bench/report.json # exit 0 solo si se cumplen los umbrales
 ```
 
-`run.py` exige las versiones fijadas de `gitleaks` y `trufflehog` en el `PATH`, o en `--gitleaks` y `--trufflehog`. Si falta alguna, falla sin producir informe. En CI, el job `benchmark` las descarga y verifica su SHA-256.
+`run.py` exige las versiones fijadas de `gitleaks`, `trufflehog` y `kingfisher` en el `PATH`, o en `--gitleaks`, `--trufflehog` y `--kingfisher`. Si falta alguna, o no coincide la versión, falla sin producir informe. En CI, el job `benchmark` las descarga y verifica su SHA-256.
+
+### Instalar Kingfisher 2.20.0
+
+```bash
+curl -fsSL -o kingfisher.tgz https://github.com/mongodb/kingfisher/releases/download/v2.20.0/kingfisher-linux-x64.tgz &&
+  echo "825a5e89cdf6c0d52e85bf029061f76ad6ba7cc6e55406c6eb9f68572ee6b774  kingfisher.tgz" | sha256sum -c - &&
+  tar xzf kingfisher.tgz kingfisher &&
+  python3 bench/run.py /tmp/bench --kingfisher ./kingfisher
+```
+
+El SHA-256 se comprueba antes de extraer el binario. Los workflows `check.yml` y `release.yml` hacen lo mismo con `fetch`, así que `kingfisher` queda en el `PATH` sin opciones.
 
 ## Corpus
 
@@ -23,6 +34,8 @@ python3 bench/gate.py /tmp/bench/report.json # exit 0 solo si se cumplen los umb
 - claves RSA PKCS#1 válidas de 2048 bits y pares sintéticos de credenciales AWS.
 
 El corpus no se versiona: se genera en cada ejecución. Los valores solo se guardan en archivos temporales del benchmark para comprobar que Basset no los imprime; no se incluyen en el informe.
+
+Kingfisher se ejecuta con `--no-validate --no-update-check --no-dedup --format json --redact`: en archivos añade `--git-history none` y en Git escanea el historial completo. Solo se puntúan los hallazgos del primer documento JSON (`findings`); el resumen que lo sigue se ignora. Cada hallazgo da una ubicación con la ruta relativa a la raíz del escaneo, la línea y, si existe, el SHA de `git_metadata.commit.id`. Los códigos de salida 0 y 200 son válidos solo para Kingfisher; cualquier otro código, o una salida sin lista `findings`, falla sin producir informe.
 
 Un hallazgo cuenta si coincide con la ruta y la línea etiquetadas. Varias reglas sobre el mismo secreto cuentan una sola vez. En los archivos comprimidos basta con que el hallazgo esté dentro del archivo. Todo hallazgo que no coincide con un positivo es un falso positivo. Gitleaks se ejecuta con `--max-archive-depth 3` para compararlo con su mejor configuración.
 

@@ -23,6 +23,7 @@ jobs:
       - run: python3 tests/test_iam.py
       - run: python3 vendor/secrets_scanner/scripts/validate_kingfisher_sanitization.py
       - run: python3 tests/test_bench_gate.py
+      - run: python3 tests/test_bench_run.py
       - run: python3 tests/test_action.py
       - run: python3 tests/e2e.py target/release/basset
       - run: python3 tests/fuzz_cli.py target/release/basset 40
@@ -84,6 +85,8 @@ jobs:
             gitleaks.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb gitleaks
           fetch https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_linux_amd64.tar.gz \
             trufflehog.tar.gz b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69 trufflehog
+          fetch https://github.com/mongodb/kingfisher/releases/download/v2.20.0/kingfisher-linux-x64.tgz \
+            kingfisher.tgz 825a5e89cdf6c0d52e85bf029061f76ad6ba7cc6e55406c6eb9f68572ee6b774 kingfisher
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - name: Run comparative benchmark
         run: |
