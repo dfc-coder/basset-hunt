@@ -43,7 +43,9 @@ fn is_delimited_name(value: &str, delimiter: char) -> bool {
     value
         .strip_prefix(delimiter)
         .and_then(|rest| rest.strip_suffix(delimiter))
-        .is_some_and(|name| !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+        .is_some_and(|name| {
+            !name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
 }
 
 fn is_env_var_name(value: &str) -> bool {
@@ -53,10 +55,14 @@ fn is_env_var_name(value: &str) -> bool {
 fn is_marker_word(value: &str) -> bool {
     value.chars().count() <= 32
         && !value.chars().any(char::is_numeric)
-        && (value.split(|c: char| c.is_alphanumeric()).any(|word| word == "****")
-            || value
-                .split(|c: char| !c.is_alphanumeric())
-                .any(|word| MARKER_WORDS.iter().any(|marker| word.eq_ignore_ascii_case(marker))))
+        && (value
+            .split(|c: char| c.is_alphanumeric())
+            .any(|word| word == "****")
+            || value.split(|c: char| !c.is_alphanumeric()).any(|word| {
+                MARKER_WORDS
+                    .iter()
+                    .any(|marker| word.eq_ignore_ascii_case(marker))
+            }))
 }
 
 fn is_repeated_byte(value: &str) -> bool {
@@ -102,8 +108,14 @@ fn is_reserved_doc_url(value: &str) -> bool {
     let host = host_and_port.split(':').next().unwrap_or_default();
     let host = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
     // Label boundary: `notexample.com` is not under `example.com`.
-    let under = |zone: &str| host.strip_suffix(zone).is_some_and(|prefix| prefix.ends_with('.'));
-    RESERVED_DOMAINS.iter().any(|domain| host == *domain || under(domain)) || RESERVED_TLDS.iter().any(|tld| under(tld))
+    let under = |zone: &str| {
+        host.strip_suffix(zone)
+            .is_some_and(|prefix| prefix.ends_with('.'))
+    };
+    RESERVED_DOMAINS
+        .iter()
+        .any(|domain| host == *domain || under(domain))
+        || RESERVED_TLDS.iter().any(|tld| under(tld))
 }
 
 #[cfg(test)]
@@ -195,7 +207,10 @@ mod tests {
             "x.invalid",
             "a.b.example",
         ] {
-            assert!(is_reserved_doc_url(&url(host)), "{host} should be a placeholder");
+            assert!(
+                is_reserved_doc_url(&url(host)),
+                "{host} should be a placeholder"
+            );
         }
         for host in [
             "notexample.com",
@@ -204,7 +219,10 @@ mod tests {
             "example.com.evil.net",
             "prod.corp.internal",
         ] {
-            assert!(!is_reserved_doc_url(&url(host)), "{host} should be reported");
+            assert!(
+                !is_reserved_doc_url(&url(host)),
+                "{host} should be reported"
+            );
         }
         for value in [
             "https://user:@api.example.com/",

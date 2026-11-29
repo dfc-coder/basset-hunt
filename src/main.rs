@@ -6,11 +6,11 @@ mod git;
 #[cfg(test)]
 mod fuzz_util;
 mod inputs;
-#[cfg(test)]
 mod safelist;
 mod sarif;
 mod verify;
 
+use std::collections::HashSet;
 use std::io::{self, BufWriter, Read, Write};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -145,6 +145,8 @@ pub struct Audit<W> {
     key: Option<evidence::Key>,
     inventory: evidence::Inventory,
     verified_only: bool,
+    /// Rules below `high` whose candidates the placeholder safe-list may discard.
+    safelist_rule_ids: HashSet<String>,
     verifier: Option<verify::Engine>,
     now: u64,
     max_age: u64,
@@ -307,6 +309,9 @@ impl<W: Write> Audit<W> {
                 if !included {
                     continue;
                 }
+            }
+            if self.safelist_rule_ids.contains(&hit.rule_id) && safelist::is_placeholder(raw) {
+                continue;
             }
             self.candidates += 1;
             let entry = self.entry.as_deref();
@@ -534,8 +539,15 @@ fn run() -> Result<u8> {
         Err(error) => return preflight_failure(error, sarif_output),
     };
     let now = match evidence::now() { Ok(now) => now, Err(error) => return preflight_failure(error, sarif_output) };
+    let safelist_rule_ids: HashSet<String> = engine
+        .engine()
+        .rules()
+        .into_iter()
+        .filter(|rule| rule.confidence != Confidence::High)
+        .map(|rule| rule.id.clone())
+        .collect();
     let mut audit = Audit {
-        engine, key, inventory, verified_only, verifier: cli.verify.then(verify::Engine::new), now, max_age: cli.max_age_seconds,
+        engine, key, inventory, verified_only, safelist_rule_ids, verifier: cli.verify.then(verify::Engine::new), now, max_age: cli.max_age_seconds,
         limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
         max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, field: None, out: BufWriter::new(io::stdout().lock()),
         sarif: sarif_output.then(sarif::Writer::default),

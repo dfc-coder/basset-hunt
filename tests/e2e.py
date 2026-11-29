@@ -294,6 +294,75 @@ def verify_flag() -> None:
     assert refused.returncode == 2 and "--inventory or --verify" in refused.stderr
 
 
+def placeholder_safelist() -> None:
+    """Placeholders from medium rules are dropped before counting; a bundled high-confidence token still reports."""
+    with tempfile.TemporaryDirectory() as temp:
+        root = Path(temp)
+        rules = root / "safe-token-rules.toml"
+        rules.write_text(
+            "[[rules]]\nid = 'safe-token'\ndescription = 'Safe-list probe'\n"
+            "regex = 'SAFE_TOKEN=(\\S+)'\nkeywords = ['SAFE_TOKEN=']\nsecretGroup = 1\n"
+            "confidence = 'medium'\n"
+            "[[rules]]\nid = 'safe-partial'\ndescription = 'Partial capture probe'\n"
+            "regex = 'SAFE_PART=user:(\\S+)'\nkeywords = ['SAFE_PART=']\nsecretGroup = 1\n"
+            "confidence = 'medium'\n"
+        )
+
+        def run_rules(line: str) -> tuple[int, list[dict], dict]:
+            # One sample per process: a `SMTP_PASSWORD` line would make the bundled smtp rule capture the next line.
+            run = subprocess.run([BIN, "stdin", "--rules", str(rules)], input=line + "\n",
+                                 text=True, capture_output=True, env=ENV)
+            assert TOKEN not in run.stdout + run.stderr and INTERNAL_TOKEN not in run.stdout + run.stderr
+            summary = json.loads(run.stderr.splitlines()[-1])
+            return run.returncode, [json.loads(row) for row in run.stdout.splitlines()], summary
+
+        suppressed = {
+            "environment variable name": "SAFE_TOKEN=SMTP_PASSWORD",
+            "marker word": "SAFE_TOKEN=my-smtp-password",
+            "repeated character": "SAFE_TOKEN=0000000000000000",
+            "documentation URL": "SAFE_TOKEN=https://user:PASSWORD@example.com/path",
+            "documentation subdomain": "SAFE_TOKEN=https://user:PASSWORD@api.example.com/path",
+        }
+        for label, line in suppressed.items():
+            code, rows, summary = run_rules(line)
+            assert code == 0 and not rows, (label, code)
+            assert summary["candidates"] == 0 and summary["incomplete"] == 0, (label, summary)
+
+        reported = {
+            "all caps with digits": ("SAFE_TOKEN=Z9_X8Q7R6T5", "safe-token"),
+            "marker inside a word": ("SAFE_TOKEN=MyPassword", "safe-token"),
+            "marker with digit": ("SAFE_TOKEN=sample-7fK2", "safe-token"),
+            "lookalike host": ("SAFE_TOKEN=https://user:s3cr3t@notexample.com/path", "safe-token"),
+            "localhost": ("SAFE_TOKEN=https://user:s3cr3t@localhost/path", "safe-token"),
+            "loopback address": ("SAFE_TOKEN=https://user:s3cr3t@127.0.0.1/path", "safe-token"),
+            "URL credential without whole-URL capture": ("SAFE_PART=user:s3cr3t@api.example.com/path", "safe-partial"),
+        }
+        for label, (line, detector) in reported.items():
+            code, rows, summary = run_rules(line)
+            matches = [row for row in rows if row["detector"] == detector]
+            assert code == 1 and len(matches) == 1 and summary["incomplete"] == 0, (label, code, summary)
+
+        bundled = scan("stdin", data=f"DOC=https://example.com/path/{TOKEN}\nDOC=https://user:{TOKEN}@example.com/path\n", code=1)
+        assert {row["line"] for row in bundled if row["detector"] == "github-pat"} == {1, 2}, bundled
+
+        baseline = root / "baseline.json"
+        suppressed_only = subprocess.run(
+            [BIN, "stdin", "--rules", str(rules), "--write-baseline", str(baseline)],
+            input=suppressed["repeated character"] + "\n", text=True, capture_output=True, env=ENV,
+        )
+        assert suppressed_only.returncode == 0, suppressed_only.returncode
+        assert json.loads(baseline.read_text())["entries"] == []
+        baseline.unlink()
+        mixed = subprocess.run(
+            [BIN, "stdin", "--rules", str(rules), "--write-baseline", str(baseline)],
+            input=suppressed["repeated character"] + "\n" + reported["all caps with digits"][0] + "\n",
+            text=True, capture_output=True, env=ENV,
+        )
+        assert mixed.returncode == 0, mixed.returncode
+        entries = json.loads(baseline.read_text())["entries"]
+        assert [entry["rule"] for entry in entries] == ["safe-token"], entries
+
+
 def main() -> None:
     startup_budget()
     binary_throughput()
@@ -1123,6 +1192,7 @@ def main() -> None:
     binaries_in_range()
     offline_without_verify()
     verify_flag()
+    placeholder_safelist()
     print("CLI integration checks passed")
 
 
