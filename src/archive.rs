@@ -75,7 +75,8 @@ pub(crate) fn for_each(
     Ok(None)
 }
 
-/// Only regular files are read. Names are labels: nothing is written to disk.
+/// Only file entries are read; an unknown entry type that carries data stops the walk as
+/// incomplete. Names are labels: nothing is written to disk.
 fn for_each_tar(
     bytes: &[u8],
     budget: &mut Budget,
@@ -87,8 +88,16 @@ fn for_each_tar(
     let Ok(entries) = archive.entries() else { return Ok(Some("unreadable archive")) };
     for entry in entries {
         let Ok(mut entry) = entry else { return Ok(Some("unreadable archive")) };
-        if !entry.header().entry_type().is_file() {
-            continue;
+        let kind = entry.header().entry_type();
+        // Contiguous and GNU sparse entries are regular files (the reader expands sparse ones).
+        if !(kind.is_file() || kind.is_contiguous() || kind.is_gnu_sparse()) {
+            let metadata_only = kind.is_dir() || kind.is_symlink() || kind.is_hard_link()
+                || kind.is_character_special() || kind.is_block_special() || kind.is_fifo()
+                || kind.is_pax_global_extensions();
+            if metadata_only || entry.size() == 0 {
+                continue;
+            }
+            return Ok(Some("unsupported tar entry"));
         }
         if let Err(reason) = budget.take_entry() {
             return Ok(Some(reason));
@@ -326,6 +335,33 @@ mod tests {
         let trailing = [zip(&[("a", b"clean")]), b"TRAILING-SECRET".to_vec()].concat();
         let (seen, stop) = walk(Kind::Zip, &trailing);
         assert!(stop.is_some(), "bytes after the zip were skipped without a flag: {seen:?}");
+    }
+
+    fn tar_typed(kind: tar::EntryType, data: &[u8]) -> Vec<u8> {
+        let mut header = tar::Header::new_ustar();
+        header.set_entry_type(kind);
+        header.set_size(data.len() as u64);
+        header.set_mode(0o644);
+        header.set_path("entry").unwrap();
+        header.set_cksum();
+        let mut builder = tar::Builder::new(Vec::new());
+        builder.append(&header, data).unwrap();
+        builder.into_inner().unwrap()
+    }
+
+    /// GNU tar and Python treat contiguous entries as regular files, so they hold data that must be
+    /// read. Any other entry type that carries data is unknown and makes the walk incomplete.
+    #[test]
+    fn contiguous_entries_are_read_and_unknown_types_with_data_are_incomplete() {
+        let contiguous = tar_typed(tar::EntryType::Continuous, b"CONTIGUOUS-DATA");
+        assert_eq!(walk(Kind::Tar, &contiguous), (b"CONTIGUOUS-DATA".to_vec(), None));
+
+        let unknown = tar_typed(tar::EntryType::new(b'Z'), b"UNKNOWN-DATA");
+        let (seen, stop) = walk(Kind::Tar, &unknown);
+        assert_eq!(stop, Some("unsupported tar entry"), "{seen:?}");
+
+        let empty_device = tar_typed(tar::EntryType::Char, b"");
+        assert_eq!(walk(Kind::Tar, &empty_device), (Vec::new(), None), "devices carry no data");
     }
 
     #[test]
