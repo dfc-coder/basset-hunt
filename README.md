@@ -154,12 +154,12 @@ Each finding then carries `"verification": {"status": "active|inactive|error|uns
 | OpenAI | API keys | `GET api.openai.com/v1/models` | 200 / 401 |
 | Anthropic | API keys (not admin keys) | `GET api.anthropic.com/v1/models` | 200 / 401 |
 | npm | access tokens | `GET registry.npmjs.org/-/whoami` | 200 / 401 |
-| Azure | Azure DevOps personal access tokens | `GET app.vssps.visualstudio.com/_apis/profile/profiles/me` | 200 / 203 |
+| Azure | Azure DevOps personal access tokens | `GET app.vssps.visualstudio.com/_apis/profile/profiles/me` | 200 / 203 (see below) |
 
 Any other family, including Slack webhooks, Stripe publishable keys and Azure secrets that need a tenant or account, is `unsupported` and no request is made.
 
 - **AWS needs two values.** The secret key is looked for as a 40-character string within 512 bytes of the key ID in the same document (at most three candidates, never pure hex). It is used only to sign: it is not sent. With no candidate the finding is `unsupported`; if none signs for the ID, `inactive`. Temporary `ASIA…` keys are `unsupported`.
-- **Only a definite refusal is `inactive`.** Rate limits, 403s, other statuses, timeouts, network failures, redirects and bodies that do not parse are `error`, never `inactive`. Azure DevOps treats 401 as `error` because it is also what a valid token without profile scope gets. A Google key that is valid but not allowed to call this API is `error`.
+- **Only a definite refusal is `inactive`.** Rate limits, 403s, other statuses, timeouts, network failures, redirects and bodies that do not parse are `error`, never `inactive`. Azure DevOps treats 401 as `error` because it is also what a valid token without profile scope gets. In practice an invalid token answered 401 and a request without credentials answered 302 when probed, so the 203 this verifier accepts as a refusal was never observed: treat Azure as able to confirm `active` tokens only. A Google key that is valid but not allowed to call this API is `error`.
 - **Network policy.** Fixed official hosts, 10 s timeout, no redirects followed, at most 5 requests per second (burst 5) per host, and a value seen again in the same run is verified once. Errors carry no detail, so neither the credential nor a hash of it appears in stdout, stderr or SARIF. The standard proxy variables (`HTTPS_PROXY`, `ALL_PROXY`) are honored: the value travels inside the TLS tunnel to the provider.
 - **Keep it out of untrusted jobs.** Verification contacts third parties with real credentials; do not enable it for pull requests from forks.
 - **Not validated against live providers yet.** The requests follow each provider's documentation and are covered by contract tests against a local server, not by tests against the real services.
@@ -318,7 +318,7 @@ These numbers measure the corpus, not your repositories. The corpus is synthetic
 
 ## Known limitations
 
-- **Live verification is untested against the real providers.** Requests follow each provider's documentation and are covered by contract tests on a local server only. Verification covers ten providers and a limited set of credential types (see its table); AWS pairs a key ID with a secret found next to it, and anything ambiguous is `error`, never `inactive`.
+- **Live verification is only partly tested against the real providers.** Requests follow each provider's documentation and are covered by contract tests on a local server. Probing the real services with made-up credentials confirmed the invalid-credential answer for Google, Slack and AWS, but no real active or revoked credential has been verified yet. AWS resubmits a signature mismatch once, because AWS can reject a valid secret that follows another one for the same key ID. Verification covers ten providers and a limited set of credential types (see its table); AWS pairs a key ID with a secret found next to it, and anything ambiguous is `error`, never `inactive`.
 - **Binary files a commit modifies are incomplete (exit 2).** A binary has no line map, so only files a range creates are scanned whole.
 - **Range limits.** `git-range` stops with exit 2 beyond 1,000 commits or 1,000 changed files, and starts one Git process per commit; full-history scans use a single Git process.
 - **One thread.** Scanning is sequential, which is fast on the tested repositories but untested on very large monorepos.
