@@ -63,10 +63,13 @@ El bloque `noise` de `report.json` tiene las versiones de cada binario y, por re
 
 ## Umbrales de la versión 1.0 (`gate.py`)
 
-1. Sensibilidad de Basset en cada familia mayor o igual que la del mejor rival.
+1. Sensibilidad de Basset en cada familia mayor o igual que la del mejor rival (Gitleaks, TruffleHog o Kingfisher). Kingfisher debe estar en el informe con todas las familias que produjo el benchmark; si falta, el gate falla.
 2. Precisión global mayor o igual que la de Gitleaks.
 3. Tiempo total como máximo el doble que el de Gitleaks.
 4. Ningún valor secreto en stdout ni stderr de Basset.
+5. Ruido: el bloque `noise` debe tener los tres repositorios de `noise.py` con su SHA fijado y conteos enteros no negativos de `basset` y `kingfisher`. Las ubicaciones únicas de Basset no pueden superar las de Kingfisher en ningún repositorio; el empate, también en cero, cumple. Si falta el bloque, un repositorio o un conteo, el gate falla. El fallo nombra el repositorio y los dos conteos.
+
+El gate no escribe `gate.json` si falla. Al pasar, guarda el SHA-256 del informe usado.
 
 ## Línea base v0.1.0
 
