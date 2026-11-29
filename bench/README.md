@@ -71,6 +71,59 @@ El bloque `noise` de `report.json` tiene las versiones de cada binario y, por re
 
 El gate no escribe `gate.json` si falla. Al pasar, guarda el SHA-256 del informe usado.
 
+## Línea base v1.0.2 frente a Kingfisher
+
+Medición local con el [binario publicado de Basset v1.0.2](https://github.com/dfc-coder/basset-hunt/releases/tag/v1.0.2) para Linux x86-64, Kingfisher 2.20.0, Gitleaks 8.30.1 y TruffleHog 3.100.1. Para reproducirla desde la raíz del repo, con las tres herramientas comparadas en el `PATH`:
+
+```bash
+(
+  set -e
+  work=$(mktemp -d)
+  asset=basset-1.0.2-x86_64-unknown-linux-gnu.tar.gz
+  gh release download v1.0.2 --repo dfc-coder/basset-hunt --dir "$work" --pattern "$asset" --pattern "$asset.sha256"
+  (cd "$work" && sha256sum -c "$asset.sha256" && tar -xzf "$asset" "${asset%.tar.gz}/basset")
+  basset="$work/${asset%.tar.gz}/basset"
+  python3 bench/run.py "$work/bench" --seed 1 --basset "$basset"
+  python3 bench/noise.py "$work/bench" --basset "$basset"
+  rc=0
+  python3 bench/gate.py "$work/bench/report.json" || rc=$?
+  test "$rc" -eq 1 # v1.0.2 supera los límites de ruido
+  printf 'Informe: %s\n' "$work/bench/report.json"
+)
+```
+
+### Ubicaciones con alertas
+
+Cada par ruta relativa + línea cuenta una vez, aunque aparezca en varios commits. Se usan los SHA del [corpus de ruido](#corpus-de-ruido-noisepy). Son conteos de alertas, no conteos de credenciales confirmadas ni una clasificación de falsos positivos.
+
+| Repositorio | Basset | Kingfisher | Límite para Basset |
+|---|---:|---:|---:|
+| `schollz/croc` (historial fijado) | 189 | 0 | 0 |
+| `rails/rails` (instantánea) | 78 | 12 | 12 |
+| `django/django` (instantánea) | 252 | 2 | 2 |
+
+### Sensibilidad en el corpus sintético (semilla 1)
+
+| Familia | Basset | Gitleaks | TruffleHog | Kingfisher |
+|---|---:|---:|---:|---:|
+| `api-key` | 1,0000 | 1,0000 | 0,7500 | 0,7083 |
+| `db-connection` | 1,0000 | 0,0000 | 0,5000 | 1,0000 |
+| `private-key` | 1,0000 | 1,0000 | 1,0000 | 1,0000 |
+| `token` | 1,0000 | 0,8947 | 0,8947 | 0,8947 |
+| **Total** | **1,0000** | **0,8462** | **0,7885** | **0,8269** |
+
+| Categoría | Basset | Gitleaks | TruffleHog | Kingfisher |
+|---|---:|---:|---:|---:|
+| `archive` | 1,0000 | 1,0000 | 1,0000 | 1,0000 |
+| `encoded` | 1,0000 | 1,0000 | 0,3333 | 0,3333 |
+| `git-file` | 1,0000 | 1,0000 | 1,0000 | 1,0000 |
+| `git-message` | 1,0000 | 0,0000 | 1,0000 | 0,0000 |
+| `git-notes` | 1,0000 | 1,0000 | 1,0000 | 1,0000 |
+| `merge-resolution` | 1,0000 | 0,0000 | 0,0000 | 1,0000 |
+| `plain` | 1,0000 | 0,8571 | 0,8095 | 0,8571 |
+
+Basset detectó los **52 positivos**. Volvimos a puntuar sus salidas JSONL sintéticas con `bench/run.py`, excluyendo `generic-api-key` y las 16 reglas importadas cuya descripción indicaba `confidence: low`. Siguió en **52/52**: ningún caso dependía exclusivamente de esas 17 reglas. Esta comprobación filtra resultados ya generados; no mide aún un binario con `--confidence` ni garantiza la misma cobertura fuera del corpus.
+
 ## Línea base v0.1.0
 
 > Histórica: es anterior a la compilación diferida, a la decodificación y a los archivos comprimidos. Las cifras de tiempo y memoria de esta sección ya no describen el binario actual; las vigentes están en «Compilación diferida» y «Repos reales».
