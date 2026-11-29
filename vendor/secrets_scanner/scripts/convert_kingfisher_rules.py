@@ -152,6 +152,7 @@ def convert_rules(raw_rules: list[dict]) -> tuple[list[dict], int, int]:
             "description": description,
             "regex": pattern,
             "keywords": keywords,
+            "confidence": confidence,
         }
 
         min_entropy = r.get("min_entropy")
@@ -226,6 +227,12 @@ def dedup_against_existing(
 
 
 # ── TOML rendering ─────────────────────────────────────────────────────────────
+def _rule_confidence(value) -> str:
+    """Engine confidence for a Kingfisher level. Only low, medium and high are
+    accepted by the engine; unknown or missing levels become medium."""
+    return value if value in ("low", "medium", "high") else "medium"
+
+
 def render_rule(rule: dict) -> str:
     """Render one ``[[rules]]`` TOML block."""
     lines = ["[[rules]]"]
@@ -239,6 +246,7 @@ def render_rule(rule: dict) -> str:
         lines.append(f"entropy     = {rule['entropy']}")
     if "secret_group" in rule:
         lines.append(f"secretGroup = {rule['secret_group']}")
+    lines.append(f"confidence  = {_toml_str(_rule_confidence(rule.get('confidence')))}")
     return "\n".join(lines)
 
 
