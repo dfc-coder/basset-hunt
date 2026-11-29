@@ -348,6 +348,18 @@ fn confidence_orders_from_low_to_high() {
 }
 
 #[test]
+fn confidence_names_round_trip_through_parse() {
+    for (level, name) in [
+        (Confidence::Low, "low"),
+        (Confidence::Medium, "medium"),
+        (Confidence::High, "high"),
+    ] {
+        assert_eq!(level.as_str(), name);
+        assert_eq!(Confidence::parse(name), Some(level));
+    }
+}
+
+#[test]
 fn rule_without_confidence_resolves_to_high() {
     let rule = single_rule(
         r#"

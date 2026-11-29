@@ -297,10 +297,15 @@ def verify_flag() -> None:
 def main() -> None:
     startup_budget()
     binary_throughput()
-    assert scan("rules")[0]["compiled_rules"] >= 800
+    summary = scan("rules")[0]
+    assert summary["catalog_rules"] >= 800, summary
     catalog = scan("rules", "--list")
-    assert len({r["id"] for r in catalog}) >= 800
-    assert "compiled_rules" in scan("rules", "--confidence", "high")[0]
+    assert len(catalog) == summary["catalog_rules"]
+    assert all(r["confidence"] in {"low", "medium", "high"} for r in catalog)
+    assert {r["id"]: r["confidence"] for r in catalog}["generic-api-key"] == "low"
+    high_summary = scan("rules", "--confidence", "high")[0]
+    assert high_summary["catalog_rules"] == summary["catalog_rules"]
+    assert high_summary["compiled_rules"] < high_summary["catalog_rules"], high_summary
     assert scan("rules", "--list", "--confidence", "high") == catalog
     low_generic = "INTERNAL_API_KEY=AbCdEfGhJkLmNoPqRsTuVwXyZ1234567\n"
     scan("stdin", data=low_generic)
@@ -538,6 +543,59 @@ def main() -> None:
             data=f"INTERNAL_TOKEN={INTERNAL_TOKEN}\n", code=1,
         )
         assert any(row["detector"] == "org-internal-token" for row in custom_findings)
+
+        confidence_rules = root / "confidence-rules.toml"
+        confidence_rules.write_text(
+            "[[rules]]\nid = 'default-confidence-rule'\nregex = 'defconf_[A-Z0-9]{8}'\n"
+            "keywords = ['defconf_']\n"
+            "[[rules]]\nid = 'low-confidence-rule'\nregex = 'lowconf_[A-Z0-9]{8}'\n"
+            "keywords = ['lowconf_']\nconfidence = 'low'\n"
+            "[[rules]]\nid = 'medium-confidence-rule'\nregex = 'medconf_[A-Z0-9]{8}'\n"
+            "keywords = ['medconf_']\nconfidence = 'medium'\n"
+            "[[rules]]\nid = 'high-confidence-rule'\nregex = 'highconf_[A-Z0-9]{8}'\n"
+            "keywords = ['highconf_']\nconfidence = 'high'\n"
+        )
+        listed_custom = {
+            r["id"]: r["confidence"]
+            for r in scan("rules", "--list", "--rules", str(confidence_rules))
+            if r["id"].endswith("-confidence-rule")
+        }
+        assert listed_custom == {
+            "default-confidence-rule": "high", "low-confidence-rule": "low",
+            "medium-confidence-rule": "medium", "high-confidence-rule": "high",
+        }, listed_custom
+        default_findings = scan(
+            "stdin", "--rules", str(confidence_rules), "--confidence", "high",
+            data="DEFAULT=defconf_ABCDEFGH\nLOW=lowconf_ABCDEFGH\n", code=1,
+        )
+        assert [row["detector"] for row in default_findings] == ["default-confidence-rule"]
+        for level in ("low", "medium", "high"):
+            listed_at_level = {
+                r["id"]: r["confidence"]
+                for r in scan(
+                    "rules", "--list", "--rules", str(confidence_rules),
+                    "--confidence", level,
+                )
+                if r["id"].endswith("-confidence-rule")
+            }
+            assert listed_at_level == listed_custom, (level, listed_at_level)
+
+        bad_confidence = root / "bad-confidence-rules.toml"
+        bad_confidence.write_text(
+            "[[rules]]\nid = 'bad-confidence-rule'\nregex = 'badconf_[A-Z0-9]{8}'\n"
+            "keywords = ['badconf_']\nconfidence = 'alta'\n"
+        )
+        for command in (
+            ["stdin"],
+            ["rules", "--list"],
+        ):
+            bad_run = subprocess.run(
+                [BIN, *command, "--rules", str(bad_confidence)],
+                input="BAD=badconf_ABCDEFGH\n", text=True, capture_output=True, env=ENV,
+            )
+            assert bad_run.returncode == 2 and not bad_run.stdout, bad_run.stdout
+            assert "bad-confidence-rule" in bad_run.stderr, bad_run.stderr
+            assert "documents" not in bad_run.stderr, bad_run.stderr
 
         low_rules = root / "low-only-rules.toml"
         low_rules.write_text(

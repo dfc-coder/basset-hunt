@@ -116,6 +116,16 @@ impl Confidence {
             _ => None,
         }
     }
+
+    /// Returns the TOML spelling accepted by [`Confidence::parse`].
+    #[allow(dead_code)] // Used by the CLI; build.rs includes this file too.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
 }
 
 /// A single `[[rules]]` entry from the TOML config.

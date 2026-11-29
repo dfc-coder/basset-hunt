@@ -495,12 +495,27 @@ fn run() -> Result<u8> {
         if *list {
             let mut out = BufWriter::new(io::stdout().lock());
             for rule in engine.engine().rules() {
-                writeln!(out, "{}", json!({"id":rule.id,"description":rule.description}))?;
+                writeln!(
+                    out,
+                    "{}",
+                    json!({
+                        "id": rule.id,
+                        "description": rule.description,
+                        "confidence": rule.confidence.as_str()
+                    })
+                )?;
             }
             out.flush()?;
             return Ok(0);
         }
-        println!("{}", json!({"compiled_rules":count,"engine":"secrets_scanner/0.2.3"}));
+        println!(
+            "{}",
+            json!({
+                "catalog_rules": catalog_rules,
+                "compiled_rules": count,
+                "engine": "secrets_scanner/0.2.3"
+            })
+        );
         return Ok(0);
     }
     let baseline_path = cli.write_baseline.clone();
