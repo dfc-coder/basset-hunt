@@ -124,6 +124,22 @@ Cada par ruta relativa + línea cuenta una vez, aunque aparezca en varios commit
 
 Basset detectó los **52 positivos**. Volvimos a puntuar sus salidas JSONL sintéticas con `bench/run.py`, excluyendo `generic-api-key` y las 16 reglas importadas cuya descripción indicaba `confidence: low`. Siguió en **52/52**: ningún caso dependía exclusivamente de esas 17 reglas. Esta comprobación filtra resultados ya generados; no mide aún un binario con `--confidence` ni garantiza la misma cobertura fuera del corpus.
 
+## Medición local con umbral de confianza (no publicada)
+
+Medición del binario local de `develop` en `b9c0e18` (todavía informa la versión `1.0.2`; no es el binario publicado ni un artefacto de CI). Se usaron las herramientas y los SHA fijados arriba, semilla 1 y el umbral predeterminado `medium`. `basset rules` informa 988 reglas en el catálogo y 968 compiladas con `medium`; `--confidence low` compila las 988 y `--confidence high`, 311.
+
+| Repositorio | Basset | Kingfisher |
+|---|---:|---:|
+| `schollz/croc` (historial fijado) | 0 | 0 |
+| `rails/rails` (instantánea) | 12 | 12 |
+| `django/django` (instantánea) | 1 | 2 |
+
+Son ubicaciones con alertas, no credenciales confirmadas ni falsos positivos clasificados. El gate local pasó: Basset obtuvo recall 1,0000 (52/52), precisión 1,0000 y cero falsos positivos sintéticos; Kingfisher obtuvo recall 0,8269. En esa ejecución el tiempo fue Basset 0,066 s, Gitleaks 0,065 s. El umbral del gate es 2× Gitleaks; los tiempos son locales y variables. No hubo verificación remota de credenciales.
+
+La safe-list se aplica solo a reglas `medium` y `low`, y solo inspecciona el valor capturado. No examina el contexto de la línea; la categoría de URL requiere que la regla capture la URL completa con usuario, contraseña y un host reservado. Las reglas `high` no se filtran, por lo que el ruido contextual puede permanecer. También puede descartar valores reales débiles como `password`; `--confidence low` incluye reglas de baja confianza, pero no desactiva la safe-list.
+
+Este resultado local no se ha contrastado con un artefacto de CI: los commits posteriores a `86d6c25` no se han empujado.
+
 ## Línea base v0.1.0
 
 > Histórica: es anterior a la compilación diferida, a la decodificación y a los archivos comprimidos. Las cifras de tiempo y memoria de esta sección ya no describen el binario actual; las vigentes están en «Compilación diferida» y «Repos reales».

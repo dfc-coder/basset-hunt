@@ -35,6 +35,22 @@ Abuse cases tested: decompression and nesting bombs, path traversal in archive n
 | Gitleaks over all history | 2 findings, both synthetic fixtures: a GitLab token in a verifier test and a sequential `ghp_0123…` value in a fuzz seed. Basset over its own history with the history baseline: 0 reported |
 | Clippy | Style lints only (`type_complexity`, byte-string literals); no correctness or security lints |
 
+## Confidence filtering and final local benchmark (unreleased)
+
+This measurement uses local `develop` commit `b9c0e18`, not a published binary (the binary still reports version `1.0.2`). The default threshold is `medium`: 968 of 988 catalog rules are compiled; `--confidence low` compiles all 988 and `--confidence high` compiles 311. The benchmark used seed 1, Kingfisher 2.20.0, Gitleaks 8.30.1 and TruffleHog 3.100.1, without remote credential verification.
+
+| Repository, fixed commit and scan mode | Basset locations | Kingfisher locations |
+|---|---:|---:|
+| `schollz/croc` (`91f07e7cecf0`, full Git history) | 0 | 0 |
+| `rails/rails` (`3f290b759c8e`, snapshot) | 12 | 12 |
+| `django/django` (`47fe39af56ec`, snapshot) | 1 | 2 |
+
+These are unique path-and-line alert locations, not confirmed credentials or adjudicated false positives. On the synthetic corpus Basset found 52/52 positives (recall 1.0, precision 1.0, zero false positives); Kingfisher recall was 0.8269. The local run took 0.066 s for Basset and 0.065 s for Gitleaks; the gate permits up to 2× Gitleaks and passed. Timing is machine- and load-dependent. The local report has not been compared with a CI artifact because these commits have not been pushed.
+
+Three retired Kingfisher rules (`kingfisher.credentials.1`, `kingfisher.smtp.1`, `kingfisher.jdbc.1`) were moved to `low` after inspecting the pinned noise corpus; the synthetic recall remained 52/52. At the default threshold those rules do not run. `--confidence low` includes them, but the placeholder safe-list still applies.
+
+The safe-list only sees the captured value, never surrounding line context, and exempts `high`-confidence rules. Its URL category works only when a rule captures the complete credential URL on a reserved documentation host. It does not cover arbitrary documentation text, all placeholder conventions or contextual false positives. It can also discard real weak values such as `password`; there is no option to disable it. Counts from the three-repository corpus are limited evidence and do not establish a general false-positive rate.
+
 ## Findings
 
 | ID | Severity | Finding | Status |
