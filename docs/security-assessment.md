@@ -1,4 +1,4 @@
-# Security assessment: Basset 1.0.1
+# Security assessment: Basset 1.0.2
 
 Scope: the `basset` CLI, its release workflow, the GitHub Action, the pre-commit hook and the container image, at the commit that adds this file. Not in scope: the detection quality of third-party rule sets, GitHub's own infrastructure, and the contents of `vendor/secrets_scanner` beyond its dependency audit and the fuzzing below.
 
