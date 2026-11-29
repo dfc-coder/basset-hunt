@@ -447,7 +447,7 @@ confidence = "alta"
 
 #[test]
 fn bundled_catalog_low_confidence_rules_are_exactly_the_expected_ids() {
-    const EXPECTED_LOW_IDS: [&str; 18] = [
+    const EXPECTED_LOW_IDS: [&str; 19] = [
         "generic-api-key",
         "kingfisher.credentials.1",
         "kingfisher.curl.1",
@@ -465,6 +465,7 @@ fn bundled_catalog_low_confidence_rules_are_exactly_the_expected_ids() {
         "kingfisher.http.2",
         "kingfisher.redis.3",
         "kingfisher.samsara.2",
+        "kingfisher.smtp.1",
         "kingfisher.sshpass.1",
     ];
     let catalog: RulesetConfig =

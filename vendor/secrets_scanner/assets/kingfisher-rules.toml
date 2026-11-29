@@ -11223,7 +11223,7 @@ confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.smtp.1"
-description = "Detected SMTP Credentials (kingfisher, confidence: medium)"
+description = "Detected SMTP Credentials (kingfisher, confidence: low)"
 regex       = '''(?xi)
 \b
 (?:email[_-]?host[_-]?password|smtp[_-]?password|smtp[_-]?pass)
@@ -11238,7 +11238,7 @@ regex       = '''(?xi)
 keywords    = ["smtp"]
 entropy     = 2.8
 secretGroup = 1
-confidence  = "medium"
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.snowflake.1"
