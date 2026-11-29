@@ -3048,7 +3048,7 @@ confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.credentials.1"
-description = "Detected Credentials in a URL (kingfisher, confidence: medium)"
+description = "Detected Credentials in a URL (kingfisher, confidence: low)"
 regex       = '''(?xi)
 https?:\/\/
 (
@@ -3070,7 +3070,7 @@ https?:\/\/
 keywords    = ["credentials"]
 entropy     = 3.0
 secretGroup = 1
-confidence  = "medium"
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.crossmint.1"

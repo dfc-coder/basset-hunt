@@ -447,8 +447,9 @@ confidence = "alta"
 
 #[test]
 fn bundled_catalog_low_confidence_rules_are_exactly_the_expected_ids() {
-    const EXPECTED_LOW_IDS: [&str; 17] = [
+    const EXPECTED_LOW_IDS: [&str; 18] = [
         "generic-api-key",
+        "kingfisher.credentials.1",
         "kingfisher.curl.1",
         "kingfisher.curl.2",
         "kingfisher.filezilla.1",
@@ -478,4 +479,17 @@ fn bundled_catalog_low_confidence_rules_are_exactly_the_expected_ids() {
     let mut expected_ids = EXPECTED_LOW_IDS.to_vec();
     expected_ids.sort_unstable();
     assert_eq!(low_ids, expected_ids);
+
+    for rule in catalog.rules.iter().filter(|rule| {
+        rule.id.starts_with("kingfisher.") && rule.resolved_confidence() == Ok(Confidence::Low)
+    }) {
+        assert!(
+            rule.description
+                .as_deref()
+                .unwrap_or_default()
+                .contains("kingfisher, confidence: low"),
+            "{} description disagrees with its low confidence",
+            rule.id
+        );
+    }
 }
