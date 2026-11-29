@@ -131,6 +131,12 @@ impl Sts {
 }
 
 impl Verifier for Sts {
+    /// The answer depends on which strings near the ID are tried as the secret.
+    fn cache_context(&self, candidate: &Candidate<'_>) -> Vec<u8> {
+        let Some(key_id) = access_key_id(candidate.secret) else { return Vec::new() };
+        secret_candidates(candidate.document, key_id).join("\n").into_bytes()
+    }
+
     fn verify(&self, candidate: &Candidate<'_>) -> Status {
         let Some(key_id) = access_key_id(candidate.secret) else { return Status::Unsupported };
         let secrets = secret_candidates(candidate.document, key_id);

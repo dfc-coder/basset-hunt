@@ -47,6 +47,12 @@ pub(crate) struct Candidate<'a> {
 /// Checks one provider's credentials against that provider's official endpoint.
 pub(crate) trait Verifier {
     fn verify(&self, candidate: &Candidate<'_>) -> Status;
+
+    /// Anything besides the secret that decides the answer. It is part of the cache key, so two
+    /// documents that would be checked differently never share a cached answer.
+    fn cache_context(&self, _candidate: &Candidate<'_>) -> Vec<u8> {
+        Vec::new()
+    }
 }
 
 struct Route {
@@ -131,7 +137,7 @@ impl Engine {
         let Some(route) = self.routes.iter().find(|route| (route.matches)(rule_id)) else {
             return Status::Unsupported;
         };
-        let key = self.key(route.provider, candidate.secret);
+        let key = self.key(route.provider, candidate.secret, &route.verifier.cache_context(candidate));
         if let Some(status) = self.answers.get(&key) {
             return *status;
         }
@@ -143,13 +149,15 @@ impl Engine {
     }
 
     /// Salted so the table is useless outside this process; it is never printed.
-    fn key(&self, provider: &str, secret: &[u8]) -> [u8; 32] {
+    fn key(&self, provider: &str, secret: &[u8], context: &[u8]) -> [u8; 32] {
         let mut digest = Sha256::new();
         digest.update(self.salt[0].to_le_bytes());
         digest.update(self.salt[1].to_le_bytes());
         digest.update(provider.as_bytes());
         digest.update([0]);
+        digest.update((secret.len() as u64).to_le_bytes());
         digest.update(secret);
+        digest.update(context);
         digest.finalize().into()
     }
 }
@@ -511,6 +519,30 @@ mod tests {
         flaky.check("mock-a", &candidate(b"v"));
         flaky.check("mock-a", &candidate(b"v"));
         assert_eq!(errors.get(), 2, "an error is transient and must not be cached");
+    }
+
+    /// AWS answers depend on the secret found next to the key ID, not only on the ID, so a result
+    /// for one document must not be reused for another document that holds the same ID.
+    #[test]
+    fn an_aws_answer_is_not_reused_for_a_document_with_a_different_secret() {
+        const ID: &str = concat!("AK", "IAIOSFODNN7", "EXAMPLE");
+        const SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
+        let server = super::testing::Server::start(vec![super::testing::Reply::new(200, "<GetCallerIdentityResponse/>")]);
+        let mut engine = Engine::with_routes(vec![Route {
+            provider: "aws",
+            matches: super::aws::aws_access_token,
+            verifier: Box::new(super::aws::sts(&std::rc::Rc::new(Http::new()), &server.base)),
+        }]);
+        let only_id = format!("aws_access_key_id = {ID}\n");
+        let pair = format!("aws_access_key_id = {ID}\naws_secret_access_key = {SECRET}\n");
+        let check = |engine: &mut Engine, document: &str| {
+            engine.check("aws-access-token", &Candidate { secret: ID.as_bytes(), document: document.as_bytes() })
+        };
+        assert_eq!(check(&mut engine, &only_id), Status::Unsupported);
+        assert_eq!(check(&mut engine, &pair), Status::Active, "the first answer was reused");
+        assert_eq!(check(&mut engine, &pair), Status::Active);
+        assert_eq!(server.requests().len(), 1, "the same pair is verified once");
+        assert_eq!(check(&mut engine, &only_id), Status::Unsupported, "and the lone ID is still unsupported");
     }
 
     #[test]
