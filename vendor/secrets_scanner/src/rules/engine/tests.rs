@@ -781,3 +781,24 @@ confidence = "low"
     let low = RuleEngine::from_bundled_with_rules(custom, Confidence::Low).expect("valid custom");
     assert!(low.rules().iter().any(|rule| rule.id == "internal-low"));
 }
+
+#[test]
+fn bundled_engine_without_custom_rules_keeps_catalog_rules_at_threshold() {
+    use crate::rules::validation::Confidence;
+    let full = RuleEngine::from_toml_lazy(crate::rules::BUNDLED_RULES).expect("bundled rules");
+    for minimum in [Confidence::Low, Confidence::Medium, Confidence::High] {
+        let expected = full
+            .rules()
+            .into_iter()
+            .filter(|rule| rule.confidence >= minimum)
+            .map(|rule| (rule.id.as_str(), rule.confidence))
+            .collect::<Vec<_>>();
+        let engine = RuleEngine::from_bundled_with_rules("", minimum).expect("bundled rules");
+        let actual = engine
+            .rules()
+            .into_iter()
+            .map(|rule| (rule.id.as_str(), rule.confidence))
+            .collect::<Vec<_>>();
+        assert_eq!(actual, expected, "{minimum:?}");
+    }
+}

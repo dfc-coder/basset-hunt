@@ -17,8 +17,13 @@ pub(super) fn build_from_toml(
     toml_str: &str,
     lazy_detection_regexes: bool,
 ) -> Result<(RuleEngine, Vec<String>), ScannerError> {
-    let config: RulesetConfig = toml::from_str(toml_str)?;
+    build_from_config(toml::from_str(toml_str)?, lazy_detection_regexes)
+}
 
+fn build_from_config(
+    config: RulesetConfig,
+    lazy_detection_regexes: bool,
+) -> Result<(RuleEngine, Vec<String>), ScannerError> {
     let mut keyworded_rules = Vec::new();
     let mut unkeyworded_rules = Vec::new();
     let mut unkeyworded_set_patterns = Vec::new();
@@ -392,6 +397,16 @@ pub(super) fn build_from_bundled_with_rules(
         return Err(ScannerError::InvalidRules(vec![
             "custom global allowlists are not allowed in an additive rules file".into(),
         ]));
+    }
+    // Without custom rules nothing needs merging: parse the catalog once instead of
+    // round-tripping it through TOML, which dominated startup time.
+    if custom_config.rules.is_empty() {
+        let mut bundled: RulesetConfig = toml::from_str(crate::rules::BUNDLED_RULES)?;
+        bundled.rules.retain(|rule| {
+            rule.resolved_confidence()
+                .map_or(true, |confidence| confidence >= minimum_confidence)
+        });
+        return build_from_config(bundled, true).map(|(engine, _)| engine);
     }
     let custom = split_source_rules(custom_toml)?;
     let bundled = split_source_rules(crate::rules::BUNDLED_RULES)?;
