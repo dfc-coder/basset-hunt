@@ -1,11 +1,15 @@
+use std::collections::{BTreeSet, HashMap, HashSet};
+
 use aho_corasick::AhoCorasick;
 use log::{debug, info, warn};
 
 use super::{CompiledRule, LazyRegex, RuleEngine, RuleRef};
 use crate::error::ScannerError;
 use crate::rules::allowlist::CompiledAllowlist;
+use crate::rules::merge::{detection_equivalent, merge_sources, MergeSource};
 use crate::rules::validation::{
-    compile_bytes_regex, compile_bytes_regex_set, compile_regex, RulesetConfig,
+    compile_bytes_regex, compile_bytes_regex_set, compile_regex, validate_rules_toml, Confidence,
+    RulesetConfig,
 };
 
 /// Decoupled builder function that parses TOML rules and constructs the compiled `RuleEngine`.
@@ -283,4 +287,171 @@ pub(super) fn build_from_toml(
         },
         issues,
     ))
+}
+
+/// One rule of a rules TOML, with what the bundled filter and merge need.
+struct SourceRule {
+    id: String,
+    regex: Option<String>,
+    confidence: Confidence,
+    value: toml::Value,
+}
+
+/// A rules TOML split into its rules and its remaining top-level keys.
+struct SourceRules {
+    table: toml::Table,
+    rules: Vec<SourceRule>,
+}
+
+fn split_source_rules(toml_str: &str) -> Result<SourceRules, ScannerError> {
+    let config: RulesetConfig = toml::from_str(toml_str)?;
+    let mut table: toml::Table = toml::from_str(toml_str)?;
+    let values = match table.remove("rules") {
+        Some(toml::Value::Array(values)) => values,
+        _ => Vec::new(),
+    };
+    let rules = values
+        .into_iter()
+        .zip(config.rules)
+        .map(|(value, rule)| {
+            let confidence = rule
+                .resolved_confidence()
+                .map_err(|message| ScannerError::InvalidRules(vec![message]))?;
+            Ok(SourceRule {
+                id: rule.id,
+                regex: rule.regex,
+                confidence,
+                value,
+            })
+        })
+        .collect::<Result<Vec<_>, ScannerError>>()?;
+    Ok(SourceRules { table, rules })
+}
+
+/// Serializes a source back to TOML with only `rules` replaced by `rules`.
+fn source_toml(mut table: toml::Table, rules: Vec<SourceRule>) -> Result<String, ScannerError> {
+    let values = rules.into_iter().map(|rule| rule.value).collect();
+    table.insert("rules".to_string(), toml::Value::Array(values));
+    toml::to_string(&toml::Value::Table(table)).map_err(|_| merge_failure())
+}
+
+fn duplicate_id_error(ids: BTreeSet<&str>) -> ScannerError {
+    ScannerError::InvalidRules(vec![format!(
+        "duplicate custom rule ID(s): {:?}",
+        ids.into_iter().collect::<Vec<_>>()
+    )])
+}
+
+fn merge_failure() -> ScannerError {
+    ScannerError::InvalidRules(vec![
+        "could not merge custom rules with the bundled catalog".into(),
+    ])
+}
+
+/// Index bundled rules by their exact regex so equivalent-rule checks only
+/// inspect candidates with the same pattern.
+fn index_bundled_by_regex(bundled: &[SourceRule]) -> HashMap<&str, Vec<&SourceRule>> {
+    let mut by_regex = HashMap::new();
+    for rule in bundled {
+        if let Some(regex) = rule.regex.as_deref() {
+            by_regex.entry(regex).or_insert_with(Vec::new).push(rule);
+        }
+    }
+    by_regex
+}
+
+/// Whether a bundled rule of higher confidence is detection-equivalent to `custom`.
+/// Such a custom rule is dropped so the bundled rule keeps its confidence.
+fn dominated_by_bundled(
+    custom: &SourceRule,
+    bundled_by_regex: &HashMap<&str, Vec<&SourceRule>>,
+) -> bool {
+    let Some(regex) = custom.regex.as_deref() else {
+        return false;
+    };
+    bundled_by_regex.get(regex).is_some_and(|candidates| {
+        candidates.iter().any(|rule| {
+            rule.confidence > custom.confidence && detection_equivalent(&rule.value, &custom.value)
+        })
+    })
+}
+
+/// Builds the engine from the bundled catalog plus `custom_toml`, keeping only
+/// rules at or above `minimum_confidence`. Every custom rule is validated and
+/// every custom ID is checked against the whole catalog before any rule is
+/// dropped, so a filtered-out rule cannot smuggle an invalid or duplicate ID.
+pub(super) fn build_from_bundled_with_rules(
+    custom_toml: &str,
+    minimum_confidence: Confidence,
+) -> Result<RuleEngine, ScannerError> {
+    if let Err(errors) = validate_rules_toml(custom_toml) {
+        return Err(ScannerError::InvalidRules(errors));
+    }
+    let custom_config: RulesetConfig = toml::from_str(custom_toml)?;
+    if custom_config.allowlist.is_some() || !custom_config.allowlists.is_empty() {
+        return Err(ScannerError::InvalidRules(vec![
+            "custom global allowlists are not allowed in an additive rules file".into(),
+        ]));
+    }
+    let custom = split_source_rules(custom_toml)?;
+    let bundled = split_source_rules(crate::rules::BUNDLED_RULES)?;
+
+    let bundled_ids = bundled
+        .rules
+        .iter()
+        .map(|rule| rule.id.as_str())
+        .collect::<HashSet<_>>();
+    let duplicate_ids = custom
+        .rules
+        .iter()
+        .map(|rule| rule.id.as_str())
+        .filter(|id| bundled_ids.contains(id))
+        .collect::<BTreeSet<_>>();
+    if !duplicate_ids.is_empty() {
+        return Err(duplicate_id_error(duplicate_ids));
+    }
+
+    let SourceRules {
+        table: bundled_table,
+        rules: bundled_rules,
+    } = bundled;
+    let kept_bundled = bundled_rules
+        .into_iter()
+        .filter(|rule| rule.confidence >= minimum_confidence)
+        .collect::<Vec<_>>();
+    let bundled_by_regex = index_bundled_by_regex(&kept_bundled);
+    let kept_custom = custom
+        .rules
+        .into_iter()
+        .filter(|rule| rule.confidence >= minimum_confidence)
+        .filter(|rule| !dominated_by_bundled(rule, &bundled_by_regex))
+        .collect::<Vec<_>>();
+
+    let custom_toml = source_toml(custom.table, kept_custom)?;
+    let bundled_toml = source_toml(bundled_table, kept_bundled)?;
+    let (merged, report) = merge_sources(vec![
+        MergeSource {
+            name: "custom".into(),
+            priority: 1,
+            toml: custom_toml,
+        },
+        MergeSource {
+            name: "bundled".into(),
+            priority: 0,
+            toml: bundled_toml,
+        },
+    ])
+    .map_err(|_| merge_failure())?;
+
+    if !report.id_collisions.is_empty() {
+        return Err(duplicate_id_error(
+            report
+                .id_collisions
+                .iter()
+                .map(|collision| collision.dropped_id.as_str())
+                .collect(),
+        ));
+    }
+
+    build_from_toml(&merged, true).map(|(engine, _)| engine)
 }

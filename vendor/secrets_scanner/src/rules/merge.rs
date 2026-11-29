@@ -116,7 +116,7 @@ fn keyword_set(rule: &toml::Value) -> BTreeSet<String> {
 /// Aho-Corasick pre-filter, `path`/`entropy` gate matches, and allowlists
 /// suppress matches, so a difference in any of these means both rules must be
 /// kept.
-fn detection_equivalent(a: &toml::Value, b: &toml::Value) -> bool {
+pub(crate) fn detection_equivalent(a: &toml::Value, b: &toml::Value) -> bool {
     keyword_set(a) == keyword_set(b)
         && a.get("path") == b.get("path")
         && a.get("secretGroup") == b.get("secretGroup")

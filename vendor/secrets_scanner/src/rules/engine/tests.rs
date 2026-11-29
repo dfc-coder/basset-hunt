@@ -553,3 +553,231 @@ fn strict_load_rejects_invalid_confidence_naming_rule() {
     assert!(msg.contains(r#""bad\nconfidence-rule""#), "{msg}");
     assert!(!msg.contains("alta"), "value must not be echoed: {msg}");
 }
+
+const INTERNAL_TOKEN_RULE: &str = r#"
+[[rules]]
+id = "internal-token"
+regex = 'internal_[A-Z0-9]{16}'
+keywords = ["internal_"]
+"#;
+
+/// Same regex, keywords and detection fields as the bundled `deepseek-api-key`,
+/// under a new ID, declared at `confidence`.
+fn custom_deepseek_rule(confidence: &str) -> String {
+    r#"
+[[rules]]
+id = "custom-deepseek"
+regex = '(?i)\b(?:DEEPSEEK_API_KEY|api\.deepseek\.com|deepseek)\b[^\r\n]{0,80}?\b(sk-[A-Za-z0-9]{20,128})\b|\b(sk-DeepSeek[A-Za-z0-9]{16,96})\b'
+keywords = ["deepseek", "sk-deepseek"]
+confidence = "CONFIDENCE"
+"#
+    .replace("CONFIDENCE", confidence)
+}
+
+fn invalid_rules_errors(result: Result<RuleEngine, crate::error::ScannerError>) -> Vec<String> {
+    match result {
+        Ok(_) => panic!("custom rules must be rejected"),
+        Err(crate::error::ScannerError::InvalidRules(errors)) => errors,
+        Err(other) => panic!("unexpected error: {other}"),
+    }
+}
+
+#[test]
+fn bundled_engine_at_medium_compiles_no_low_rule() {
+    use crate::rules::validation::Confidence;
+    let full = RuleEngine::from_toml_lazy(crate::rules::BUNDLED_RULES).expect("bundled rules");
+    let low_rules = full
+        .rules()
+        .iter()
+        .filter(|rule| rule.confidence == Confidence::Low)
+        .count();
+    assert!(low_rules > 0, "bundled catalog must hold low rules");
+
+    let engine = RuleEngine::from_bundled_with_rules(INTERNAL_TOKEN_RULE, Confidence::Medium)
+        .expect("valid");
+    assert!(engine
+        .rules()
+        .iter()
+        .all(|rule| rule.confidence >= Confidence::Medium));
+    assert!(!engine
+        .rules()
+        .iter()
+        .any(|rule| rule.id == "generic-api-key"));
+    assert_eq!(engine.rule_count(), full.rule_count() - low_rules + 1);
+}
+
+#[test]
+fn bundled_engine_at_low_compiles_every_rule() {
+    use crate::rules::validation::Confidence;
+    let full = RuleEngine::from_toml_lazy(crate::rules::BUNDLED_RULES).expect("bundled rules");
+
+    let engine =
+        RuleEngine::from_bundled_with_rules(INTERNAL_TOKEN_RULE, Confidence::Low).expect("valid");
+    assert_eq!(engine.rule_count(), full.rule_count() + 1);
+    assert!(engine
+        .rules()
+        .iter()
+        .any(|rule| rule.id == "generic-api-key" && rule.confidence == Confidence::Low));
+}
+
+#[test]
+fn low_custom_rule_equivalent_to_bundled_high_keeps_bundled_rule() {
+    use crate::rules::validation::Confidence;
+    let custom = custom_deepseek_rule("low");
+    for minimum in [Confidence::Medium, Confidence::Low] {
+        let engine = RuleEngine::from_bundled_with_rules(&custom, minimum).expect("valid custom");
+        let deepseek = engine
+            .rules()
+            .into_iter()
+            .find(|rule| rule.id == "deepseek-api-key")
+            .expect("bundled high rule must survive");
+        assert_eq!(deepseek.confidence, Confidence::High, "minimum {minimum:?}");
+        assert!(!engine
+            .rules()
+            .iter()
+            .any(|rule| rule.id == "custom-deepseek"));
+    }
+}
+
+#[test]
+fn medium_custom_rule_equivalent_to_bundled_high_keeps_bundled_rule() {
+    use crate::rules::validation::Confidence;
+    let custom = custom_deepseek_rule("medium");
+    let engine = RuleEngine::from_bundled_with_rules(&custom, Confidence::Low).expect("valid");
+    let deepseek = engine
+        .rules()
+        .into_iter()
+        .find(|rule| rule.id == "deepseek-api-key")
+        .expect("bundled high rule must survive");
+    assert_eq!(deepseek.confidence, Confidence::High);
+    assert!(!engine
+        .rules()
+        .iter()
+        .any(|rule| rule.id == "custom-deepseek"));
+}
+
+#[test]
+fn custom_rule_reusing_bundled_id_is_rejected_below_threshold() {
+    use crate::rules::validation::Confidence;
+    let custom = r#"
+[[rules]]
+id = "generic-api-key"
+regex = 'zzz_[a-z]{12}'
+keywords = ["zzz_"]
+confidence = "low"
+"#;
+    let errors = invalid_rules_errors(RuleEngine::from_bundled_with_rules(
+        custom,
+        Confidence::Medium,
+    ));
+    assert!(
+        errors.iter().any(|error| error.contains("generic-api-key")),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn custom_duplicate_id_is_rejected_below_threshold() {
+    use crate::rules::validation::Confidence;
+    let custom = r#"
+[[rules]]
+id = "dup-token"
+regex = 'dup_[a-z]{12}'
+keywords = ["dup_"]
+
+[[rules]]
+id = "dup-token"
+regex = 'dup2_[a-z]{12}'
+keywords = ["dup2_"]
+confidence = "low"
+"#;
+    let errors = invalid_rules_errors(RuleEngine::from_bundled_with_rules(
+        custom,
+        Confidence::Medium,
+    ));
+    assert!(
+        errors.iter().any(|error| error.contains("dup-token")),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn invalid_custom_confidence_is_rejected_below_threshold() {
+    use crate::rules::validation::Confidence;
+    let custom = r#"
+[[rules]]
+id = "bad-level"
+regex = 'bad_[a-z]{12}'
+keywords = ["bad_"]
+confidence = "alta"
+"#;
+    let errors = invalid_rules_errors(RuleEngine::from_bundled_with_rules(
+        custom,
+        Confidence::Medium,
+    ));
+    assert!(
+        errors.iter().any(|error| error.contains("bad-level")),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn invalid_custom_regex_is_rejected_below_threshold() {
+    use crate::rules::validation::Confidence;
+    let custom = r#"
+[[rules]]
+id = "broken-low"
+regex = '(unclosed'
+keywords = ["broken"]
+confidence = "low"
+"#;
+    let errors = invalid_rules_errors(RuleEngine::from_bundled_with_rules(
+        custom,
+        Confidence::Medium,
+    ));
+    assert!(
+        errors.iter().any(|error| error.contains("broken-low")),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn custom_global_allowlist_is_rejected_by_filtered_constructor() {
+    use crate::rules::validation::Confidence;
+    let custom = r#"
+[allowlist]
+regexes = ['^safe$']
+
+[[rules]]
+id = "internal-token"
+regex = 'internal_[A-Z0-9]{16}'
+keywords = ["internal_"]
+"#;
+    let errors = invalid_rules_errors(RuleEngine::from_bundled_with_rules(
+        custom,
+        Confidence::Medium,
+    ));
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.contains("global allowlists")),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn low_custom_rule_without_bundled_twin_follows_threshold() {
+    use crate::rules::validation::Confidence;
+    let custom = r#"
+[[rules]]
+id = "internal-low"
+regex = 'lowtoken_[A-Z0-9]{16}'
+keywords = ["lowtoken_"]
+confidence = "low"
+"#;
+    let medium =
+        RuleEngine::from_bundled_with_rules(custom, Confidence::Medium).expect("valid custom");
+    assert!(!medium.rules().iter().any(|rule| rule.id == "internal-low"));
+    let low = RuleEngine::from_bundled_with_rules(custom, Confidence::Low).expect("valid custom");
+    assert!(low.rules().iter().any(|rule| rule.id == "internal-low"));
+}

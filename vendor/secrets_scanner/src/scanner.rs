@@ -24,11 +24,9 @@
 //! The scanner owns a compiled `RuleEngine` and a `ScanConfig`.
 //! It is `Send + Sync` and safe to share across threads.
 
-use std::collections::BTreeSet;
-
 use crate::error::{ProxyError, ScannerError};
 use crate::rules::engine::RuleEngine;
-use crate::rules::merge::{merge_sources, MergeSource};
+use crate::rules::validation::Confidence;
 
 mod coverage;
 mod matching;
@@ -94,51 +92,15 @@ impl Scanner {
     }
 
     /// Add validated TOML rule entries to the bundled catalog without eagerly
-    /// compiling the bundled detection regexes. Custom global allowlists are
-    /// rejected so an additive rules file cannot suppress bundled findings.
+    /// compiling the bundled detection regexes. Every rule runs, `low` included;
+    /// see [`RuleEngine::from_bundled_with_rules`] for validation and merge
+    /// rules. Custom global allowlists are rejected so an additive rules file
+    /// cannot suppress bundled findings.
     pub fn from_bundled_with_rules(custom_toml: &str) -> Result<Self, ScannerError> {
-        if let Err(errors) = crate::rules::validation::validate_rules_toml(custom_toml) {
-            return Err(ScannerError::InvalidRules(errors));
-        }
-        let custom_config = toml::from_str::<crate::rules::validation::RulesetConfig>(custom_toml)
-            .map_err(|_| ScannerError::InvalidRules(vec!["TOML deserialization failed".into()]))?;
-        if custom_config.allowlist.is_some() || !custom_config.allowlists.is_empty() {
-            return Err(ScannerError::InvalidRules(vec![
-                "custom global allowlists are not allowed in an additive rules file".into(),
-            ]));
-        }
-
-        let (merged, report) = merge_sources(vec![
-            MergeSource {
-                name: "custom".into(),
-                priority: 1,
-                toml: custom_toml.to_owned(),
-            },
-            MergeSource {
-                name: "bundled".into(),
-                priority: 0,
-                toml: crate::rules::BUNDLED_RULES.to_owned(),
-            },
-        ])
-        .map_err(|_| {
-            ScannerError::InvalidRules(vec![
-                "could not merge custom rules with the bundled catalog".into(),
-            ])
-        })?;
-
-        let duplicate_ids = report
-            .id_collisions
-            .iter()
-            .map(|collision| collision.dropped_id.as_str())
-            .collect::<BTreeSet<_>>();
-        if !duplicate_ids.is_empty() {
-            return Err(ScannerError::InvalidRules(vec![format!(
-                "duplicate custom rule ID(s): {:?}",
-                duplicate_ids.into_iter().collect::<Vec<_>>()
-            )]));
-        }
-
-        Ok(Self::from_engine(RuleEngine::from_toml_lazy(&merged)?))
+        Ok(Self::from_engine(RuleEngine::from_bundled_with_rules(
+            custom_toml,
+            Confidence::Low,
+        )?))
     }
 
     /// Create a scanner from a specific TOML file path.

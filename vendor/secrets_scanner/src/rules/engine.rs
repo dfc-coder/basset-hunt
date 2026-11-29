@@ -195,6 +195,28 @@ impl RuleEngine {
         builder::build_from_toml(toml_str, false)
     }
 
+    /// Build an engine from the bundled catalog plus additive custom rules,
+    /// running only rules whose confidence is at least `minimum_confidence`.
+    ///
+    /// The custom rules are validated in full first: syntax, IDs (including
+    /// IDs that reuse a bundled rule, even one below the threshold), confidence
+    /// values, and no global allowlists. Rules below the threshold are dropped
+    /// before the Aho-Corasick automaton and the keyword indexes are built. A
+    /// custom rule that is detection-equivalent to a bundled rule of higher
+    /// confidence is dropped, so it cannot hide that bundled rule. Bundled
+    /// detection regexes stay lazily compiled.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`ScannerError::InvalidRules`](crate::error::ScannerError::InvalidRules)
+    /// when a custom rule or the custom rules as a whole is invalid.
+    pub fn from_bundled_with_rules(
+        custom_toml: &str,
+        minimum_confidence: Confidence,
+    ) -> Result<Self, crate::error::ScannerError> {
+        builder::build_from_bundled_with_rules(custom_toml, minimum_confidence)
+    }
+
     /// Build an engine that compiles detection regexes only after keyword and
     /// path filters select a rule. The caller must use rules already validated
     /// at build or load time.

@@ -660,3 +660,89 @@ keywords = ["internal_"]
         .any(|finding| finding.rule_id == "internal-token"));
     assert!(rule.regex.as_ref().expect("custom regex").is_compiled());
 }
+
+#[test]
+fn bundled_scanner_keeps_bundled_high_rule_over_low_custom_collision() {
+    use crate::rules::validation::Confidence;
+    let custom = r#"
+[[rules]]
+id = "custom-deepseek"
+regex = '(?i)\b(?:DEEPSEEK_API_KEY|api\.deepseek\.com|deepseek)\b[^\r\n]{0,80}?\b(sk-[A-Za-z0-9]{20,128})\b|\b(sk-DeepSeek[A-Za-z0-9]{16,96})\b'
+keywords = ["deepseek", "sk-deepseek"]
+confidence = "low"
+"#;
+    let scanner = Scanner::from_bundled_with_rules(custom).expect("valid custom rule");
+    let deepseek = scanner
+        .engine()
+        .rules()
+        .into_iter()
+        .find(|rule| rule.id == "deepseek-api-key")
+        .expect("bundled rule must survive the collision");
+    assert_eq!(deepseek.confidence, Confidence::High);
+    assert!(!scanner
+        .engine()
+        .rules()
+        .iter()
+        .any(|rule| rule.id == "custom-deepseek"));
+
+    let token = format!("sk-DeepSeek{}", "A1b2C3d4E5f6G7h8I9j0");
+    let findings = scanner.scan_content("config.env", &format!("KEY={token}"));
+    assert!(findings
+        .iter()
+        .any(|finding| finding.rule_id == "deepseek-api-key"));
+    assert!(!findings
+        .iter()
+        .any(|finding| finding.rule_id == "custom-deepseek"));
+}
+
+#[test]
+fn medium_threshold_high_rule_findings_match_full_engine() {
+    use crate::rules::validation::Confidence;
+    use std::collections::BTreeSet;
+    let full = Scanner::from_bundled().expect("bundled scanner");
+    let high_ids = full
+        .engine()
+        .rules()
+        .iter()
+        .filter(|rule| rule.confidence == Confidence::High)
+        .map(|rule| rule.id.clone())
+        .collect::<BTreeSet<String>>();
+    let medium = Scanner::from_engine(
+        RuleEngine::from_bundled_with_rules(
+            r#"
+[[rules]]
+id = "internal-token"
+regex = 'internal_[A-Z0-9]{16}'
+keywords = ["internal_"]
+"#,
+            Confidence::Medium,
+        )
+        .expect("valid custom rule"),
+    );
+
+    let content = format!(
+        "DEEPSEEK_API_KEY=sk-DeepSeek{}\nGITHUB={}\nTOKEN=internal_{}\n",
+        "A1b2C3d4E5f6G7h8I9j0",
+        synthetic_github_pat(),
+        "A".repeat(16)
+    );
+    let high_hits = |scanner: &Scanner| {
+        scanner
+            .scan_content("app.env", &content)
+            .into_iter()
+            .filter(|finding| high_ids.contains(&finding.rule_id))
+            .map(|finding| {
+                (
+                    finding.rule_id,
+                    finding.start_offset,
+                    finding.end_offset,
+                    finding.matched,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let expected = high_hits(&full);
+    assert!(expected.iter().any(|hit| hit.0 == "deepseek-api-key"));
+    assert!(expected.iter().any(|hit| hit.0 == "github-pat"));
+    assert_eq!(high_hits(&medium), expected);
+}
