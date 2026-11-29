@@ -16,6 +16,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand, ValueEnum};
+use secrets_scanner::rules::validation::Confidence;
 use secrets_scanner::{ScanConfig, Scanner};
 use serde::Serialize;
 use serde_json::json;
@@ -52,10 +53,30 @@ struct Cli {
     /// Add validated detection rules from a TOML file to the bundled catalog.
     #[arg(long, global = true, value_name = "FILE")]
     rules: Option<PathBuf>,
+    /// Lowest rule confidence that runs: `low` runs every rule, `high` only the strongest.
+    #[arg(long, global = true, value_enum, default_value = "medium")]
+    confidence: ConfidenceLevel,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Filter { All, Verified }
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum ConfidenceLevel {
+    Low,
+    Medium,
+    High,
+}
+
+impl From<ConfidenceLevel> for Confidence {
+    fn from(level: ConfidenceLevel) -> Self {
+        match level {
+            ConfidenceLevel::Low => Confidence::Low,
+            ConfidenceLevel::Medium => Confidence::Medium,
+            ConfidenceLevel::High => Confidence::High,
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum RangeFormat { Jsonl, Sarif }
@@ -417,13 +438,35 @@ fn run() -> Result<u8> {
         Ok(filter) => filter,
         Err(error) => return preflight_failure(error, sarif_output),
     };
+    // `rules --list` shows the whole catalog whatever the threshold; every other command runs at it.
+    let listing = matches!(cli.command, Source::Rules { list: true });
+    let minimum = if listing {
+        Confidence::Low
+    } else {
+        cli.confidence.into()
+    };
+    let catalog_rules = match Scanner::bundled_rule_count() {
+        Ok(count) => count,
+        Err(_) => {
+            return preflight_failure(
+                anyhow::anyhow!("could not read bundled detector catalog"),
+                sarif_output,
+            );
+        }
+    };
+    if catalog_rules < 800 {
+        return preflight_failure(
+            anyhow::anyhow!("catalog contains only {catalog_rules} rules"),
+            sarif_output,
+        );
+    }
     let scanner = match cli.rules.as_deref() {
         Some(path) => {
             let custom_rules = match read_rules_file(path) {
                 Ok(rules) => rules,
                 Err(error) => return preflight_failure(error, sarif_output),
             };
-            match Scanner::from_bundled_with_rules(&custom_rules) {
+            match Scanner::from_bundled_with_rules_and_confidence(&custom_rules, minimum) {
                 Ok(scanner) => scanner,
                 Err(error) => {
                     return preflight_failure(
@@ -433,9 +476,14 @@ fn run() -> Result<u8> {
                 }
             }
         }
-        None => match Scanner::from_bundled() {
+        None => match Scanner::from_bundled_with_confidence(minimum) {
             Ok(scanner) => scanner,
-            Err(_) => return preflight_failure(anyhow::anyhow!("could not compile bundled detector rules"), sarif_output),
+            Err(_) => {
+                return preflight_failure(
+                    anyhow::anyhow!("could not compile bundled detector rules"),
+                    sarif_output,
+                );
+            }
         },
     };
     let engine = scanner.with_config(ScanConfig {
@@ -443,7 +491,6 @@ fn run() -> Result<u8> {
         ..ScanConfig::default()
     });
     let count = engine.engine().rule_count();
-    if count < 800 { return preflight_failure(anyhow::anyhow!("catalog contains only {count} compiled rules"), sarif_output); }
     if let Source::Rules { list } = &cli.command {
         if *list {
             let mut out = BufWriter::new(io::stdout().lock());

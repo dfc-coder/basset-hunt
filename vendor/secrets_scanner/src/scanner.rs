@@ -97,10 +97,35 @@ impl Scanner {
     /// rules. Custom global allowlists are rejected so an additive rules file
     /// cannot suppress bundled findings.
     pub fn from_bundled_with_rules(custom_toml: &str) -> Result<Self, ScannerError> {
+        Self::from_bundled_with_rules_and_confidence(custom_toml, Confidence::Low)
+    }
+
+    /// Like [`from_bundled_with_rules`](Self::from_bundled_with_rules), but runs only
+    /// rules at or above `minimum_confidence`. Custom rules are validated in full
+    /// before the threshold drops any rule.
+    pub fn from_bundled_with_rules_and_confidence(
+        custom_toml: &str,
+        minimum_confidence: Confidence,
+    ) -> Result<Self, ScannerError> {
         Ok(Self::from_engine(RuleEngine::from_bundled_with_rules(
             custom_toml,
-            Confidence::Low,
+            minimum_confidence,
         )?))
+    }
+
+    /// Number of rules in the bundled catalog, counted before any confidence threshold.
+    pub fn bundled_rule_count() -> Result<usize, ScannerError> {
+        let config: crate::rules::validation::RulesetConfig =
+            toml::from_str(crate::rules::BUNDLED_RULES)?;
+        Ok(config.rules.len())
+    }
+
+    /// Create a scanner from the bundled catalog alone, running only rules at or
+    /// above `minimum_confidence`.
+    pub fn from_bundled_with_confidence(
+        minimum_confidence: Confidence,
+    ) -> Result<Self, ScannerError> {
+        Self::from_bundled_with_rules_and_confidence("", minimum_confidence)
     }
 
     /// Create a scanner from a specific TOML file path.

@@ -746,3 +746,28 @@ keywords = ["internal_"]
     assert!(expected.iter().any(|hit| hit.0 == "github-pat"));
     assert_eq!(high_hits(&medium), expected);
 }
+
+#[test]
+fn threshold_scanner_runs_only_rules_at_or_above_minimum() {
+    use crate::rules::validation::Confidence;
+    let catalog = Scanner::bundled_rule_count().expect("bundled catalog");
+    let medium = Scanner::from_bundled_with_confidence(Confidence::Medium).expect("medium scanner");
+    let low = Scanner::from_bundled_with_confidence(Confidence::Low).expect("low scanner");
+    assert_eq!(low.engine().rule_count(), catalog);
+    assert!(medium.engine().rule_count() < catalog);
+    assert!(medium
+        .engine()
+        .rules()
+        .iter()
+        .all(|rule| rule.confidence >= Confidence::Medium));
+
+    let content = "INTERNAL_API_KEY=AbCdEfGhJkLmNoPqRsTuVwXyZ1234567";
+    assert!(!medium
+        .scan_content("config.env", content)
+        .iter()
+        .any(|finding| finding.rule_id == "generic-api-key"));
+    assert!(low
+        .scan_content("config.env", content)
+        .iter()
+        .any(|finding| finding.rule_id == "generic-api-key"));
+}

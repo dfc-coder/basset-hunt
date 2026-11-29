@@ -300,6 +300,17 @@ def main() -> None:
     assert scan("rules")[0]["compiled_rules"] >= 800
     catalog = scan("rules", "--list")
     assert len({r["id"] for r in catalog}) >= 800
+    assert "compiled_rules" in scan("rules", "--confidence", "high")[0]
+    assert scan("rules", "--list", "--confidence", "high") == catalog
+    low_generic = "INTERNAL_API_KEY=AbCdEfGhJkLmNoPqRsTuVwXyZ1234567\n"
+    scan("stdin", data=low_generic)
+    low_generic_findings = scan("stdin", "--confidence", "low", data=low_generic, code=1)
+    assert [row["detector"] for row in low_generic_findings] == ["generic-api-key"]
+    scan("stdin", "--confidence", "high", data=low_generic)
+    bad_threshold = subprocess.run([BIN, "stdin", "--confidence", "all"], input=low_generic,
+                                   text=True, capture_output=True, env=ENV)
+    assert bad_threshold.returncode == 2 and not bad_threshold.stdout
+    assert "invalid value" in bad_threshold.stderr
     scan("stdin", data="hello world")
     scan("stdin", "--only-verified", code=2)
     scan("stdin", "--max-bytes", "5", data="abcdef", code=2)
@@ -527,6 +538,17 @@ def main() -> None:
             data=f"INTERNAL_TOKEN={INTERNAL_TOKEN}\n", code=1,
         )
         assert any(row["detector"] == "org-internal-token" for row in custom_findings)
+
+        low_rules = root / "low-only-rules.toml"
+        low_rules.write_text(
+            "[[rules]]\nid = 'low-only-token'\ndescription = 'Low-only token'\n"
+            "regex = 'lowonly_[A-Z0-9]{16}'\nkeywords = ['lowonly_']\nconfidence = 'low'\n"
+        )
+        low_only_data = "LOW_TOKEN=lowonly_ABCDEFGHIJKLMNOP\n"
+        scan("stdin", "--rules", str(low_rules), data=low_only_data)
+        low_only = scan("stdin", "--rules", str(low_rules), "--confidence", "low",
+                        data=low_only_data, code=1)
+        assert [row["detector"] for row in low_only] == ["low-only-token"]
 
         path_only_rules = root / "path-only-rules.toml"
         path_only_rules.write_text(
