@@ -60,11 +60,30 @@ Abuse cases tested: decompression and nesting bombs, path traversal in archive n
 
 Not applicable: OWASP API Security, LLM Top 10 and web ASVS chapters (no HTTP server, sessions or LLM). Mapping to ASVS or SAMM was not attempted.
 
+## Live verification evidence
+
+`--verify` was checked against the real services in three ways. None of them replaces a test of each provider with a real active and a real revoked credential.
+
+| Check | Result |
+|---|---|
+| One made-up credential per provider (`scripts/probe-providers.py`, run by hand) | Every service rejected it as `inactive`; Azure gives `error` by design |
+| OpenAI: one service-account key (`sk-svcacct-`) | `active` while valid, `inactive` after it was revoked |
+| GitHub: one OAuth token (`gho_`) | `active`; not checked after revocation |
+| Slack, Google, AWS, OpenRouter, Azure, probed by hand with made-up values | Slack `invalid_auth`, Google `400 API_KEY_INVALID`, AWS `InvalidClientTokenId`, OpenRouter `401`; Azure answered `401` to a made-up token and `302` without credentials, so its `203` refusal was never observed and Azure can confirm `active` only |
+
+Defects found only by contact with the real services (all fixed in the 1.0.x line):
+
+- A detector captured the newline after the secret, so Stripe, npm, Google and Anthropic keys were `unsupported` and never sent.
+- A live key's large answer (a list of models) exceeded an 8 KiB body limit and became `error`, so an active key could not be reported `active`, and `--only-verified` dropped it.
+- AWS can reject a valid secret that follows another one for the same key ID; the verifier now resubmits a mismatch once. This comes from TruffleHog's documented behavior and has not been reproduced with a live AWS key.
+
+Not validated with a real credential: GitLab, Stripe, npm, Anthropic, Google, Slack, Azure and AWS; and any non-`svcacct` OpenAI key.
+
 ## What was not covered
 
 - **Fuzzing is mutation-based and seeded, not coverage-guided.** No `cargo-fuzz` or nightly toolchain was available. Coverage-guided fuzzing (libFuzzer or AFL) would reach deeper states.
 - **The vendored detection engine was audited for dependencies and exercised through the CLI**, not fuzzed on its own.
-- **Live verification is validated only against a local server**, not the real providers.
+- **Live verification has few real credentials behind it**: see "Live verification evidence". Only OpenAI and GitHub were checked with real credentials; the other eight providers were checked with made-up ones.
 - **No penetration test, no review of GitHub account or repository settings**, and no assessment of the macOS and arm64 builds beyond compilation and a smoke test.
 - **Release provenance:** no signing, SLSA attestation or reproducible-build check.
 - **`fs` skips symlinks silently**, so a secret reachable only through a symlink is not scanned. This is a documented choice and a possible evasion if you rely on `fs` alone.
