@@ -473,3 +473,83 @@ keywords = ["token="]
         "line-target stopword should not reuse the previous secret-target lowercase cache"
     );
 }
+
+#[test]
+fn compiled_rule_without_confidence_is_high() {
+    let engine = RuleEngine::from_toml(MINIMAL_TOML).expect("should parse");
+    assert!(engine
+        .rules()
+        .iter()
+        .all(|rule| rule.confidence == crate::rules::validation::Confidence::High));
+}
+
+#[test]
+fn compiled_rule_keeps_declared_confidence() {
+    use crate::rules::validation::Confidence;
+    let toml = r#"
+title = "leveled"
+[[rules]]
+id = "low-rule"
+regex = 'low_[a-z]+'
+keywords = ["low_"]
+confidence = "low"
+
+[[rules]]
+id = "medium-rule"
+regex = 'medium_[a-z]+'
+keywords = ["medium_"]
+confidence = "medium"
+"#;
+    let engine = RuleEngine::from_toml(toml).expect("should parse");
+    let confidence_of = |id: &str| {
+        engine
+            .rules()
+            .iter()
+            .find(|rule| rule.id == id)
+            .map(|rule| rule.confidence)
+    };
+    assert_eq!(confidence_of("low-rule"), Some(Confidence::Low));
+    assert_eq!(confidence_of("medium-rule"), Some(Confidence::Medium));
+}
+
+const INVALID_CONFIDENCE_TOML: &str = r#"
+title = "bad confidence"
+[[rules]]
+id = "bad\nconfidence-rule"
+regex = 'bad_[a-z]+'
+keywords = ["bad_"]
+confidence = "alta"
+
+[[rules]]
+id = "good-rule"
+regex = 'good_[a-z]+'
+keywords = ["good_"]
+"#;
+
+#[test]
+fn invalid_confidence_drops_rule_and_reports_escaped_id() {
+    let (engine, issues) =
+        RuleEngine::from_toml_reporting(INVALID_CONFIDENCE_TOML).expect("should parse");
+    assert_eq!(
+        engine.rule_count(),
+        1,
+        "invalid-confidence rule must not run"
+    );
+    assert_eq!(engine.rules()[0].id, "good-rule");
+    let message = issues.join("\n");
+    assert!(message.contains(r#""bad\nconfidence-rule""#), "{message}");
+    assert!(
+        !message.contains("alta"),
+        "value must not be echoed: {message}"
+    );
+}
+
+#[test]
+fn strict_load_rejects_invalid_confidence_naming_rule() {
+    let msg = match crate::Scanner::from_toml(INVALID_CONFIDENCE_TOML) {
+        Ok(_) => panic!("strict load must reject an invalid confidence"),
+        Err(e) => e.to_string(),
+    };
+    assert!(msg.contains(r#""bad\nconfidence-rule""#), "{msg}");
+    assert!(!msg.contains("alta"), "value must not be echoed: {msg}");
+}

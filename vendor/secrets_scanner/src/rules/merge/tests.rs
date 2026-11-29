@@ -276,3 +276,60 @@ fn merge_sources_reports_typed_non_table_error() {
         MergeError::SourceNotTable { source } if source == "array"
     ));
 }
+
+#[test]
+fn merged_rule_keeps_confidence_of_winning_source() {
+    let low_priority = r#"
+[[rules]]
+id = "dup"
+regex = 'AAAA'
+confidence = "high"
+"#;
+    let high_priority = r#"
+[[rules]]
+id = "dup"
+regex = 'BBBB'
+confidence = "low"
+"#;
+    let (merged, report) = merge_sources(vec![
+        src("low", 10, low_priority),
+        src("high", 100, high_priority),
+    ])
+    .expect("merge");
+    let val: toml::Value = toml::from_str(&merged).expect("parse");
+    let rules = val["rules"].as_array().expect("rules");
+    assert_eq!(rules.len(), 1);
+    assert_eq!(rules[0]["confidence"].as_str(), Some("low"));
+    assert_eq!(report.id_collisions.len(), 1);
+}
+
+#[test]
+fn confidence_does_not_change_exact_regex_dedup() {
+    let low_priority = r#"
+[[rules]]
+id = "a"
+regex = 'gho_[0-9A-Za-z]{36}'
+keywords = ["gho_"]
+confidence = "medium"
+"#;
+    let high_priority = r#"
+[[rules]]
+id = "b"
+regex = 'gho_[0-9A-Za-z]{36}'
+keywords = ["gho_"]
+confidence = "low"
+"#;
+    let (merged, report) = merge_sources(vec![
+        src("low", 10, low_priority),
+        src("high", 100, high_priority),
+    ])
+    .expect("merge");
+    let val: toml::Value = toml::from_str(&merged).expect("parse");
+    let rules = val["rules"].as_array().expect("rules");
+    assert_eq!(rules.len(), 1, "same regex and keywords stay deduplicated");
+    assert_eq!(rules[0]["id"].as_str(), Some("b"));
+    assert_eq!(rules[0]["confidence"].as_str(), Some("low"));
+    assert_eq!(report.exact_regex_dups.len(), 1);
+    assert!(report.exact_regex_dups[0].dropped);
+    assert_eq!(report.exact_regex_dups[0].dropped_id, "a");
+}

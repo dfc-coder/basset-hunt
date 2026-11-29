@@ -6,7 +6,8 @@ pub mod helpers;
 
 #[allow(unused_imports)]
 pub use config::{
-    AllowlistCondition, AllowlistConfig, GlobalAllowlist, RegexTarget, RuleConfig, RulesetConfig,
+    AllowlistCondition, AllowlistConfig, Confidence, GlobalAllowlist, RegexTarget, RuleConfig,
+    RulesetConfig,
 };
 #[allow(unused_imports)]
 pub use helpers::{
@@ -89,6 +90,10 @@ pub fn validate_rules_toml(toml_str: &str) -> Result<(), Vec<String>> {
                 }
                 Err(_) => errors.push(format!("{} has invalid detection regex", rule_label)),
             }
+        }
+
+        if let Err(message) = rule.resolved_confidence() {
+            errors.push(message);
         }
 
         // Validate path filter regex

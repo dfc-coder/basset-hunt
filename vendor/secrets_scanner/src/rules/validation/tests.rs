@@ -335,3 +335,100 @@ fn bundled_catalog_regexes_validate_and_invalid_injection_fails() {
         "validation should identify the injected invalid regex: {errors:?}"
     );
 }
+
+fn single_rule(rule_toml: &str) -> RuleConfig {
+    let ruleset: RulesetConfig = toml::from_str(rule_toml).expect("ruleset should parse");
+    ruleset.rules.into_iter().next().expect("one rule")
+}
+
+#[test]
+fn confidence_orders_from_low_to_high() {
+    assert!(Confidence::Low < Confidence::Medium);
+    assert!(Confidence::Medium < Confidence::High);
+}
+
+#[test]
+fn rule_without_confidence_resolves_to_high() {
+    let rule = single_rule(
+        r#"
+[[rules]]
+id = "no-confidence"
+regex = 'tok_[a-z]+'
+keywords = ["tok_"]
+"#,
+    );
+    assert_eq!(rule.resolved_confidence(), Ok(Confidence::High));
+}
+
+#[test]
+fn explicit_confidence_levels_resolve_exactly() {
+    for (level, expected) in [
+        ("low", Confidence::Low),
+        ("medium", Confidence::Medium),
+        ("high", Confidence::High),
+    ] {
+        let rule = single_rule(&format!(
+            r#"
+[[rules]]
+id = "leveled"
+regex = 'tok_[a-z]+'
+keywords = ["tok_"]
+confidence = "{level}"
+"#
+        ));
+        assert_eq!(rule.resolved_confidence(), Ok(expected), "level {level}");
+    }
+}
+
+#[test]
+fn invalid_confidence_fails_validation_naming_rule_without_value() {
+    let toml = r#"
+[[rules]]
+id = "custom-token-rule"
+regex = 'tok_[a-z]+'
+keywords = ["tok_"]
+confidence = "alta"
+"#;
+    let errors = validate_rules_toml(toml).expect_err("invalid confidence must fail validation");
+    let message = errors.join("\n");
+    assert!(message.contains("\"custom-token-rule\""), "{message}");
+    assert!(message.contains("confidence"), "{message}");
+    assert!(
+        !message.contains("alta"),
+        "value must not be echoed: {message}"
+    );
+}
+
+#[test]
+fn non_string_confidence_fails_validation_naming_rule() {
+    let toml = r#"
+[[rules]]
+id = "custom-token-rule"
+regex = 'tok_[a-z]+'
+keywords = ["tok_"]
+confidence = 7
+"#;
+    let errors = validate_rules_toml(toml).expect_err("non-string confidence must fail");
+    assert!(
+        errors.iter().any(|e| e.contains("\"custom-token-rule\"")),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn invalid_confidence_names_rule_id_with_escapes() {
+    let toml = r#"
+[[rules]]
+id = "bad\nconfidence-rule"
+regex = 'tok_[a-z]+'
+keywords = ["tok_"]
+confidence = "alta"
+"#;
+    let errors = validate_rules_toml(toml).expect_err("invalid confidence must fail");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.contains(r#""bad\nconfidence-rule""#)),
+        "ID must be escaped: {errors:?}"
+    );
+}

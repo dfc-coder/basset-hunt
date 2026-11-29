@@ -54,6 +54,17 @@ pub(super) fn build_from_toml(
     }
 
     for rule_config in &config.rules {
+        // An invalid confidence drops the rule; it must not default to `high`.
+        let confidence = match rule_config.resolved_confidence() {
+            Ok(confidence) => confidence,
+            Err(message) => {
+                warn!("[engine] Warning: {message}; skipping rule");
+                issues.push(message);
+                skipped += 1;
+                continue;
+            }
+        };
+
         // The bundled engine defers detection regexes until a keyword candidate;
         // strict/eager engine construction still validates and compiles them now.
         let regex = if let Some(ref reg_str) = rule_config.regex {
@@ -154,6 +165,7 @@ pub(super) fn build_from_toml(
             path_filter,
             allowlists,
             secret_group,
+            confidence,
         };
 
         let is_path_only = compiled_rule.regex.is_none() && compiled_rule.path_filter.is_some();

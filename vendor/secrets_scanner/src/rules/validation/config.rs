@@ -95,6 +95,29 @@ pub struct GlobalAllowlist {
     pub target_rules: Vec<String>,
 }
 
+/// Static confidence of a rule. Declaration order defines the ordering: `Low < Medium < High`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Confidence {
+    /// Generic shapes that often match non-secrets.
+    Low,
+    /// Recognizable shapes with weaker identification than `High`.
+    Medium,
+    /// Self-identifying formats, such as provider prefixes.
+    High,
+}
+
+impl Confidence {
+    /// Parses the exact TOML spelling `low`, `medium` or `high`. Any other spelling returns `None`.
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "low" => Some(Self::Low),
+            "medium" => Some(Self::Medium),
+            "high" => Some(Self::High),
+            _ => None,
+        }
+    }
+}
+
 /// A single `[[rules]]` entry from the TOML config.
 #[allow(dead_code)] // Fields populated by serde; also used via build.rs #[path] include.
 #[derive(Debug, Clone, Deserialize)]
@@ -129,6 +152,34 @@ pub struct RuleConfig {
     /// Optional capture group index for the secret.
     #[serde(default, rename = "secretGroup")]
     pub secret_group: Option<usize>,
+
+    /// Declared confidence (`low`, `medium` or `high`). Kept as a raw TOML value so an
+    /// invalid value fails for this rule, with its ID, instead of failing the whole file.
+    /// Read it with [`RuleConfig::resolved_confidence`].
+    #[serde(default)]
+    pub confidence: Option<toml::Value>,
+}
+
+impl RuleConfig {
+    /// Resolves the declared confidence, defaulting to `High` when none is declared.
+    ///
+    /// # Errors
+    ///
+    /// Returns a message naming the rule ID, escaped, when the value is not `low`,
+    /// `medium` or `high`. The declared value is not included in the message.
+    pub fn resolved_confidence(&self) -> Result<Confidence, String> {
+        let invalid = || {
+            format!(
+                "rule {:?} has an invalid confidence: expected low, medium or high",
+                self.id
+            )
+        };
+        match &self.confidence {
+            None => Ok(Confidence::High),
+            Some(toml::Value::String(level)) => Confidence::parse(level).ok_or_else(invalid),
+            Some(_) => Err(invalid()),
+        }
+    }
 }
 
 /// Top-level TOML config structure (gitleaks-compatible).

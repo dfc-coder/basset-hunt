@@ -20,6 +20,7 @@ use aho_corasick::AhoCorasick;
 use regex::Regex;
 
 pub use crate::rules::allowlist::CompiledAllowlist;
+use crate::rules::validation::Confidence;
 
 #[path = "engine_builder.rs"]
 mod builder;
@@ -50,6 +51,9 @@ pub struct CompiledRule {
 
     /// Optional capture group index for the secret.
     pub secret_group: Option<usize>,
+
+    /// Static confidence from the rule config. It does not change at scan time.
+    pub confidence: Confidence,
 }
 
 /// Detection regex that can be compiled once on demand.
