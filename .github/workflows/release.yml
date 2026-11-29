@@ -76,6 +76,20 @@ jobs:
             basset-*.zip
             basset-*.sha256
           if-no-files-found: error
+  test:
+    # Publishing needs the same checks a pull request passes, not only the benchmark.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked
+      - run: cargo test --locked
+      - name: Test vendored scanner engine
+        run: |
+          CARGO_TARGET_DIR=target/vendor-secrets-scanner-tests \
+            cargo test --manifest-path vendor/secrets_scanner/Cargo.toml --locked --lib
+      - run: python3 tests/e2e.py target/release/basset
   gate:
     runs-on: ubuntu-latest
     steps:
@@ -106,8 +120,8 @@ jobs:
             ${{ runner.temp }}/bench/report.md
           if-no-files-found: warn
   publish:
-    # Publishing needs the gate: a failing benchmark leaves binaries as artifacts only.
-    needs: [meta, build, gate]
+    # Publishing needs the tests and the gate: a failure leaves binaries as artifacts only.
+    needs: [meta, build, test, gate]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
