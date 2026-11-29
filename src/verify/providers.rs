@@ -55,9 +55,20 @@ pub(super) fn stripe_key(rule: &str) -> bool {
     rule == "stripe-access-token"
 }
 
-/// A token is sent in a header, so only plain token characters are accepted.
+/// A token is sent in a header, so only plain token characters are accepted. Some detectors capture
+/// the delimiter that ends the secret, so whitespace, quotes, `;` and an escaped `\n`/`\r` are trimmed
+/// from both ends first; anything unusual inside the token still makes it `unsupported`.
 fn token(secret: &[u8]) -> Option<&str> {
-    let text = std::str::from_utf8(secret).ok()?;
+    let mut text = std::str::from_utf8(secret).ok()?;
+    let is_delimiter = |character: char| character.is_ascii_whitespace() || "'\"`;,".contains(character);
+    loop {
+        let trimmed = text.trim_matches(is_delimiter);
+        let trimmed = trimmed.strip_suffix("\\n").or_else(|| trimmed.strip_suffix("\\r")).unwrap_or(trimmed);
+        if trimmed == text {
+            break;
+        }
+        text = trimmed;
+    }
     let plain = text.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._~+/=-".contains(&byte));
     (plain && (8..=512).contains(&text.len())).then_some(text)
 }
@@ -238,6 +249,23 @@ mod tests {
 
     fn check(verifier: &dyn Verifier, secret: &str) -> Status {
         verifier.verify(&Candidate { secret: secret.as_bytes(), document: b"" })
+    }
+
+    /// Several detectors capture the delimiter that follows the secret (a newline, a quote, `;`),
+    /// so the verifier must send only the token itself.
+    #[test]
+    fn a_delimiter_captured_with_the_secret_is_not_sent() {
+        let server = Server::start(vec![Reply::new(200, "{}"), Reply::new(200, "{}"), Reply::new(200, "{}")]);
+        let verifier = github(&Rc::new(Http::new()), &server.base);
+        for captured in [format!("{SECRET}\n"), format!("\"{SECRET}\";"), format!("{SECRET}\\n")] {
+            assert_eq!(check(&verifier, &captured), Status::Active, "{captured:?}");
+        }
+        for request in server.requests() {
+            assert_eq!(request.header("authorization"), Some(format!("Bearer {SECRET}").as_str()));
+        }
+        for refused in ["ghp_01234 56789abc", "ghp_01234\n56789abcdef", "\n\n", "abc"] {
+            assert_eq!(check(&verifier, refused), Status::Unsupported, "{refused:?}");
+        }
     }
 
     #[test]
