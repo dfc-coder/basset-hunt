@@ -85,6 +85,12 @@ Rules have static confidence levels: `high`, `medium` or `low`. Scans run `mediu
 
 `basset rules` reports `catalog_rules` (the full bundled catalog) and `compiled_rules` (rules active at the selected threshold). The startup minimum of 800 rules applies to the full catalog, not to the selected threshold. `basset rules --list` prints the full catalog with each rule's confidence, regardless of `--confidence`.
 
+### Automatic placeholder filtering
+
+For `medium` and `low` rules, Basset silently drops captured values that look like placeholders: variable references or interpolations (`$VAR`, `${VAR}`, `$(...)`, `#{...}`, `{{...}}`, `%NAME%`, `@NAME@`, `<...>`); uppercase environment-variable names with `_` and no digits; whole marker words such as `password`, `sample` or `placeholder` in values up to 32 characters with no digits; a value made of one character repeated; and credentials captured as a full URL on reserved documentation hosts (`example.com`, `example.org`, `example.net` and their subdomains, or hosts under `.example`, `.test` or `.invalid`).
+
+This can discard a real but weak, short value such as `password`. It never filters `high`-confidence findings—for example, a GitHub token remains reportable even inside a URL on `example.com`. The URL check only applies when a rule captures the whole URL; Basset does not inspect surrounding text. There is no option to disable placeholder filtering. A matching `medium` rule that captures `my-smtp-password` is filtered, while a `high`-confidence token is not.
+
 ```bash
 basset fs ./service --confidence low
 basset rules --confidence high
