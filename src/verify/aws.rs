@@ -84,6 +84,7 @@ fn secret_candidates<'a>(document: &'a [u8], key_id: &str) -> Vec<&'a str> {
     found
 }
 
+#[derive(PartialEq)]
 enum Attempt {
     Active,
     UnknownKey,
@@ -139,7 +140,13 @@ impl Verifier for Sts {
         let amz_date = amz_date_now();
         let mut wrong = 0;
         for secret in &secrets {
-            match self.attempt(key_id, secret, &amz_date) {
+            // AWS may reject a valid secret with SignatureDoesNotMatch when another secret for the same
+            // key ID was just submitted, so a mismatch only counts once a resubmission repeats it.
+            let mut outcome = self.attempt(key_id, secret, &amz_date);
+            if outcome == Attempt::WrongSecret {
+                outcome = self.attempt(key_id, secret, &amz_date);
+            }
+            match outcome {
                 Attempt::Active => return Status::Active,
                 Attempt::UnknownKey => return Status::Inactive,
                 Attempt::WrongSecret => wrong += 1,
@@ -255,12 +262,24 @@ mod tests {
     #[test]
     fn tries_each_candidate_and_a_pair_that_never_signs_is_inactive() {
         let document = format!("{KEY_ID}\n{OTHER_SECRET}\n{LONG_SECRET}\n");
-        let second_works = Server::start(vec![Reply::new(403, BAD_SIGNATURE), Reply::new(200, "")]);
-        assert_eq!(check(&sts(&Rc::new(Http::new()), &second_works.base), &document), Status::Active);
-        assert_eq!(second_works.requests().len(), 2);
-
-        let none_work = Server::start(vec![Reply::new(403, BAD_SIGNATURE), Reply::new(403, BAD_SIGNATURE)]);
+        let none_work = Server::start((0..4).map(|_| Reply::new(403, BAD_SIGNATURE)).collect());
         assert_eq!(check(&sts(&Rc::new(Http::new()), &none_work.base), &document), Status::Inactive);
+        assert_eq!(none_work.requests().len(), 4, "each wrong secret is submitted twice before it is discarded");
+    }
+
+    /// AWS can answer SignatureDoesNotMatch to the valid secret when another secret for the same key ID
+    /// was just submitted; resubmitting gives the real answer. A live key must never be called inactive.
+    #[test]
+    fn a_valid_secret_rejected_right_after_a_wrong_one_is_resubmitted() {
+        let document = format!("{KEY_ID}\n{OTHER_SECRET}\n{LONG_SECRET}\n");
+        let race = Server::start(vec![
+            Reply::new(403, BAD_SIGNATURE), // wrong secret
+            Reply::new(403, BAD_SIGNATURE), // wrong secret, resubmitted
+            Reply::new(403, BAD_SIGNATURE), // valid secret, rejected by the race
+            Reply::new(200, "<GetCallerIdentityResponse/>"), // valid secret, resubmitted
+        ]);
+        assert_eq!(check(&sts(&Rc::new(Http::new()), &race.base), &document), Status::Active);
+        assert_eq!(race.requests().len(), 4);
     }
 
     #[test]
