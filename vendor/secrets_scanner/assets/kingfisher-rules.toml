@@ -35,6 +35,7 @@ ably
 keywords    = ["ably"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.abstractapi.1"
@@ -54,6 +55,7 @@ abstractapi
 keywords    = ["abstractapi"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.abuseipdb.1"
@@ -73,6 +75,7 @@ abuseipdb
 keywords    = ["abuseipdb"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.adafruitio.1"
@@ -90,6 +93,7 @@ regex       = '''(?x)
 keywords    = ["adafruitio"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.adobe.1"
@@ -109,6 +113,7 @@ adobe
 keywords    = ["adobe"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.adobe.3"
@@ -123,6 +128,7 @@ regex       = '''(?xi)
 keywords    = ["adobe"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.age.4"
@@ -137,6 +143,7 @@ regex       = '''(?x)
 keywords    = ["age"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.agora.2"
@@ -157,6 +164,7 @@ agora
 keywords    = ["agora"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ai21studio.1"
@@ -182,6 +190,7 @@ ai21
 keywords    = ["ai21studio"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ai71.1"
@@ -201,6 +210,7 @@ regex       = '''(?xi)
 keywords    = ["ai71"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.aikido.3"
@@ -215,6 +225,7 @@ regex       = '''(?x)
 keywords    = ["aikido"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.aikido.1"
@@ -229,6 +240,7 @@ regex       = '''(?x)
 keywords    = ["aikido"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.airbrake.1"
@@ -245,6 +257,7 @@ airbrake
 keywords    = ["airbrake"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.airtable.1"
@@ -262,6 +275,7 @@ regex       = '''(?x)
 keywords    = ["airtable"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.airtable.2"
@@ -275,6 +289,7 @@ regex       = '''(?xi)
 keywords    = ["airtable"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.aiven.1"
@@ -291,6 +306,7 @@ aiven
 keywords    = ["aiven"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.akamai.2"
@@ -306,6 +322,7 @@ regex       = '''(?x)
 keywords    = ["akamai"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.alchemy.1"
@@ -328,6 +345,7 @@ regex       = '''(?xi)
 keywords    = ["alchemy"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.algolia.1"
@@ -343,6 +361,7 @@ algolia
 keywords    = ["algolia"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.alibabacloud.2"
@@ -373,6 +392,7 @@ regex       = '''(?x)
 keywords    = ["alibabacloud"]
 entropy     = 4.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.alibabacloud.5"
@@ -403,6 +423,7 @@ regex       = '''(?x)
 keywords    = ["alibabacloud"]
 entropy     = 4.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.amazonmws.1"
@@ -422,6 +443,7 @@ regex       = '''(?x)
 keywords    = ["amazonmws"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.amazonoauth.1"
@@ -436,6 +458,7 @@ regex       = '''(?x)
 keywords    = ["amazonoauth"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.amplitude.1"
@@ -455,6 +478,7 @@ amplitude
 keywords    = ["amplitude"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.anthropic.1"
@@ -471,6 +495,7 @@ regex       = '''(?x)
 keywords    = ["anthropic"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.anthropic.2"
@@ -484,6 +509,7 @@ regex       = '''(?x)
 keywords    = ["anthropic"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.anypoint.1"
@@ -510,6 +536,7 @@ anypoint
 keywords    = ["anypoint"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.anypoint.3"
@@ -537,6 +564,7 @@ anypoint
 keywords    = ["anypoint"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.apify.1"
@@ -550,6 +578,7 @@ regex       = '''(?xi)
 keywords    = ["apify"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.apollo.1"
@@ -569,6 +598,7 @@ apollo
 keywords    = ["apollo"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.appcenter.1"
@@ -587,6 +617,7 @@ regex       = '''(?xi)
 keywords    = ["appcenter"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.arcjet.1"
@@ -601,6 +632,7 @@ regex       = '''(?x)
 keywords    = ["arcjet"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.artifactory.1"
@@ -615,6 +647,7 @@ regex       = '''(?x)
 keywords    = ["artifactory"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.artifactory.4"
@@ -631,6 +664,7 @@ regex       = '''(?x)
 keywords    = ["artifactory"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.asaas.1"
@@ -643,6 +677,7 @@ regex       = '''(?x)
 keywords    = ["asaas"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.asana.1"
@@ -660,6 +695,7 @@ asana
 keywords    = ["asana"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.asana.2"
@@ -677,6 +713,7 @@ asana
 keywords    = ["asana"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.asana.3"
@@ -695,6 +732,7 @@ asana
 keywords    = ["asana"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.asana.4"
@@ -715,6 +753,7 @@ asana
 keywords    = ["asana"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.asana.5"
@@ -737,6 +776,7 @@ asana
 keywords    = ["asana"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.assemblyai.1"
@@ -754,6 +794,7 @@ assemblyai
 keywords    = ["assemblyai"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.atlassian.1"
@@ -771,6 +812,7 @@ atlassian
 keywords    = ["atlassian"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.atlassian.3"
@@ -788,6 +830,7 @@ regex       = '''(?x)
 keywords    = ["atlassian"]
 entropy     = 3.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.auth.1"
@@ -803,6 +846,7 @@ Basic\s+
 keywords    = ["http"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.auth.2"
@@ -818,6 +862,7 @@ Bearer\s+
 keywords    = ["http"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.auth0.2"
@@ -837,6 +882,7 @@ auth0
 keywords    = ["auth0"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.authress.1"
@@ -850,6 +896,7 @@ regex       = '''(?xi)
 keywords    = ["authress"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.aviationstack.1"
@@ -869,6 +916,7 @@ aviationstack
 keywords    = ["aviationstack"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.aws.2"
@@ -896,6 +944,7 @@ regex       = '''(?xi)
 keywords    = ["aws"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.aws.4"
@@ -904,6 +953,7 @@ regex       = '''(?i)(?:aws.?session|aws.?session.?token|aws.?token)["'`]?\s{0,3
 keywords    = ["aws"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.aws.bedrock.long_lived"
@@ -916,6 +966,7 @@ regex       = '''(?x)
 keywords    = ["aws"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.aws.6"
@@ -928,6 +979,7 @@ regex       = '''(?x)
 keywords    = ["aws"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.axiom.1"
@@ -941,6 +993,7 @@ regex       = '''(?x)
 '''
 keywords    = ["axiom"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.axiom.2"
@@ -954,6 +1007,7 @@ regex       = '''(?x)
 '''
 keywords    = ["axiom"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azure.notificationhub.4"
@@ -979,6 +1033,7 @@ regex       = '''(?xi)
 keywords    = ["azure"]
 entropy     = 3.7
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azure.1"
@@ -992,6 +1047,7 @@ regex       = '''(?xi)
 keywords    = ["azure"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azure.2"
@@ -1004,6 +1060,7 @@ Secret=([A-Z0-9+/]{36,50}=)
 keywords    = ["azure"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azure.3"
@@ -1018,6 +1075,7 @@ regex       = '''(?xi)
 keywords    = ["azure"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azure.5"
@@ -1032,6 +1090,7 @@ regex       = '''(?xi)
 keywords    = ["azure"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azureapim.1"
@@ -1052,6 +1111,7 @@ regex       = '''(?x)
 keywords    = ["azureapim"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azurebatch.1"
@@ -1071,6 +1131,7 @@ regex       = '''(?x)
 keywords    = ["azurebatch"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azurecognitive.1"
@@ -1101,6 +1162,7 @@ regex       = '''(?x)
 keywords    = ["azurecognitive"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azurecommunication.1"
@@ -1114,6 +1176,7 @@ regex       = '''(?x)
 keywords    = ["azurecommunication"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.azurecosmosdb.1"
@@ -1135,6 +1198,7 @@ regex       = '''(?x)
 keywords    = ["azurecosmosdb"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azurecosmosdb.2"
@@ -1151,6 +1215,7 @@ AccountKey=
 keywords    = ["azurecosmosdb"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.azure.devops.2"
@@ -1165,6 +1230,7 @@ regex       = '''(?xi)
 keywords    = ["azure"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azureeventgrid.1"
@@ -1186,6 +1252,7 @@ regex       = '''(?x)
 keywords    = ["azureeventgrid"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azurefunctionkey.1"
@@ -1199,6 +1266,7 @@ regex       = '''(?x)
 keywords    = ["azurefunctionkey"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azurefunctionkey.2"
@@ -1218,6 +1286,7 @@ regex       = '''(?x)
 keywords    = ["azurefunctionkey"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azurelogicapps.1"
@@ -1235,6 +1304,7 @@ regex       = '''(?x)
 keywords    = ["azurelogicapps"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.azuremaps.1"
@@ -1251,6 +1321,7 @@ regex       = '''(?x)
 keywords    = ["azuremaps"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azuremixedreality.1"
@@ -1272,6 +1343,7 @@ regex       = '''(?x)
 keywords    = ["azuremixedreality"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azureopenai.1"
@@ -1292,6 +1364,7 @@ azure
 keywords    = ["azureopenai"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azuresastoken.1"
@@ -1306,6 +1379,7 @@ regex       = '''(?x)
 keywords    = ["azuresastoken"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azuresastoken.2"
@@ -1319,6 +1393,7 @@ regex       = '''(?x)
 keywords    = ["azuresastoken"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azuresearch.key.1"
@@ -1337,6 +1412,7 @@ azure
 keywords    = ["azuresearch"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azuresearch.url.1"
@@ -1357,6 +1433,7 @@ https:\/\/
 keywords    = ["azuresearch"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azuresignalr.1"
@@ -1370,6 +1447,7 @@ regex       = '''(?x)
 keywords    = ["azuresignalr"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.azurespeech.2"
@@ -1400,6 +1478,7 @@ regex       = '''(?xi)
 keywords    = ["azurespeech"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azuresql.1"
@@ -1414,6 +1493,7 @@ regex       = '''(?x)
 keywords    = ["azuresql"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azuresql.2"
@@ -1437,6 +1517,7 @@ regex       = '''(?x)
 keywords    = ["azuresql"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azurestorage.2"
@@ -1472,6 +1553,7 @@ regex       = '''(?x)
 keywords    = ["azurestorage"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azuretranslator.2"
@@ -1504,6 +1586,7 @@ regex       = '''(?xi)
 keywords    = ["azuretranslator"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.azurewebpubsub.1"
@@ -1517,6 +1600,7 @@ regex       = '''(?x)
 keywords    = ["azurewebpubsub"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.baremetrics.1"
@@ -1534,6 +1618,7 @@ baremetrics
 keywords    = ["baremetrics"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.baseten.1"
@@ -1553,6 +1638,7 @@ baseten
 keywords    = ["baseten"]
 entropy     = 3.4
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.beamer.1"
@@ -1569,6 +1655,7 @@ beamer
 keywords    = ["beamer"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.betterstack.1"
@@ -1588,6 +1675,7 @@ betterstack
 keywords    = ["betterstack"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.bitbucket.1"
@@ -1606,6 +1694,7 @@ bitbucket
 keywords    = ["bitbucket"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.bitbucket.3"
@@ -1623,6 +1712,7 @@ bitbucket
 keywords    = ["bitbucket"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.bitfinex.2"
@@ -1643,6 +1733,7 @@ bitfinex
 keywords    = ["bitfinex"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.bitly.1"
@@ -1661,6 +1752,7 @@ bitly
 keywords    = ["bitly"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.bitrise.1"
@@ -1679,6 +1771,7 @@ regex       = '''(?x)
 keywords    = ["bitrise"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.blockprotocol.1"
@@ -1693,6 +1786,7 @@ regex       = '''(?x)
 keywords    = ["blockprotocol"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.blynk.1"
@@ -1705,6 +1799,7 @@ https://(?:fra1\.|lon1\.|ny3\.|sgp1\.|blr1\.)?blynk\.cloud/external/api/[A-Z0-9/
 keywords    = ["blynk"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.blynk.2"
@@ -1718,6 +1813,7 @@ https://(?:fra1\.|lon1\.|ny3\.|sgp1\.|blr1\.)?blynk\.cloud/api/[A-Z0-9_\-\s/\\]*
 keywords    = ["blynk"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.blynk.3"
@@ -1730,6 +1826,7 @@ regex       = '''(?xi)
 keywords    = ["blynk"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.blynk.8"
@@ -1743,6 +1840,7 @@ oa2-client-id_[A-Z0-9_\-]{32}
 keywords    = ["blynk"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.blynk.9"
@@ -1756,6 +1854,7 @@ oa2-client-id_[A-Z0-9_\-]{32}
 keywords    = ["blynk"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.box.1"
@@ -1775,6 +1874,7 @@ regex       = '''(?x)
 keywords    = ["box"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.braintree.1"
@@ -1798,6 +1898,7 @@ regex       = '''(?x)
 keywords    = ["braintree"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.branchio.1"
@@ -1812,6 +1913,7 @@ regex       = '''(?x)
 keywords    = ["branchio"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.branchio.2"
@@ -1826,6 +1928,7 @@ regex       = '''(?x)
 keywords    = ["branchio"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.brevo.1"
@@ -1840,6 +1943,7 @@ regex       = '''(?x)
 keywords    = ["brevo"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.browserstack.1"
@@ -1858,6 +1962,7 @@ regex       = '''(?xi)
 keywords    = ["browserstack"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.browseruse.1"
@@ -1872,6 +1977,7 @@ regex       = '''(?x)
 keywords    = ["browseruse"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.builderio.1"
@@ -1886,6 +1992,7 @@ regex       = '''(?x)
 keywords    = ["builderio"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.buildkite.1"
@@ -1899,6 +2006,7 @@ regex       = '''(?xi)
 keywords    = ["buildkite"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.bunnynet.1"
@@ -1926,6 +2034,7 @@ regex       = '''(?xi)
 keywords    = ["bunnynet"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.buttercms.1"
@@ -1944,6 +2053,7 @@ regex       = '''(?xi)
 keywords    = ["buttercms"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.calcom.1"
@@ -1958,6 +2068,7 @@ regex       = '''(?x)
 keywords    = ["calcom"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.calendly.1"
@@ -1978,6 +2089,7 @@ regex       = '''(?xi)
 keywords    = ["calendly"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.canva.1"
@@ -1992,6 +2104,7 @@ regex       = '''(?x)
 keywords    = ["canva"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.carto.1"
@@ -2010,6 +2123,7 @@ regex       = '''(?x)
 keywords    = ["carto"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.censys.2"
@@ -2029,6 +2143,7 @@ censys
 keywords    = ["censys"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cerebras.1"
@@ -2042,6 +2157,7 @@ regex       = '''(?x)
 keywords    = ["cerebras"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.cfxre.1"
@@ -2056,6 +2172,7 @@ regex       = '''(?x)
 keywords    = ["cfxre"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.chartmogul.1"
@@ -2075,6 +2192,7 @@ chartmogul
 keywords    = ["chartmogul"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.checkout.1"
@@ -2094,6 +2212,7 @@ regex       = '''(?x)
 keywords    = ["checkout"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.checkout.2"
@@ -2113,6 +2232,7 @@ regex       = '''(?x)
 keywords    = ["checkout"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.circleci.1"
@@ -2130,6 +2250,7 @@ regex       = '''(?x)
 keywords    = ["circleci"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.circleci.2"
@@ -2146,6 +2267,7 @@ circleci
 keywords    = ["circleci"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ciscomeraki.1"
@@ -2161,6 +2283,7 @@ meraki
 keywords    = ["ciscomeraki"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.clarifai.1"
@@ -2178,6 +2301,7 @@ clarifai
 keywords    = ["clarifai"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.clay.1"
@@ -2195,6 +2319,7 @@ clay
 keywords    = ["clay"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.clearbit.1"
@@ -2214,6 +2339,7 @@ clearbit
 keywords    = ["clearbit"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.clearout.1"
@@ -2233,6 +2359,7 @@ clearout
 keywords    = ["clearout"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.clerk.1"
@@ -2252,6 +2379,7 @@ clerk
 keywords    = ["clerk"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.clickup.1"
@@ -2269,6 +2397,7 @@ regex       = '''(?x)
 keywords    = ["clickup"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.clockwork.1"
@@ -2288,6 +2417,7 @@ regex       = '''(?xi)
 keywords    = ["clockwork"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.closecrm.1"
@@ -2307,6 +2437,7 @@ close
 keywords    = ["closecrm"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cloudant.1"
@@ -2330,6 +2461,7 @@ https?://
 keywords    = ["cloudant"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cloudflare.1"
@@ -2349,6 +2481,7 @@ cloudflare
 keywords    = ["cloudflare"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cloudflare.2"
@@ -2365,6 +2498,7 @@ regex       = '''(?xi)
 keywords    = ["cloudflare"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cloudflare.3"
@@ -2379,6 +2513,7 @@ regex       = '''(?x)
 keywords    = ["cloudflare"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cloudinary.1"
@@ -2398,6 +2533,7 @@ cloudinary
 keywords    = ["cloudinary"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cloudsight.1"
@@ -2417,6 +2553,7 @@ cloudsight
 keywords    = ["cloudsight"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cockroachlabs.1"
@@ -2431,6 +2568,7 @@ regex       = '''(?x)
 keywords    = ["cockroachlabs"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.codacy.1"
@@ -2450,6 +2588,7 @@ codacy
 keywords    = ["codacy"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.codeclimate.1"
@@ -2466,6 +2605,7 @@ regex       = '''(?xi)
 keywords    = ["codeclimate"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.codecov.1"
@@ -2485,6 +2625,7 @@ codecov
 keywords    = ["codecov"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.coderabbit.1"
@@ -2499,6 +2640,7 @@ regex       = '''(?x)
 keywords    = ["coderabbit"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cohere.1"
@@ -2516,6 +2658,7 @@ cohere
 keywords    = ["cohere"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.coinbase.1"
@@ -2535,6 +2678,7 @@ regex       = '''(?xi)
 keywords    = ["coinbase"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.coinbase.2"
@@ -2566,6 +2710,7 @@ regex       = '''(?xims)
 '''
 keywords    = ["coinbase"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.coinbase.3"
@@ -2575,6 +2720,7 @@ regex       = '''(?xis)
 '''
 keywords    = ["coinbase"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.coinlayer.1"
@@ -2594,6 +2740,7 @@ coinlayer
 keywords    = ["coinlayer"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.composio.1"
@@ -2608,6 +2755,7 @@ regex       = '''(?x)
 keywords    = ["composio"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.composio.2"
@@ -2622,6 +2770,7 @@ regex       = '''(?x)
 keywords    = ["composio"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.configcat.1"
@@ -2640,6 +2789,7 @@ configcat
 keywords    = ["configcat"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.configcat.2"
@@ -2654,6 +2804,7 @@ regex       = '''(?xi)
 keywords    = ["configcat"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.confluence.1"
@@ -2671,6 +2822,7 @@ regex       = '''(?x)
 keywords    = ["confluence"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.confluent.2"
@@ -2688,6 +2840,7 @@ regex       = '''(?xi)
 keywords    = ["confluent"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.confluent.3"
@@ -2701,6 +2854,7 @@ regex       = '''(?xi)
 keywords    = ["confluent"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.contentful.1"
@@ -2720,6 +2874,7 @@ contentful
 keywords    = ["contentful"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.contentful.2"
@@ -2732,6 +2887,7 @@ regex       = '''(?xi)
 keywords    = ["contentful"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.contentstack.1"
@@ -2751,6 +2907,7 @@ contentstack
 keywords    = ["contentstack"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.convex.1"
@@ -2771,6 +2928,7 @@ regex       = '''(?x)
 keywords    = ["convex"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.convex.2"
@@ -2787,6 +2945,7 @@ regex       = '''(?x)
 keywords    = ["convex"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.couchbase.1"
@@ -2814,6 +2973,7 @@ regex       = '''(?xi)
 keywords    = ["couchbase"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.courier.1"
@@ -2832,6 +2992,7 @@ regex       = '''(?x)
 keywords    = ["courier"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.coveralls.2"
@@ -2851,6 +3012,7 @@ coveralls
 keywords    = ["coveralls"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.coze.1"
@@ -2867,6 +3029,7 @@ coze
 keywords    = ["coze"]
 entropy     = 5.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cratesio.1"
@@ -2881,6 +3044,7 @@ regex       = '''(?x)
 keywords    = ["cratesio"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.credentials.1"
@@ -2906,6 +3070,7 @@ https?:\/\/
 keywords    = ["credentials"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.crossmint.1"
@@ -2922,6 +3087,7 @@ regex       = '''(?x)
 keywords    = ["crossmint"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.crossmint.2"
@@ -2936,6 +3102,7 @@ regex       = '''(?x)
 keywords    = ["crossmint"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.curl.1"
@@ -2944,6 +3111,7 @@ regex       = '''(?i)\bcurl\s.*(?:-u|--user)\s+['"]?(?P<TOKEN>[^:'"\s]+:[^'"\s]+
 keywords    = ["curl"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.curl.2"
@@ -2952,6 +3120,7 @@ regex       = '''(?i)\bcurl\s.*(?:-H|--header)\s+['"]Authorization:\s*(?:Bearer|
 keywords    = ["curl"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.currencylayer.1"
@@ -2971,6 +3140,7 @@ currencylayer
 keywords    = ["currencylayer"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cursor.1"
@@ -2986,6 +3156,7 @@ regex       = '''(?x)
 keywords    = ["cursor"]
 entropy     = 3.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.customerio.1"
@@ -3005,6 +3176,7 @@ regex       = '''(?xi)
 keywords    = ["customerio"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.customerio.2"
@@ -3024,6 +3196,7 @@ regex       = '''(?xi)
 keywords    = ["customerio"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.cypress.1"
@@ -3040,6 +3213,7 @@ regex       = '''(?xi)
 keywords    = ["cypress"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.daily.1"
@@ -3059,6 +3233,7 @@ daily
 keywords    = ["daily"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.databento.1"
@@ -3073,6 +3248,7 @@ regex       = '''(?x)
 keywords    = ["databento"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.databricks.1"
@@ -3088,6 +3264,7 @@ regex       = '''(?x)
 keywords    = ["databricks"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.datadog.2"
@@ -3106,6 +3283,7 @@ regex       = '''(?xi)
 keywords    = ["datadog"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.datadog.3"
@@ -3124,6 +3302,7 @@ regex       = '''(?xi)
 keywords    = ["datadog"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.datagov.1"
@@ -3143,6 +3322,7 @@ data\.gov
 keywords    = ["datagov"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.db2.1"
@@ -3163,6 +3343,7 @@ regex       = '''(?xi)
 keywords    = ["db2"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.deepgram.1"
@@ -3180,6 +3361,7 @@ deepgram
 keywords    = ["deepgram"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.deepl.1"
@@ -3193,6 +3375,7 @@ regex       = '''(?x)
 '''
 keywords    = ["deepl"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.deepl.2"
@@ -3210,6 +3393,7 @@ deepl
 '''
 keywords    = ["deepl"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.deepseek.1"
@@ -3224,6 +3408,7 @@ regex       = '''(?x)
 keywords    = ["deepseek"]
 entropy     = 3.7
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.definednetworking.1"
@@ -3241,6 +3426,7 @@ regex       = '''(?x)
 keywords    = ["definednetworking"]
 entropy     = 3.6
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.delighted.1"
@@ -3259,6 +3445,7 @@ regex       = '''(?xi)
 keywords    = ["delighted"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.deno.1"
@@ -3273,6 +3460,7 @@ regex       = '''(?x)
 keywords    = ["deno"]
 entropy     = 3.6
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.dtrack.1"
@@ -3287,6 +3475,7 @@ regex       = '''(?x)
 keywords    = ["dtrack"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.detectify.1"
@@ -3306,6 +3495,7 @@ detectify
 keywords    = ["detectify"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.devcycle.1"
@@ -3320,6 +3510,7 @@ regex       = '''(?x)
 keywords    = ["devcycle"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.devcycle.2"
@@ -3334,6 +3525,7 @@ regex       = '''(?x)
 keywords    = ["devcycle"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.devcycle.3"
@@ -3348,6 +3540,7 @@ regex       = '''(?x)
 keywords    = ["devcycle"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.deviantart.1"
@@ -3366,6 +3559,7 @@ regex       = '''(?xi)
 keywords    = ["deviantart"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.devin.1"
@@ -3379,6 +3573,7 @@ regex       = '''(?x)
 keywords    = ["devin"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.devin.2"
@@ -3392,6 +3587,7 @@ regex       = '''(?x)
 keywords    = ["devin"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.devin.3"
@@ -3406,6 +3602,7 @@ regex       = '''(?x)
 keywords    = ["devin"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.diffbot.1"
@@ -3423,6 +3620,7 @@ diffbot
 keywords    = ["diffbot"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.dify.1"
@@ -3443,6 +3641,7 @@ regex       = '''(?xi)
 keywords    = ["dify"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.discord.1"
@@ -3460,6 +3659,7 @@ regex       = '''(?xi)
 keywords    = ["discord"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.discord.2"
@@ -3473,6 +3673,7 @@ regex       = '''(?xi)
 keywords    = ["discord"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.disqus.1"
@@ -3492,6 +3693,7 @@ disqus
 keywords    = ["disqus"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.django.1"
@@ -3507,6 +3709,7 @@ regex       = '''(?x)
 keywords    = ["django"]
 entropy     = 4.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.docker.1"
@@ -3525,6 +3728,7 @@ regex       = '''(?xis)
 keywords    = ["docker"]
 entropy     = 2.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.docker.2"
@@ -3539,6 +3743,7 @@ regex       = '''(?x)
 keywords    = ["docker"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.docker.3"
@@ -3553,6 +3758,7 @@ regex       = '''(?x)
 keywords    = ["docker"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.dockerhub.1"
@@ -3567,6 +3773,7 @@ regex       = '''(?xi)
 keywords    = ["dockerhub"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.dockerhub.3"
@@ -3581,6 +3788,7 @@ regex       = '''(?xi)
 keywords    = ["dockerhub"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.docusign.1"
@@ -3605,6 +3813,7 @@ docusign
 keywords    = ["docusign"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.doppler.1"
@@ -3619,6 +3828,7 @@ regex       = '''(?x)
 keywords    = ["doppler"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.doppler.2"
@@ -3631,6 +3841,7 @@ regex       = '''(?xi)
 keywords    = ["doppler"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.doppler.3"
@@ -3643,6 +3854,7 @@ regex       = '''(?xi)
 keywords    = ["doppler"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.doppler.4"
@@ -3655,6 +3867,7 @@ regex       = '''(?xi)
 keywords    = ["doppler"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.doppler.5"
@@ -3667,6 +3880,7 @@ regex       = '''(?xi)
 keywords    = ["doppler"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.doppler.6"
@@ -3679,6 +3893,7 @@ regex       = '''(?xi)
 keywords    = ["doppler"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.drone.1"
@@ -3700,6 +3915,7 @@ regex       = '''(?xi)
 keywords    = ["drone"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.dropbox.1"
@@ -3714,6 +3930,7 @@ regex       = '''(?x)
 keywords    = ["dropbox"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.dropbox.2"
@@ -3730,6 +3947,7 @@ regex       = '''(?x)
 keywords    = ["dropbox"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.dryrunsecurity.1"
@@ -3744,6 +3962,7 @@ regex       = '''(?x)
 keywords    = ["dryrunsecurity"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.dub.1"
@@ -3758,6 +3977,7 @@ regex       = '''(?x)
 keywords    = ["dub"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.duffel.1"
@@ -3772,6 +3992,7 @@ regex       = '''(?x)
 keywords    = ["duffel"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.duo.2"
@@ -3792,6 +4013,7 @@ regex       = '''(?xi)
 keywords    = ["duo"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.duplocloud.1"
@@ -3810,6 +4032,7 @@ duplocloud
 keywords    = ["duplocloud"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.dwolla.2"
@@ -3830,6 +4053,7 @@ dwolla
 keywords    = ["dwolla"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.dynatrace.1"
@@ -3848,6 +4072,7 @@ regex       = '''(?x)
 keywords    = ["dynatrace"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.e2b.1"
@@ -3862,6 +4087,7 @@ regex       = '''(?x)
 keywords    = ["e2b"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.easypost.1"
@@ -3877,6 +4103,7 @@ regex       = '''(?x)
 keywords    = ["easypost"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ebay.1"
@@ -3891,6 +4118,7 @@ regex       = '''(?x)
 keywords    = ["ebay"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ebay.2"
@@ -3905,6 +4133,7 @@ regex       = '''(?x)
 keywords    = ["ebay"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ebay.3"
@@ -3919,6 +4148,7 @@ regex       = '''(?x)
 keywords    = ["ebay"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.elastic.1"
@@ -3940,6 +4170,7 @@ regex       = '''(?x)
 keywords    = ["elastic"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.elastic.2"
@@ -3954,6 +4185,7 @@ regex       = '''(?x)
 keywords    = ["elastic"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.elasticemail.1"
@@ -3978,6 +4210,7 @@ elasticemail
 keywords    = ["elasticemail"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.elevenlabs.1"
@@ -3993,6 +4226,7 @@ regex       = '''(?x)
 keywords    = ["elevenlabs"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.endorlabs.2"
@@ -4009,6 +4243,7 @@ ENDOR_API_CREDENTIALS_SECRET
 keywords    = ["endorlabs"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.equinix.1"
@@ -4027,6 +4262,7 @@ regex       = '''(?xi)
 keywords    = ["equinix"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.eraser.1"
@@ -4046,6 +4282,7 @@ eraser
 keywords    = ["eraser"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.etsy.1"
@@ -4072,6 +4309,7 @@ regex       = '''(?xi)
 keywords    = ["etsy"]
 entropy     = 3.4
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.eventbrite.1"
@@ -4091,6 +4329,7 @@ eventbrite
 keywords    = ["eventbrite"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.exa.1"
@@ -4112,6 +4351,7 @@ regex       = '''(?xi)
 keywords    = ["exa"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.facebook.2"
@@ -4131,6 +4371,7 @@ regex       = '''(?xi)
 '''
 keywords    = ["facebook"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.facebook.3"
@@ -4151,6 +4392,7 @@ regex       = '''(?xi)
 keywords    = ["facebook"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.falai.1"
@@ -4180,6 +4422,7 @@ regex       = '''(?xi)
 keywords    = ["falai"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.fastly.1"
@@ -4199,6 +4442,7 @@ fastly
 keywords    = ["fastly"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.fernet.1"
@@ -4217,6 +4461,7 @@ regex       = '''(?xi)
 keywords    = ["fernet"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.figma.1"
@@ -4231,6 +4476,7 @@ regex       = '''(?x)
 keywords    = ["figma"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.figma.2"
@@ -4247,6 +4493,7 @@ figma
 '''
 keywords    = ["figma"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.fileio.1"
@@ -4267,6 +4514,7 @@ fileio
 keywords    = ["fileio"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.filezilla.1"
@@ -4275,6 +4523,7 @@ regex       = '''<Pass\b[^>]*\bencoding\s*=\s*"(?:base64|radix64)"[^>]*>\s*([A-Z
 keywords    = ["filezilla"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.filezilla.2"
@@ -4283,6 +4532,7 @@ regex       = '''<Pass>\s*([^<\r\n]{4,128})\s*</Pass>'''
 keywords    = ["filezilla"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.finicity.1"
@@ -4302,6 +4552,7 @@ finicity
 keywords    = ["finicity"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.finicity.2"
@@ -4319,6 +4570,7 @@ finicity
 keywords    = ["finicity"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.finnhub.1"
@@ -4336,6 +4588,7 @@ finnhub
 keywords    = ["finnhub"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.firebase.1"
@@ -4352,6 +4605,7 @@ regex       = '''(?x)
 keywords    = ["firebase"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.firebase.2"
@@ -4368,6 +4622,7 @@ regex       = '''(?x)
 keywords    = ["firebase"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.fireworks.1"
@@ -4382,6 +4637,7 @@ regex       = '''(?x)
 keywords    = ["fireworks"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.fixer.1"
@@ -4401,6 +4657,7 @@ fixer
 keywords    = ["fixer"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.flagsmith.1"
@@ -4418,6 +4675,7 @@ regex       = '''(?xi)
 keywords    = ["flagsmith"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.flagsmith.2"
@@ -4435,6 +4693,7 @@ flagsmith
 keywords    = ["flagsmith"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.fleetbase.1"
@@ -4449,6 +4708,7 @@ regex       = '''(?x)
 keywords    = ["fleetbase"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.flickr.1"
@@ -4468,6 +4728,7 @@ flickr
 keywords    = ["flickr"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.flickr.2"
@@ -4485,6 +4746,7 @@ flickr
 keywords    = ["flickr"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.flutterwave.1"
@@ -4499,6 +4761,7 @@ regex       = '''(?x)
 keywords    = ["flutterwave"]
 entropy     = 3.1
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.flutterwave.2"
@@ -4513,6 +4776,7 @@ regex       = '''(?x)
 keywords    = ["flutterwave"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.flyio.1"
@@ -4527,6 +4791,7 @@ regex       = '''(?x)
 keywords    = ["flyio"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.forestadmin.1"
@@ -4545,6 +4810,7 @@ forest[_-]?auth[_-]?secret
 keywords    = ["forestadmin"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.foursquare.2"
@@ -4564,6 +4830,7 @@ foursquare
 keywords    = ["foursquare"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.frameio.1"
@@ -4577,6 +4844,7 @@ regex       = '''(?x)
 keywords    = ["frameio"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.freshbooks.1"
@@ -4594,6 +4862,7 @@ freshbooks
 keywords    = ["freshbooks"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.freshdesk.2"
@@ -4613,6 +4882,7 @@ freshdesk
 keywords    = ["freshdesk"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.friendli.1"
@@ -4627,6 +4897,7 @@ regex       = '''(?x)
 keywords    = ["friendli"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ftp.1"
@@ -4647,6 +4918,7 @@ regex       = '''(?xi)
 keywords    = ["ftp"]
 entropy     = 2.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.fullcontact.1"
@@ -4668,6 +4940,7 @@ regex       = '''(?xi)
 keywords    = ["fullcontact"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.fullstory.1"
@@ -4687,6 +4960,7 @@ regex       = '''(?xi)
 keywords    = ["fullstory"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gamma.1"
@@ -4703,6 +4977,7 @@ regex       = '''(?x)
 keywords    = ["gamma"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gcnotify.1"
@@ -4723,6 +4998,7 @@ regex       = '''(?xi)
 keywords    = ["gcnotify"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gcp.1"
@@ -4744,6 +5020,7 @@ regex       = '''(?xims)
 keywords    = ["gcp"]
 entropy     = 4.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.gcp.3"
@@ -4768,6 +5045,7 @@ gcp
 keywords    = ["gcp"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gemfury.1"
@@ -4783,6 +5061,7 @@ https://
 keywords    = ["gemfury"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.gemfury.2"
@@ -4798,6 +5077,7 @@ https://
 keywords    = ["gemfury"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.gemstash.1"
@@ -4813,6 +5093,7 @@ regex       = '''(?xi)
 keywords    = ["gemstash"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.generic.1"
@@ -4828,6 +5109,7 @@ secret
 keywords    = ["generic"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.generic.2"
@@ -4843,6 +5125,7 @@ regex       = '''(?xi)
 keywords    = ["generic"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.generic.3"
@@ -4857,6 +5140,7 @@ regex       = '''(?xi)
 keywords    = ["generic"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.generic.4"
@@ -4872,6 +5156,7 @@ regex       = '''(?xi)
 keywords    = ["generic"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.generic.6"
@@ -4894,6 +5179,7 @@ regex       = '''(?xi)
 keywords    = ["generic"]
 entropy     = 1.0
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.generic.8"
@@ -4913,6 +5199,7 @@ regex       = '''(?xi)
 keywords    = ["generic"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.generic.9"
@@ -4928,6 +5215,7 @@ regex       = '''(?xi)
 keywords    = ["generic"]
 entropy     = 2.0
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.geoapify.1"
@@ -4947,6 +5235,7 @@ geoapify
 keywords    = ["geoapify"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ghost.1"
@@ -4964,6 +5253,7 @@ ghost
 keywords    = ["ghost"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ghost.2"
@@ -4982,6 +5272,7 @@ regex       = '''(?xi)
 keywords    = ["ghost"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gitalk.1"
@@ -4995,6 +5286,7 @@ new \s+ Gitalk \s* \( \s* \{ \s*
 keywords    = ["gitalk"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gitea.1"
@@ -5014,6 +5306,7 @@ regex       = '''(?xi)
 keywords    = ["gitea"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.github.1"
@@ -5029,6 +5322,7 @@ regex       = '''(?x)
 keywords    = ["github"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.github.5"
@@ -5040,6 +5334,7 @@ regex       = '''(?x)
 '''
 keywords    = ["github"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.github.6"
@@ -5051,6 +5346,7 @@ regex       = '''(?x)
 '''
 keywords    = ["github"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.github.8"
@@ -5069,6 +5365,7 @@ regex       = '''(?xi)
 '''
 keywords    = ["github"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.github.9"
@@ -5082,6 +5379,7 @@ regex       = '''(?x)
 keywords    = ["github"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gitlab.1"
@@ -5097,6 +5395,7 @@ regex       = '''(?x)
 keywords    = ["gitlab"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gitlab.2"
@@ -5110,6 +5409,7 @@ regex       = '''(?x)
 '''
 keywords    = ["gitlab"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gitlab.3"
@@ -5122,6 +5422,7 @@ regex       = '''(?x)
 '''
 keywords    = ["gitlab"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gitlab.4"
@@ -5141,6 +5442,7 @@ regex       = '''(?x)
 '''
 keywords    = ["gitlab"]
 entropy     = 3.5
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gitlab.15"
@@ -5156,6 +5458,7 @@ _gitlab_session=
 keywords    = ["gitlab"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gitter.1"
@@ -5173,6 +5476,7 @@ gitter
 keywords    = ["gitter"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gocardless.1"
@@ -5193,6 +5497,7 @@ gocardless
 keywords    = ["gocardless"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.godaddy.1"
@@ -5211,6 +5516,7 @@ sso-key
 keywords    = ["godaddy"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.google.2"
@@ -5222,6 +5528,7 @@ regex       = '''(?xi)
 keywords    = ["google"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.google.3"
@@ -5230,6 +5537,7 @@ regex       = '''(?i)(?:client[_\-. ]?secret)(?:.|[\n\r]){0,20}?[=:][ \t]*['"]?(
 keywords    = ["google"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.google.4"
@@ -5241,6 +5549,7 @@ regex       = '''(?xi)
 keywords    = ["google"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.google.6"
@@ -5249,6 +5558,7 @@ regex       = '''(?is)([0-9]+-[a-z0-9_]{32}\.apps\.googleusercontent\.com)(?:.|[
 keywords    = ["google"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.google.7"
@@ -5263,6 +5573,7 @@ regex       = '''(?xi)
 keywords    = ["google"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.google.oauth2.1"
@@ -5277,6 +5588,7 @@ regex       = '''(?x)
 keywords    = ["google"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gradle.1"
@@ -5291,6 +5603,7 @@ credentials \s* \{
 keywords    = ["gradle"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.grafana.1"
@@ -5307,6 +5620,7 @@ regex       = '''(?x)
 keywords    = ["grafana"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.grafana.2"
@@ -5323,6 +5637,7 @@ regex       = '''(?xi)
 keywords    = ["grafana"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.groq.1"
@@ -5337,6 +5652,7 @@ regex       = '''(?x)
 keywords    = ["groq"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.guardian.1"
@@ -5356,6 +5672,7 @@ guardian
 keywords    = ["guardian"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.guardsquare.1"
@@ -5370,6 +5687,7 @@ regex       = '''(?x)
 keywords    = ["guardsquare"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.gumroad.1"
@@ -5391,6 +5709,7 @@ gumroad
 keywords    = ["gumroad"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hackclub.1"
@@ -5405,6 +5724,7 @@ regex       = '''(?x)
 keywords    = ["hackclub"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.harness.pat.1"
@@ -5424,6 +5744,7 @@ regex       = '''(?x)
 keywords    = ["harness"]
 entropy     = 3.4
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pwhash.1"
@@ -5432,6 +5753,7 @@ regex       = '''(\$1\$[./A-Za-z0-9]{8}\$[./A-Za-z0-9]{22})'''
 keywords    = ["pwhash"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pwhash.2"
@@ -5440,6 +5762,7 @@ regex       = '''(\$2[abxy]\$\d+\$[./A-Za-z0-9]{53})'''
 keywords    = ["pwhash"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pwhash.3"
@@ -5455,6 +5778,7 @@ regex       = '''(?x)
 keywords    = ["pwhash"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pwhash.4"
@@ -5470,6 +5794,7 @@ regex       = '''(?x)
 keywords    = ["pwhash"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pwhash.5"
@@ -5484,6 +5809,7 @@ regex       = '''(?x)
 keywords    = ["pwhash"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.krb5.asrep.23.1"
@@ -5501,6 +5827,7 @@ regex       = '''(?x)
 keywords    = ["krb5"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hashicorp.1"
@@ -5517,6 +5844,7 @@ regex       = '''(?x)
 keywords    = ["hashicorp"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hashicorp.2"
@@ -5530,6 +5858,7 @@ regex       = '''(?x)
 keywords    = ["hashicorp"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hashicorp.3"
@@ -5543,6 +5872,7 @@ regex       = '''(?x)
 keywords    = ["hashicorp"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hashicorp.4"
@@ -5554,6 +5884,7 @@ regex       = '''(?x)
 keywords    = ["hashicorp"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hashicorp.5"
@@ -5565,6 +5896,7 @@ regex       = '''(?x)
 keywords    = ["hashicorp"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hashicorp.6"
@@ -5576,6 +5908,7 @@ regex       = '''(?x)
 keywords    = ["hashicorp"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hashicorp.7"
@@ -5590,6 +5923,7 @@ regex       = '''(?x)
 keywords    = ["hashicorp"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hcaptcha.1"
@@ -5608,6 +5942,7 @@ regex       = '''(?x)
 keywords    = ["hcaptcha"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.heartland.1"
@@ -5623,6 +5958,7 @@ regex       = '''(?x)
 keywords    = ["heartland"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.helpscout.2"
@@ -5647,6 +5983,7 @@ regex       = '''(?xi)
 keywords    = ["helpscout"]
 entropy     = 3.7
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hereapi.1"
@@ -5666,6 +6003,7 @@ hereapi
 keywords    = ["hereapi"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.heroku.1"
@@ -5684,6 +6022,7 @@ heroku
 keywords    = ["heroku"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.heroku.2"
@@ -5696,6 +6035,7 @@ regex       = '''(?xi)
 keywords    = ["heroku"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hetzner.1"
@@ -5713,6 +6053,7 @@ regex       = '''(?xi)
 keywords    = ["hetzner"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hex.1"
@@ -5729,6 +6070,7 @@ regex       = '''(?xi)
 keywords    = ["hex"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hexpm.1"
@@ -5753,6 +6095,7 @@ regex       = '''(?xi)
 keywords    = ["hexpm"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.highnote.1"
@@ -5770,6 +6113,7 @@ regex       = '''(?x)
 keywords    = ["highnote"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.honeycomb.1"
@@ -5790,6 +6134,7 @@ honeycomb
 keywords    = ["honeycomb"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hop.1"
@@ -5804,6 +6149,7 @@ regex       = '''(?x)
 keywords    = ["hop"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.hop.2"
@@ -5818,6 +6164,7 @@ regex       = '''(?x)
 keywords    = ["hop"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.http.1"
@@ -5830,6 +6177,7 @@ Authorization (?: :\s+ | \s*.{1, 5}\s*) Basic \s+
 keywords    = ["http"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.http.2"
@@ -5842,6 +6190,7 @@ Authorization (?: :\s+ | \s*.{1, 5}\s*) Bearer \s+
 keywords    = ["http"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.huawei.2"
@@ -5862,6 +6211,7 @@ huawei
 keywords    = ["huawei"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hubspot.1"
@@ -5876,6 +6226,7 @@ regex       = '''(?x)
 keywords    = ["hubspot"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.huggingface.1"
@@ -5892,6 +6243,7 @@ regex       = '''(?xi)
 keywords    = ["huggingface"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.hunterio.1"
@@ -5911,6 +6263,7 @@ hunter
 keywords    = ["hunterio"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ibm.1"
@@ -5929,6 +6282,7 @@ regex       = '''(?xi)
 keywords    = ["ibm"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.imagekit.1"
@@ -5948,6 +6302,7 @@ imagekit
 keywords    = ["imagekit"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.infisical.1"
@@ -5962,6 +6317,7 @@ regex       = '''(?x)
 keywords    = ["infisical"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.influxdb.1"
@@ -5981,6 +6337,7 @@ regex       = '''(?xi)
 keywords    = ["influxdb"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.infura.1"
@@ -5997,6 +6354,7 @@ infura
 keywords    = ["infura"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.inngest.1"
@@ -6011,6 +6369,7 @@ regex       = '''(?x)
 keywords    = ["inngest"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.inngest.2"
@@ -6031,6 +6390,7 @@ regex       = '''(?xi)
 keywords    = ["inngest"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.instagram.1"
@@ -6045,6 +6405,7 @@ regex       = '''(?x)
 keywords    = ["instagram"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.instantly.1"
@@ -6064,6 +6425,7 @@ instantly
 keywords    = ["instantly"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.intercom.1"
@@ -6081,6 +6443,7 @@ regex       = '''(?xi)
 keywords    = ["intercom"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.intra42.2"
@@ -6095,6 +6458,7 @@ regex       = '''(?xi)
 keywords    = ["intra42"]
 entropy     = 3.6
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ionic.1"
@@ -6110,6 +6474,7 @@ regex       = '''(?x)
 keywords    = ["ionic"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.ipstack.1"
@@ -6129,6 +6494,7 @@ ipstack
 keywords    = ["ipstack"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.iterable.1"
@@ -6147,6 +6513,7 @@ regex       = '''(?xi)
 keywords    = ["iterable"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.iterative.1"
@@ -6161,6 +6528,7 @@ regex       = '''(?x)
 keywords    = ["iterative"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.jdbc.1"
@@ -6177,6 +6545,7 @@ regex       = '''(?xi)
 keywords    = ["jdbc"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.jenkins.1"
@@ -6185,6 +6554,7 @@ regex       = '''(?i)jenkins.{0,10}(?:crumb)?.{0,10}\b([0-9a-f]{32,36})\b'''
 keywords    = ["jenkins"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.jfrog.2"
@@ -6213,6 +6583,7 @@ regex       = '''(?xi)
 keywords    = ["jfrog"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.jfrog.3"
@@ -6241,6 +6612,7 @@ regex       = '''(?xi)
 keywords    = ["jfrog"]
 entropy     = 3.4
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.jina.1"
@@ -6255,6 +6627,7 @@ regex       = '''(?x)
 keywords    = ["jina"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.jira.2"
@@ -6274,6 +6647,7 @@ jira
 keywords    = ["jira"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.jira.3"
@@ -6291,6 +6665,7 @@ regex       = '''(?x)
 keywords    = ["jira"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.jotform.1"
@@ -6310,6 +6685,7 @@ jotform
 keywords    = ["jotform"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.jumpcloud.1"
@@ -6329,6 +6705,7 @@ jumpcloud
 keywords    = ["jumpcloud"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.kagi.1"
@@ -6342,6 +6719,7 @@ regex       = '''(?x)(?s)
 keywords    = ["kagi"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.kairos.2"
@@ -6362,6 +6740,7 @@ kairos
 keywords    = ["kairos"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.keenio.1"
@@ -6380,6 +6759,7 @@ regex       = '''(?xi)
 keywords    = ["keenio"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.keycloak.2"
@@ -6404,6 +6784,7 @@ keycloak
 keywords    = ["keycloak"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.kickbox.1"
@@ -6423,6 +6804,7 @@ kickbox
 keywords    = ["kickbox"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.klaviyo.1"
@@ -6440,6 +6822,7 @@ klaviyo
 keywords    = ["klaviyo"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.klingai.1"
@@ -6470,6 +6853,7 @@ kling
 keywords    = ["klingai"]
 entropy     = 2.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.kraken.1"
@@ -6493,6 +6877,7 @@ kraken
 keywords    = ["kraken"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.kubernetes.2"
@@ -6515,6 +6900,7 @@ regex       = '''(?xi)
 keywords    = ["kubernetes"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.kubernetes.3"
@@ -6532,6 +6918,7 @@ regex       = '''(?xis)
 keywords    = ["kubernetes"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.kucoin.1"
@@ -6553,6 +6940,7 @@ kucoin
 keywords    = ["kucoin"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.kucoin.2"
@@ -6574,6 +6962,7 @@ kucoin
 keywords    = ["kucoin"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.lacework.2"
@@ -6592,6 +6981,7 @@ lacework[_-]?api[_-]?secret
 keywords    = ["lacework"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.langchain.1"
@@ -6606,6 +6996,7 @@ regex       = '''(?xi)
 keywords    = ["langchain"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.langchain.2"
@@ -6620,6 +7011,7 @@ regex       = '''(?xi)
 keywords    = ["langchain"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.langfuse.1"
@@ -6639,6 +7031,7 @@ regex       = '''(?x)
 keywords    = ["langfuse"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.laravel.1"
@@ -6660,6 +7053,7 @@ app[_-]?key
 keywords    = ["laravel"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.lark.1"
@@ -6678,6 +7072,7 @@ regex       = '''(?xi)
 keywords    = ["lark"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.lark.2"
@@ -6696,6 +7091,7 @@ regex       = '''(?xi)
 keywords    = ["lark"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.lark.3"
@@ -6714,6 +7110,7 @@ regex       = '''(?xi)
 keywords    = ["lark"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.launchdarkly.1"
@@ -6729,6 +7126,7 @@ launchdarkly
 keywords    = ["launchdarkly"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ldap.2"
@@ -6749,6 +7147,7 @@ regex       = '''(?xi)
 keywords    = ["ldap"]
 entropy     = 2.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ldap.1"
@@ -6767,6 +7166,7 @@ ldap(?:s)?[_-]?(?:pass(?:word)?|pwd|secret|bind[_-]?pw)
 keywords    = ["ldap"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.lemonsqueezy.1"
@@ -6788,6 +7188,7 @@ regex       = '''(?x)
 keywords    = ["lemonsqueezy"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.lichess.1"
@@ -6802,6 +7203,7 @@ regex       = '''(?x)
 keywords    = ["lichess"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.line.1"
@@ -6820,6 +7222,7 @@ line
 keywords    = ["line"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.linear.1"
@@ -6835,6 +7238,7 @@ regex       = '''(?xi)
 keywords    = ["linear"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.linkedin.1"
@@ -6851,6 +7255,7 @@ linkedin
 keywords    = ["linkedin"]
 entropy     = 2.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.linkedin.2"
@@ -6867,6 +7272,7 @@ linkedin
 keywords    = ["linkedin"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.linode.1"
@@ -6895,6 +7301,7 @@ regex       = '''(?xi)
 keywords    = ["linode"]
 entropy     = 3.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.liveblocks.1"
@@ -6909,6 +7316,7 @@ regex       = '''(?x)
 keywords    = ["liveblocks"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.livekit.2"
@@ -6935,6 +7343,7 @@ regex       = '''(?xi)
 keywords    = ["livekit"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.llamacloud.1"
@@ -6950,6 +7359,7 @@ regex       = '''(?x)
 keywords    = ["llamacloud"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.lob.1"
@@ -6966,6 +7376,7 @@ lob
 keywords    = ["lob"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.lob.2"
@@ -6982,6 +7393,7 @@ lob
 keywords    = ["lob"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.localstack.1"
@@ -6996,6 +7408,7 @@ regex       = '''(?x)
 keywords    = ["localstack"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.lokalise.1"
@@ -7014,6 +7427,7 @@ regex       = '''(?xi)
 keywords    = ["lokalise"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.looker.2"
@@ -7030,6 +7444,7 @@ regex       = '''(?xi)
 keywords    = ["looker"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.looker.3"
@@ -7047,6 +7462,7 @@ looker
 keywords    = ["looker"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.loops.1"
@@ -7066,6 +7482,7 @@ loops
 keywords    = ["loops"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mailchimp.1"
@@ -7086,6 +7503,7 @@ mailchimp
 keywords    = ["mailchimp"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mailersend.1"
@@ -7100,6 +7518,7 @@ regex       = '''(?x)
 keywords    = ["mailersend"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.mailgun.1"
@@ -7118,6 +7537,7 @@ mailgun
 keywords    = ["mailgun"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mailgun.2"
@@ -7134,6 +7554,7 @@ regex       = '''(?xi)
 keywords    = ["mailgun"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mailjet.1"
@@ -7151,6 +7572,7 @@ mailjet
 keywords    = ["mailjet"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mailjet.2"
@@ -7169,6 +7591,7 @@ mailjet
 keywords    = ["mailjet"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mandrill.1"
@@ -7187,6 +7610,7 @@ mandrill
 keywords    = ["mandrill"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mapbox.1"
@@ -7195,6 +7619,7 @@ regex       = '''(?i)(?s)mapbox.{0,30}(pk\.[a-z0-9\-+/=]{32,128}\.[a-z0-9\-+/=]{
 keywords    = ["mapbox"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mapbox.2"
@@ -7209,6 +7634,7 @@ mapbox.{0,30}
 keywords    = ["mapbox"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mapbox.3"
@@ -7217,6 +7643,7 @@ regex       = '''(?i)(?s)mapbox.{0,30}(tk\.[a-z0-9\-+/=]{32,128}\.[a-z0-9\-+/=]{
 keywords    = ["mapbox"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mappedin.1"
@@ -7231,6 +7658,7 @@ regex       = '''(?x)
 keywords    = ["mappedin"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mappedin.2"
@@ -7245,6 +7673,7 @@ regex       = '''(?x)
 keywords    = ["mappedin"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mariadb.1"
@@ -7265,6 +7694,7 @@ maria(?:db)?
 keywords    = ["mariadb"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mastra.1"
@@ -7279,6 +7709,7 @@ regex       = '''(?x)
 keywords    = ["mastra"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mattermost.2"
@@ -7298,6 +7729,7 @@ mattermost
 keywords    = ["mattermost"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mem0.1"
@@ -7312,6 +7744,7 @@ regex       = '''(?x)
 keywords    = ["mem0"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mercadopago.1"
@@ -7326,6 +7759,7 @@ regex       = '''(?x)
 keywords    = ["mercadopago"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mercury.1"
@@ -7344,6 +7778,7 @@ regex       = '''(?x)
 keywords    = ["mercury"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mercury.2"
@@ -7362,6 +7797,7 @@ regex       = '''(?x)
 keywords    = ["mercury"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mergify.1"
@@ -7377,6 +7813,7 @@ regex       = '''(?x)
 keywords    = ["mergify"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.messagebird.1"
@@ -7394,6 +7831,7 @@ message[_-]?bird
 keywords    = ["messagebird"]
 entropy     = 3.4
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.msteams.1"
@@ -7427,6 +7865,7 @@ regex       = '''(?xi)
 keywords    = ["msteams"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.microsoftteamswebhook.1"
@@ -7451,6 +7890,7 @@ regex       = '''(?xi)
 keywords    = ["microsoftteamswebhook"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.midtrans.1"
@@ -7466,6 +7906,7 @@ regex       = '''(?x)
 keywords    = ["midtrans"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.midtrans.2"
@@ -7487,6 +7928,7 @@ regex       = '''(?xi)
 keywords    = ["midtrans"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.minimax.1"
@@ -7501,6 +7943,7 @@ regex       = '''(?x)
 keywords    = ["minimax"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mintlify.1"
@@ -7515,6 +7958,7 @@ regex       = '''(?x)
 keywords    = ["mintlify"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.miro.1"
@@ -7537,6 +7981,7 @@ regex       = '''(?x)
 keywords    = ["miro"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.miro.2"
@@ -7556,6 +8001,7 @@ miro
 keywords    = ["miro"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mistral.1"
@@ -7575,6 +8021,7 @@ mistral
 keywords    = ["mistral"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mixpanel.1"
@@ -7594,6 +8041,7 @@ mixpanel
 keywords    = ["mixpanel"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mixpanel.2"
@@ -7610,6 +8058,7 @@ mp-service-account
 keywords    = ["mixpanel"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mixpanel.3"
@@ -7626,6 +8075,7 @@ regex       = '''(?xis)
 keywords    = ["mixpanel"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.modal.1"
@@ -7645,6 +8095,7 @@ regex       = '''(?x)
 keywords    = ["modal"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.monday.1"
@@ -7664,6 +8115,7 @@ monday
 keywords    = ["monday"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.moneywave.1"
@@ -7679,6 +8131,7 @@ regex       = '''(?x)
 keywords    = ["moneywave"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.mongodb.1"
@@ -7709,6 +8162,7 @@ regex       = '''(?xi)
 keywords    = ["mongodb"]
 entropy     = 3.7
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mongodb.4"
@@ -7722,6 +8176,7 @@ regex       = '''(?xi)
 keywords    = ["mongodb"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.moralis.1"
@@ -7739,6 +8194,7 @@ moralis
 keywords    = ["moralis"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mssql.1"
@@ -7757,6 +8213,7 @@ regex       = '''(?xi)
 keywords    = ["mssql"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mux.1"
@@ -7775,6 +8232,7 @@ mux
 keywords    = ["mux"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.mysql.1"
@@ -7813,6 +8271,7 @@ regex       = '''(?xi)
 keywords    = ["mysql"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.nasa.1"
@@ -7831,6 +8290,7 @@ nasa\.gov/.{0,200}
 '''
 keywords    = ["nasa"]
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.neo4j.1"
@@ -7849,6 +8309,7 @@ neo4j
 keywords    = ["neo4j"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.neon.1"
@@ -7864,6 +8325,7 @@ regex       = '''(?x)
 keywords    = ["neon"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.nessus.1"
@@ -7881,6 +8343,7 @@ regex       = '''(?xi)
 keywords    = ["nessus"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.netlify.1"
@@ -7899,6 +8362,7 @@ netlify
 keywords    = ["netlify"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.netlify.2"
@@ -7918,6 +8382,7 @@ netlify
 keywords    = ["netlify"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.netlify.3"
@@ -7932,6 +8397,7 @@ regex       = '''(?x)
 keywords    = ["netlify"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.netrc.1"
@@ -7946,6 +8412,7 @@ password \s+ ([^\s]+)
 keywords    = ["netrc"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.newrelic.1"
@@ -7967,6 +8434,7 @@ newrelic
 keywords    = ["newrelic"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.newsapi.1"
@@ -7986,6 +8454,7 @@ newsapi
 keywords    = ["newsapi"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ngrok.1"
@@ -8006,6 +8475,7 @@ ngrok
 keywords    = ["ngrok"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.nightfall.1"
@@ -8020,6 +8490,7 @@ regex       = '''(?x)
 keywords    = ["nightfall"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.notion.1"
@@ -8036,6 +8507,7 @@ notion
 keywords    = ["notion"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.notion.3"
@@ -8050,6 +8522,7 @@ notion
 keywords    = ["notion"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.npm.2"
@@ -8067,6 +8540,7 @@ regex       = '''(?xi)
 keywords    = ["npm"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.nuget.1"
@@ -8081,6 +8555,7 @@ regex       = '''(?xi)
 keywords    = ["nuget"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.nuget.2"
@@ -8098,6 +8573,7 @@ nuget
 keywords    = ["nuget"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.numverify.1"
@@ -8117,6 +8593,7 @@ numverify
 keywords    = ["numverify"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.nvidia.nim.1"
@@ -8130,6 +8607,7 @@ regex       = '''(?xi)
 keywords    = ["nvidia"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.nxcloud.1"
@@ -8148,6 +8626,7 @@ nx[_-]?cloud[_-]?token
 keywords    = ["nxcloud"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.nylas.1"
@@ -8169,6 +8648,7 @@ nylas
 keywords    = ["nylas"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.nytimes.1"
@@ -8185,6 +8665,7 @@ regex       = '''(?xi)
 keywords    = ["nytimes"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.odbc.1"
@@ -8197,6 +8678,7 @@ regex       = '''(?xi)
 keywords    = ["odbc"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.okta.1"
@@ -8214,6 +8696,7 @@ regex       = '''(?xi)
 keywords    = ["okta"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ollama.1"
@@ -8230,6 +8713,7 @@ ollama
 keywords    = ["ollama"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.onelogin.2"
@@ -8258,6 +8742,7 @@ one[\s_.-]*login
 keywords    = ["onelogin"]
 entropy     = 3.4
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.1password.1"
@@ -8272,6 +8757,7 @@ regex       = '''(?xi)
 keywords    = ["1password"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.1password.2"
@@ -8284,6 +8770,7 @@ regex       = '''(?xi)
 keywords    = ["1password"]
 entropy     = 3.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.onesignal.1"
@@ -8303,6 +8790,7 @@ onesignal
 keywords    = ["onesignal"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.openai.1"
@@ -8317,6 +8805,7 @@ regex       = '''(?xi)
 keywords    = ["openai"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.openai.2"
@@ -8331,6 +8820,7 @@ regex       = '''(?xi)
 keywords    = ["openai"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.openai.3"
@@ -8345,6 +8835,7 @@ regex       = '''(?xi)
 keywords    = ["openai"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.openshift.2"
@@ -8359,6 +8850,7 @@ regex       = '''(?x)
 keywords    = ["openshift"]
 entropy     = 3.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.openvsx.1"
@@ -8373,6 +8865,7 @@ regex       = '''(?x)
 keywords    = ["openvsx"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.openweather.1"
@@ -8392,6 +8885,7 @@ regex       = '''(?xi)
 keywords    = ["openweather"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.opsgenie.1"
@@ -8411,6 +8905,7 @@ opsgenie
 keywords    = ["opsgenie"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.optimizely.1"
@@ -8428,6 +8923,7 @@ optimizely
 keywords    = ["optimizely"]
 entropy     = 3.6
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.oracle.1"
@@ -8444,6 +8940,7 @@ oracle://
 keywords    = ["oracle"]
 entropy     = 2.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ory.1"
@@ -8458,6 +8955,7 @@ regex       = '''(?x)
 keywords    = ["ory"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ory.2"
@@ -8472,6 +8970,7 @@ regex       = '''(?x)
 keywords    = ["ory"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ory.3"
@@ -8486,6 +8985,7 @@ regex       = '''(?x)
 keywords    = ["ory"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ovh.2"
@@ -8506,6 +9006,7 @@ regex       = '''(?xi)
 keywords    = ["ovh"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.owlbot.1"
@@ -8525,6 +9026,7 @@ owlbot
 keywords    = ["owlbot"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.packagecloud.1"
@@ -8544,6 +9046,7 @@ packagecloud
 keywords    = ["packagecloud"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.paddle.1"
@@ -8563,6 +9066,7 @@ regex       = '''(?x)
 keywords    = ["paddle"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.pagerduty.1"
@@ -8587,6 +9091,7 @@ regex       = '''(?xi)
 keywords    = ["pagerduty"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pandadoc.1"
@@ -8604,6 +9109,7 @@ regex       = '''(?x)
 keywords    = ["pandadoc"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pangea.1"
@@ -8618,6 +9124,7 @@ regex       = '''(?x)
 keywords    = ["pangea"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.particleio.1"
@@ -8633,6 +9140,7 @@ https://api\.particle\.io/v1/[A-Z0-9_\-\s/"\\?]*
 keywords    = ["particleio"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.particleio.2"
@@ -8646,6 +9154,7 @@ regex       = '''(?xi)
 keywords    = ["particleio"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pastebin.1"
@@ -8665,6 +9174,7 @@ pastebin
 keywords    = ["pastebin"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.paypal.2"
@@ -8683,6 +9193,7 @@ paypal
 keywords    = ["paypal"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.paystack.1"
@@ -8700,6 +9211,7 @@ regex       = '''(?xi)
 keywords    = ["paystack"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pdflayer.1"
@@ -8723,6 +9235,7 @@ regex       = '''(?xi)
 keywords    = ["pdflayer"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pem.1"
@@ -8737,6 +9250,7 @@ regex       = '''(?x)
 keywords    = ["pem"]
 entropy     = 4.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.pendo.1"
@@ -8756,6 +9270,7 @@ pendo
 keywords    = ["pendo"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pepipost.1"
@@ -8775,6 +9290,7 @@ pepipost
 keywords    = ["pepipost"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.permitio.1"
@@ -8789,6 +9305,7 @@ regex       = '''(?x)
 keywords    = ["permitio"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.persona.1"
@@ -8803,6 +9320,7 @@ regex       = '''(?x)
 keywords    = ["persona"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.phpmailer.1"
@@ -8817,6 +9335,7 @@ regex       = '''(?x)
 keywords    = ["phpmailer"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pinata.2"
@@ -8837,6 +9356,7 @@ regex       = '''(?x)
 keywords    = ["pinata"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pinata.3"
@@ -8857,6 +9377,7 @@ regex       = '''(?x)
 keywords    = ["pinata"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pinecone.1"
@@ -8876,6 +9397,7 @@ pinecone
 keywords    = ["pinecone"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pingdom.1"
@@ -8895,6 +9417,7 @@ pingdom
 keywords    = ["pingdom"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pingidentity.2"
@@ -8915,6 +9438,7 @@ ping(?:one|identity)
 keywords    = ["pingidentity"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pinterest.1"
@@ -8929,6 +9453,7 @@ regex       = '''(?x)
 keywords    = ["pinterest"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.pinterest.2"
@@ -8943,6 +9468,7 @@ regex       = '''(?x)
 keywords    = ["pinterest"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.pipedrive.1"
@@ -8966,6 +9492,7 @@ regex       = '''(?xi)
 keywords    = ["pipedrive"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.pirsch.1"
@@ -8984,6 +9511,7 @@ pirsch
 keywords    = ["pirsch"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.plaid.2"
@@ -9003,6 +9531,7 @@ plaid
 keywords    = ["plaid"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.plaid.3"
@@ -9022,6 +9551,7 @@ plaid
 keywords    = ["plaid"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.plaid.4"
@@ -9041,6 +9571,7 @@ regex       = '''(?xi)
 keywords    = ["plaid"]
 entropy     = 3.4
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.plaid.5"
@@ -9060,6 +9591,7 @@ regex       = '''(?xi)
 keywords    = ["plaid"]
 entropy     = 3.4
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.planetscale.1"
@@ -9074,6 +9606,7 @@ regex       = '''(?xi)
 keywords    = ["planetscale"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.plivo.2"
@@ -9094,6 +9627,7 @@ plivo
 keywords    = ["plivo"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.polar.1"
@@ -9108,6 +9642,7 @@ regex       = '''(?x)
 keywords    = ["polar"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.pollinations.1"
@@ -9122,6 +9657,7 @@ regex       = '''(?x)
 keywords    = ["pollinations"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pollinations.2"
@@ -9136,6 +9672,7 @@ regex       = '''(?x)
 keywords    = ["pollinations"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.polymarket.3"
@@ -9156,6 +9693,7 @@ key
 keywords    = ["polymarket"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.portainer.1"
@@ -9170,6 +9708,7 @@ regex       = '''(?x)
 keywords    = ["portainer"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.positionstack.1"
@@ -9189,6 +9728,7 @@ positionstack
 keywords    = ["positionstack"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.postgres.1"
@@ -9218,6 +9758,7 @@ regex       = '''(?xi)
 '''
 keywords    = ["postgres"]
 entropy     = 3.3
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.posthog.2"
@@ -9230,6 +9771,7 @@ regex       = '''(?x)
 keywords    = ["posthog"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.posthog.3"
@@ -9242,6 +9784,7 @@ regex       = '''(?x)
 keywords    = ["posthog"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.posthog.4"
@@ -9254,6 +9797,7 @@ regex       = '''(?x)
 keywords    = ["posthog"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.posthog.5"
@@ -9266,6 +9810,7 @@ regex       = '''(?x)
 keywords    = ["posthog"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.postman.1"
@@ -9280,6 +9825,7 @@ regex       = '''(?xi)
 keywords    = ["postman"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.postmark.1"
@@ -9296,6 +9842,7 @@ postmark [a-z0-9_-]{0,20}
 keywords    = ["postmark"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.privateai.1"
@@ -9324,6 +9871,7 @@ regex       = '''(?xi)
 keywords    = ["privateai"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.privkey.1"
@@ -9352,6 +9900,7 @@ PRIVATE\sKEY
 keywords    = ["privkey"]
 entropy     = 4.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.privkey.2"
@@ -9390,6 +9939,7 @@ regex       = '''(?xims)
 keywords    = ["privkey"]
 entropy     = 4.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.proof.1"
@@ -9404,6 +9954,7 @@ regex       = '''(?x)
 keywords    = ["proof"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.pubnub.1"
@@ -9418,6 +9969,7 @@ regex       = '''(?xi)
 keywords    = ["pubnub"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pubnub.2"
@@ -9432,6 +9984,7 @@ regex       = '''(?xi)
 keywords    = ["pubnub"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pushbullet.1"
@@ -9446,6 +9999,7 @@ regex       = '''(?x)
 keywords    = ["pushbullet"]
 entropy     = 3.6
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pusher.2"
@@ -9466,6 +10020,7 @@ regex       = '''(?xi)
 keywords    = ["pusher"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.pypi.1"
@@ -9479,6 +10034,7 @@ regex       = '''(?x)
 keywords    = ["pypi"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.rabbitmq.1"
@@ -9500,6 +10056,7 @@ regex       = '''(?xi)
 keywords    = ["rabbitmq"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.rails.1"
@@ -9518,6 +10075,7 @@ rails[_-]?master[_-]?key
 keywords    = ["rails"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.rails.2"
@@ -9536,6 +10094,7 @@ secret[_-]?key[_-]?base
 keywords    = ["rails"]
 entropy     = 3.8
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.railway.1"
@@ -9555,6 +10114,7 @@ railway
 keywords    = ["railway"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.rainforestpay.1"
@@ -9569,6 +10129,7 @@ regex       = '''(?x)
 keywords    = ["rainforestpay"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.ramp.1"
@@ -9583,6 +10144,7 @@ regex       = '''(?x)
 keywords    = ["ramp"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ramp.2"
@@ -9597,6 +10159,7 @@ regex       = '''(?x)
 keywords    = ["ramp"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.rapidapi.1"
@@ -9616,6 +10179,7 @@ rapidapi
 keywords    = ["rapidapi"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.razorpay.1"
@@ -9630,6 +10194,7 @@ regex       = '''(?xi)
 keywords    = ["razorpay"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.razorpay.2"
@@ -9644,6 +10209,7 @@ regex       = '''(?xi)
 keywords    = ["razorpay"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.recaptcha.1"
@@ -9659,6 +10225,7 @@ recaptcha
 keywords    = ["recaptcha"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.redirectpizza.1"
@@ -9673,6 +10240,7 @@ regex       = '''(?x)
 keywords    = ["redirectpizza"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.redis.1"
@@ -9692,6 +10260,7 @@ regex       = '''(?xi)
 keywords    = ["redis"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.redis.3"
@@ -9700,6 +10269,7 @@ regex       = '''(?i)\b(?:redis[-_.]?(?:password|pass|passwd|auth|secret|token)|
 keywords    = ["redis"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.redshift.1"
@@ -9716,6 +10286,7 @@ redshift://
 keywords    = ["redshift"]
 entropy     = 2.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.render.1"
@@ -9735,6 +10306,7 @@ render
 keywords    = ["render"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.replicate.1"
@@ -9750,6 +10322,7 @@ regex       = '''(?x)
 keywords    = ["replicate"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.resend.api_key.1"
@@ -9767,6 +10340,7 @@ regex       = '''(?x)
 keywords    = ["resend"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.retellai.1"
@@ -9781,6 +10355,7 @@ regex       = '''(?x)
 keywords    = ["retellai"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.ringcentral.2"
@@ -9800,6 +10375,7 @@ regex       = '''(?x)
 keywords    = ["ringcentral"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.riot.2"
@@ -9814,6 +10390,7 @@ regex       = '''(?x)
 keywords    = ["riot"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.robinhood.1"
@@ -9829,6 +10406,7 @@ regex       = '''(?x)
 keywords    = ["robinhood"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.rollbar.1"
@@ -9848,6 +10426,7 @@ rollbar
 keywords    = ["rollbar"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.rootly.1"
@@ -9862,6 +10441,7 @@ regex       = '''(?x)
 keywords    = ["rootly"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.rubygems.1"
@@ -9877,6 +10457,7 @@ regex       = '''(?x)
 keywords    = ["rubygems"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.runpod.1"
@@ -9891,6 +10472,7 @@ regex       = '''(?x)
 keywords    = ["runpod"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.runway.1"
@@ -9906,6 +10488,7 @@ regex       = '''(?x)
 keywords    = ["runway"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.saladcloud.1"
@@ -9920,6 +10503,7 @@ regex       = '''(?x)
 keywords    = ["saladcloud"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.salesforce.1"
@@ -9936,6 +10520,7 @@ regex       = '''(?xi)
 keywords    = ["salesforce"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.salesforce.3"
@@ -9952,6 +10537,7 @@ regex       = '''(?x)(?s)
 keywords    = ["salesforce"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.salesforce.4"
@@ -9967,6 +10553,7 @@ regex       = '''(?xi)(?s)
 keywords    = ["salesforce"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.salesforce.5"
@@ -9992,6 +10579,7 @@ regex       = '''(?xi)(?s)
 keywords    = ["salesforce"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.salesforce.6"
@@ -10019,6 +10607,7 @@ regex       = '''(?xi)(?s)
 keywords    = ["salesforce"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.salesforce.7"
@@ -10033,6 +10622,7 @@ regex       = '''(?x)(?s)
 keywords    = ["salesforce"]
 entropy     = 3.6
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.salesloft.1"
@@ -10052,6 +10642,7 @@ salesloft
 keywords    = ["salesloft"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.samsara.1"
@@ -10067,6 +10658,7 @@ regex       = '''(?x)
 keywords    = ["samsara"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.samsara.2"
@@ -10087,6 +10679,7 @@ samsara
 keywords    = ["samsara"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.sanity.1"
@@ -10106,6 +10699,7 @@ sanity
 keywords    = ["sanity"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.saucelabs.3"
@@ -10124,6 +10718,7 @@ sauce
 keywords    = ["saucelabs"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.scale.1"
@@ -10139,6 +10734,7 @@ regex       = '''(?x)
 keywords    = ["scale"]
 entropy     = 3.1
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.scale.2"
@@ -10154,6 +10750,7 @@ regex       = '''(?x)
 keywords    = ["scale"]
 entropy     = 3.1
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.scaleway.1"
@@ -10178,6 +10775,7 @@ scaleway
 keywords    = ["scaleway"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.scalingo.1"
@@ -10192,6 +10790,7 @@ regex       = '''(?xi)
 keywords    = ["scalingo"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.scalr.1"
@@ -10215,6 +10814,7 @@ regex       = '''(?xi)
 keywords    = ["scalr"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.scraperapi.1"
@@ -10230,6 +10830,7 @@ regex       = '''(?xi)
 keywords    = ["scraperapi"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.seam.1"
@@ -10244,6 +10845,7 @@ regex       = '''(?x)
 keywords    = ["seam"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.segment.1"
@@ -10258,6 +10860,7 @@ regex       = '''(?xi)
 keywords    = ["segment"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.segment.2"
@@ -10275,6 +10878,7 @@ regex       = '''(?xi)
 keywords    = ["segment"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sendbird.2"
@@ -10293,6 +10897,7 @@ sendbird
 keywords    = ["sendbird"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sendgrid.1"
@@ -10311,6 +10916,7 @@ regex       = '''(?xi)
 keywords    = ["sendgrid"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sendinblue.1"
@@ -10325,6 +10931,7 @@ regex       = '''(?x)
 keywords    = ["sendinblue"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sentry.1"
@@ -10344,6 +10951,7 @@ sentry
 keywords    = ["sentry"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sentry.2"
@@ -10368,6 +10976,7 @@ regex       = '''(?x)
 keywords    = ["sentry"]
 entropy     = 4.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.serpapi.1"
@@ -10386,6 +10995,7 @@ serp(?:api)?
 keywords    = ["serpapi"]
 entropy     = 3.9
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.shodan.1"
@@ -10405,6 +11015,7 @@ shodan
 keywords    = ["shodan"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.shortcut.1"
@@ -10432,6 +11043,7 @@ regex       = '''(?x)
 keywords    = ["shortcut"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.shutterstock.1"
@@ -10448,6 +11060,7 @@ regex       = '''(?x)
 keywords    = ["shutterstock"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sidekiq.1"
@@ -10470,6 +11083,7 @@ regex       = '''(?xi)
 keywords    = ["sidekiq"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sidekiq.2"
@@ -10498,6 +11112,7 @@ regex       = '''(?xi)
 keywords    = ["sidekiq"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.signifyd.1"
@@ -10518,6 +11133,7 @@ signifyd
 keywords    = ["signifyd"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.slack.1"
@@ -10539,6 +11155,7 @@ regex       = '''(?xi)
 keywords    = ["slack"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.slack.2"
@@ -10568,6 +11185,7 @@ regex       = '''(?xi)
 keywords    = ["slack"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.slack.4"
@@ -10584,6 +11202,7 @@ regex       = '''(?xi)
 keywords    = ["slack"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.smb.1"
@@ -10600,6 +11219,7 @@ smb://
 keywords    = ["smb"]
 entropy     = 2.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.smtp.1"
@@ -10618,6 +11238,7 @@ regex       = '''(?xi)
 keywords    = ["smtp"]
 entropy     = 2.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.snowflake.1"
@@ -10637,6 +11258,7 @@ snowflake[a-z+.-]*
 keywords    = ["snowflake"]
 entropy     = 2.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.snowflake.2"
@@ -10660,6 +11282,7 @@ regex       = '''(?x)
 keywords    = ["snowflake"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.snyk.1"
@@ -10678,6 +11301,7 @@ snyk
 keywords    = ["snyk"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.solr.1"
@@ -10694,6 +11318,7 @@ solr://
 keywords    = ["solr"]
 entropy     = 2.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sonarcloud.1"
@@ -10713,6 +11338,7 @@ sonar
 keywords    = ["sonarcloud"]
 entropy     = 2.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sonarqube.1"
@@ -10728,6 +11354,7 @@ regex       = '''(?xi)
 keywords    = ["sonarqube"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sonarqube.3"
@@ -10736,6 +11363,7 @@ regex       = '''(?i)sonar.{0,5}login.{0,5}\s*\b([a-f0-9]{40})\b'''
 keywords    = ["sonarqube"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sourcegraph.1"
@@ -10750,6 +11378,7 @@ regex       = '''(?x)
 keywords    = ["sourcegraph"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sourcegraph.2"
@@ -10768,6 +11397,7 @@ sourcegraph
 keywords    = ["sourcegraph"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sourcegraph.3"
@@ -10779,6 +11409,7 @@ slk_[a-f0-9]{64}
 '''
 keywords    = ["sourcegraph"]
 entropy     = 3.5
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sparkpost.1"
@@ -10797,6 +11428,7 @@ spark(?:\s|_|-)?post
 keywords    = ["sparkpost"]
 entropy     = 3.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.splunk.1"
@@ -10820,6 +11452,7 @@ splunk
 keywords    = ["splunk"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.spotify.1"
@@ -10838,6 +11471,7 @@ regex       = '''(?xi)
 keywords    = ["spotify"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sqreen.1"
@@ -10853,6 +11487,7 @@ regex       = '''(?x)
 keywords    = ["sqreen"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.square.1"
@@ -10867,6 +11502,7 @@ regex       = '''(?x)
 keywords    = ["square"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.square.3"
@@ -10880,6 +11516,7 @@ regex       = '''(?x)
 keywords    = ["square"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.squarespace.1"
@@ -10907,6 +11544,7 @@ regex       = '''(?x)
 keywords    = ["squarespace"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sshpass.1"
@@ -10923,6 +11561,7 @@ sshpass\s+-p\s+
 keywords    = ["sshpass"]
 entropy     = 2.5
 secretGroup = 1
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.sslmate.1"
@@ -10942,6 +11581,7 @@ sslmate
 keywords    = ["sslmate"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.stabilityai.1"
@@ -10957,6 +11597,7 @@ regex       = '''(?x)
 keywords    = ["stabilityai"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.stackhawk.1"
@@ -10971,6 +11612,7 @@ regex       = '''(?x)
 keywords    = ["stackhawk"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.statsig.1"
@@ -10986,6 +11628,7 @@ regex       = '''(?x)
 keywords    = ["statsig"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.statuscake.1"
@@ -11005,6 +11648,7 @@ statuscake
 keywords    = ["statuscake"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.statuspage.1"
@@ -11027,6 +11671,7 @@ statuspage
 keywords    = ["statuspage"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.storyblok.1"
@@ -11046,6 +11691,7 @@ storyblok
 keywords    = ["storyblok"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.strava.1"
@@ -11065,6 +11711,7 @@ regex       = '''(?x)
 keywords    = ["strava"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.stream.2"
@@ -11085,6 +11732,7 @@ regex       = '''(?xi)
 keywords    = ["stream"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.stripe.1"
@@ -11099,6 +11747,7 @@ regex       = '''(?x)
 keywords    = ["stripe"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.stytch.2"
@@ -11113,6 +11762,7 @@ regex       = '''(?xi)
 keywords    = ["stytch"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.sumologic.2"
@@ -11132,6 +11782,7 @@ sumo
 keywords    = ["sumologic"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.supabase.1"
@@ -11144,6 +11795,7 @@ regex       = '''(?xi)
 keywords    = ["supabase"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.supabase.4"
@@ -11158,6 +11810,7 @@ regex       = '''(?x)
 keywords    = ["supabase"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.surge.1"
@@ -11176,6 +11829,7 @@ SURGE[_-]TOKEN
 keywords    = ["surge"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.svix.1"
@@ -11190,6 +11844,7 @@ regex       = '''(?x)
 keywords    = ["svix"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.tableau.1"
@@ -11216,6 +11871,7 @@ regex       = '''(?xi)
 keywords    = ["tableau"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.tailscale.1"
@@ -11230,6 +11886,7 @@ regex       = '''(?xi)
 keywords    = ["tailscale"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.tavily.1"
@@ -11244,6 +11901,7 @@ regex       = '''(?x)
 keywords    = ["tavily"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.tavus.1"
@@ -11262,6 +11920,7 @@ regex       = '''(?xi)
 keywords    = ["tavus"]
 entropy     = 3.6
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.telegram.1"
@@ -11280,6 +11939,7 @@ regex       = '''(?xi)
 keywords    = ["telegram"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.telnyx.1"
@@ -11294,6 +11954,7 @@ regex       = '''(?x)
 keywords    = ["telnyx"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.tencent.2"
@@ -11314,6 +11975,7 @@ tencent
 keywords    = ["tencent"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.terraform.1"
@@ -11330,6 +11992,7 @@ regex       = '''(?x)
 keywords    = ["terraform"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.testkube.1"
@@ -11344,6 +12007,7 @@ regex       = '''(?xi)
 keywords    = ["testkube"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.thingsboard.1"
@@ -11359,6 +12023,7 @@ thingsboard\.cloud/api/v1/
 keywords    = ["thingsboard"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.thingsboard.2"
@@ -11373,6 +12038,7 @@ regex       = '''(?x)
 keywords    = ["thingsboard"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.thingsboard.3"
@@ -11387,6 +12053,7 @@ regex       = '''(?x)
 keywords    = ["thingsboard"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.thunderstore.1"
@@ -11401,6 +12068,7 @@ regex       = '''(?x)
 keywords    = ["thunderstore"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.thycotic.1"
@@ -11421,6 +12089,7 @@ regex       = '''(?xi)
 keywords    = ["thycotic"]
 entropy     = 2.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.tigris.2"
@@ -11435,6 +12104,7 @@ regex       = '''(?x)
 keywords    = ["tigris"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.tinybird.1"
@@ -11449,6 +12119,7 @@ regex       = '''(?x)
 keywords    = ["tinybird"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.todoist.1"
@@ -11466,6 +12137,7 @@ regex       = '''(?x)
 keywords    = ["todoist"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.together.1"
@@ -11479,6 +12151,7 @@ regex       = '''(?x)
 keywords    = ["together"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.tolgee.1"
@@ -11493,6 +12166,7 @@ regex       = '''(?x)
 keywords    = ["tolgee"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.tolgee.2"
@@ -11507,6 +12181,7 @@ regex       = '''(?x)
 keywords    = ["tolgee"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.travisci.1"
@@ -11526,6 +12201,7 @@ travis
 keywords    = ["travisci"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.travisci.2"
@@ -11541,6 +12217,7 @@ regex       = '''(?xis)
 keywords    = ["travisci"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.trello.1"
@@ -11563,6 +12240,7 @@ trello
 keywords    = ["trello"]
 entropy     = 3.1
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.trendmicro.1"
@@ -11583,6 +12261,7 @@ regex       = '''(?xi)
 keywords    = ["trendmicro"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.trendmicro.2"
@@ -11600,6 +12279,7 @@ regex       = '''(?x)
 keywords    = ["trendmicro"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.triggerdev.1"
@@ -11614,6 +12294,7 @@ regex       = '''(?x)
 keywords    = ["triggerdev"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.triggerdev.2"
@@ -11628,6 +12309,7 @@ regex       = '''(?x)
 keywords    = ["triggerdev"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.truenas.1"
@@ -11640,6 +12322,7 @@ regex       = '''(?x)
 keywords    = ["truenas"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.truenas.2"
@@ -11654,6 +12337,7 @@ Bearer\s+
 keywords    = ["truenas"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.truenas.4"
@@ -11671,6 +12355,7 @@ regex       = '''(?xi)
 keywords    = ["truenas"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.twilio.2"
@@ -11689,6 +12374,7 @@ twilio
 keywords    = ["twilio"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.twitch.1"
@@ -11706,6 +12392,7 @@ twitch
 keywords    = ["twitch"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.twitter.1"
@@ -11725,6 +12412,7 @@ regex       = '''(?xi)
 keywords    = ["twitter"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.twitter.3"
@@ -11742,6 +12430,7 @@ twitter
 keywords    = ["twitter"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.typeform.1"
@@ -11757,6 +12446,7 @@ typeform
 keywords    = ["typeform"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.uber.1"
@@ -11777,6 +12467,7 @@ uber
 keywords    = ["uber"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.ubidots.1"
@@ -11792,6 +12483,7 @@ regex       = '''(?x)
 keywords    = ["ubidots"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.unkey.2"
@@ -11806,6 +12498,7 @@ regex       = '''(?x)
 keywords    = ["unkey"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.unkey.3"
@@ -11822,6 +12515,7 @@ unkey
 keywords    = ["unkey"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.unleash.1"
@@ -11844,6 +12538,7 @@ unleash
 keywords    = ["unleash"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.unleash.2"
@@ -11861,6 +12556,7 @@ unleash
 keywords    = ["unleash"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.unsplash.1"
@@ -11878,6 +12574,7 @@ unsplash
 keywords    = ["unsplash"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.upcloud.1"
@@ -11892,6 +12589,7 @@ regex       = '''(?xi)
 keywords    = ["upcloud"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.upstash.1"
@@ -11920,6 +12618,7 @@ regex       = '''(?x)
 keywords    = ["upstash"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.upstash.4"
@@ -11945,6 +12644,7 @@ regex       = '''(?xi)
 keywords    = ["upstash"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.uptimerobot.1"
@@ -11964,6 +12664,7 @@ uptimerobot
 keywords    = ["uptimerobot"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.uri.1"
@@ -11986,6 +12687,7 @@ regex       = '''(?xi)
 keywords    = ["uri"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.urlscan.1"
@@ -12005,6 +12707,7 @@ urlscan
 keywords    = ["urlscan"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.valtown.1"
@@ -12019,6 +12722,7 @@ regex       = '''(?x)
 keywords    = ["valtown"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.vapi.1"
@@ -12041,6 +12745,7 @@ regex       = '''(?xi)
 keywords    = ["vapi"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.vastai.1"
@@ -12060,6 +12765,7 @@ vast(?:\.ai)?
 keywords    = ["vastai"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.vercel.1"
@@ -12077,6 +12783,7 @@ vercel
 keywords    = ["vercel"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.vercel.2"
@@ -12091,6 +12798,7 @@ regex       = '''(?x)
 keywords    = ["vercel"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.vercel.3"
@@ -12105,6 +12813,7 @@ regex       = '''(?x)
 keywords    = ["vercel"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.vercel.4"
@@ -12119,6 +12828,7 @@ regex       = '''(?x)
 keywords    = ["vercel"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.vercel.5"
@@ -12133,6 +12843,7 @@ regex       = '''(?x)
 keywords    = ["vercel"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.vercel.6"
@@ -12147,6 +12858,7 @@ regex       = '''(?x)
 keywords    = ["vercel"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.virustotal.1"
@@ -12166,6 +12878,7 @@ virustotal
 keywords    = ["virustotal"]
 entropy     = 3.6
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.vkontakte.1"
@@ -12181,6 +12894,7 @@ regex       = '''(?x)
 keywords    = ["vkontakte"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.voiceflow.1"
@@ -12198,6 +12912,7 @@ regex       = '''(?xi)
 keywords    = ["voiceflow"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.volcengine.1"
@@ -12215,6 +12930,7 @@ regex       = '''(?x)
 keywords    = ["volcengine"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.vonage.2"
@@ -12235,6 +12951,7 @@ regex       = '''(?xi)
 keywords    = ["vonage"]
 entropy     = 3.2
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.voyageai.api_key"
@@ -12249,6 +12966,7 @@ regex       = '''(?x)
 keywords    = ["voyageai"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.voyageai.api_key.2"
@@ -12263,6 +12981,7 @@ regex       = '''(?x)
 keywords    = ["voyageai"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.vultr.1"
@@ -12281,6 +13000,7 @@ vultr
 keywords    = ["vultr"]
 entropy     = 3.4
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.wakatime.1"
@@ -12299,6 +13019,7 @@ regex       = '''(?xi)
 keywords    = ["wakatime"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.wakatime.2"
@@ -12313,6 +13034,7 @@ regex       = '''(?xi)
 keywords    = ["wakatime"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.warpstream.1"
@@ -12327,6 +13049,7 @@ regex       = '''(?x)
 keywords    = ["warpstream"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.weatherapi.1"
@@ -12346,6 +13069,7 @@ weatherapi
 keywords    = ["weatherapi"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.webex.2"
@@ -12366,6 +13090,7 @@ webex
 keywords    = ["webex"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.webflow.1"
@@ -12385,6 +13110,7 @@ webflow
 keywords    = ["webflow"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.wechat.2"
@@ -12405,6 +13131,7 @@ regex       = '''(?xi)
 keywords    = ["wechat"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.wandb.1"
@@ -12421,6 +13148,7 @@ regex       = '''(?xi)
 keywords    = ["wandb"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.wandb.2"
@@ -12435,6 +13163,7 @@ regex       = '''(?x)
 keywords    = ["wandb"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.wepay.1"
@@ -12450,6 +13179,7 @@ regex       = '''(?x)
 keywords    = ["wepay"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.wireguard.1"
@@ -12458,6 +13188,7 @@ regex       = '''PrivateKey\s*=\s*([A-Za-z0-9+/]{43}=)'''
 keywords    = ["wireguard"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.wireguard.2"
@@ -12466,6 +13197,7 @@ regex       = '''PresharedKey\s*=\s*([A-Za-z0-9+/]{43}=)'''
 keywords    = ["wireguard"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.wistia.1"
@@ -12485,6 +13217,7 @@ wistia
 keywords    = ["wistia"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.wiz.2"
@@ -12502,6 +13235,7 @@ regex       = '''(?x)
 keywords    = ["wiz"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.woocommerce.1"
@@ -12516,6 +13250,7 @@ regex       = '''(?x)
 keywords    = ["woocommerce"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.woocommerce.2"
@@ -12530,6 +13265,7 @@ regex       = '''(?x)
 keywords    = ["woocommerce"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.workato.1"
@@ -12551,6 +13287,7 @@ regex       = '''(?x)
 keywords    = ["workato"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.workos.1"
@@ -12568,6 +13305,7 @@ regex       = '''(?x)
 keywords    = ["workos"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.wpengine.1"
@@ -12590,6 +13328,7 @@ regex       = '''(?xi)
 keywords    = ["wpengine"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.xai.1"
@@ -12604,6 +13343,7 @@ regex       = '''(?x)
 keywords    = ["xai"]
 entropy     = 3.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.xata.1"
@@ -12618,6 +13358,7 @@ regex       = '''(?x)
 keywords    = ["xata"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.xendit.1"
@@ -12632,6 +13373,7 @@ regex       = '''(?x)
 keywords    = ["xendit"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.yahoo.2"
@@ -12652,6 +13394,7 @@ yahoo
 keywords    = ["yahoo"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.yandex.1"
@@ -12671,6 +13414,7 @@ yandex
 keywords    = ["yandex"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.yelp.1"
@@ -12690,6 +13434,7 @@ yelp
 keywords    = ["yelp"]
 entropy     = 3.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.yousign.1"
@@ -12708,6 +13453,7 @@ yousign[_-]?api[_-]?key
 keywords    = ["yousign"]
 entropy     = 3.0
 secretGroup = 1
+confidence  = "high"
 
 [[rules]]
 id          = "kingfisher.youtube.1"
@@ -12725,6 +13471,7 @@ regex       = '''(?x)
 keywords    = ["youtube"]
 entropy     = 2.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.zapier.1"
@@ -12742,6 +13489,7 @@ regex       = '''(?x)
 keywords    = ["zapier"]
 entropy     = 3.4
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.zendesk.3"
@@ -12766,6 +13514,7 @@ regex       = '''(?xi)
 keywords    = ["zendesk"]
 entropy     = 3.8
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.zerobounce.1"
@@ -12785,6 +13534,7 @@ zerobounce
 keywords    = ["zerobounce"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.zerotier.1"
@@ -12802,6 +13552,7 @@ regex       = '''(?xi)
 keywords    = ["zerotier"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.zhipu.1"
@@ -12818,6 +13569,7 @@ regex       = '''(?xi)
 keywords    = ["zhipu"]
 entropy     = 4.0
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.zohocrm.1"
@@ -12832,6 +13584,7 @@ regex       = '''(?xi)
 keywords    = ["zohocrm"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.zoom.2"
@@ -12852,6 +13605,7 @@ zoom
 keywords    = ["zoom"]
 entropy     = 3.5
 secretGroup = 1
+confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.zuplo.1"
@@ -12865,3 +13619,4 @@ regex       = '''(?xi)
 keywords    = ["zuplo"]
 entropy     = 3.3
 secretGroup = 1
+confidence  = "medium"
