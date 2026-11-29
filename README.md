@@ -79,7 +79,17 @@ Git history mode requires a full local clone. It scans regular-file versions rea
 
 ## Detection and triage
 
-The pinned `secrets_scanner` 0.2.3 library supplies the embedded rule catalog, keyword matching, entropy checks and allowlists. Its default catalog documents 988 active rules. Multiple rules can detect variants of the same credential type. `basset rules` measures the locally compiled catalog, and scans fail if fewer than 800 rules load. See the [upstream catalog and licensing notes](https://docs.rs/crate/secrets_scanner/0.2.3/source/README.md).
+The pinned `secrets_scanner` 0.2.3 library supplies the embedded rule catalog, keyword matching, entropy checks and allowlists. Multiple rules can detect variants of the same credential type. See the [upstream catalog and licensing notes](https://docs.rs/crate/secrets_scanner/0.2.3/source/README.md).
+
+Rules have static confidence levels: `high`, `medium` or `low`. Scans run `medium` and `high` rules by default; use `--confidence low` to include every rule, or `--confidence high` to run only high-confidence rules. The broad `generic-api-key` rule is `low`, so it is disabled by default and can add noisy matches when enabled.
+
+`basset rules` reports `catalog_rules` (the full bundled catalog) and `compiled_rules` (rules active at the selected threshold). The startup minimum of 800 rules applies to the full catalog, not to the selected threshold. `basset rules --list` prints the full catalog with each rule's confidence, regardless of `--confidence`.
+
+```bash
+basset fs ./service --confidence low
+basset rules --confidence high
+basset rules --list
+```
 
 Inline comments such as `gitleaks:allow` and `secrets-scanner:allow` never suppress Basset findings in any scan mode. Treat scanned content as untrusted; use the trusted inventory and the normal results filters for triage.
 
