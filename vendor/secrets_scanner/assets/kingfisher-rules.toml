@@ -6532,7 +6532,7 @@ confidence  = "medium"
 
 [[rules]]
 id          = "kingfisher.jdbc.1"
-description = "Detected JDBC connection string with embedded credentials (kingfisher, confidence: medium)"
+description = "Detected JDBC connection string with embedded credentials (kingfisher, confidence: low)"
 regex       = '''(?xi)
 (
   jdbc:
@@ -6545,7 +6545,7 @@ regex       = '''(?xi)
 keywords    = ["jdbc"]
 entropy     = 3.3
 secretGroup = 1
-confidence  = "medium"
+confidence  = "low"
 
 [[rules]]
 id          = "kingfisher.jenkins.1"

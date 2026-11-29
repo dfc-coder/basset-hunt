@@ -447,7 +447,7 @@ confidence = "alta"
 
 #[test]
 fn bundled_catalog_low_confidence_rules_are_exactly_the_expected_ids() {
-    const EXPECTED_LOW_IDS: [&str; 19] = [
+    const EXPECTED_LOW_IDS: [&str; 20] = [
         "generic-api-key",
         "kingfisher.credentials.1",
         "kingfisher.curl.1",
@@ -463,6 +463,7 @@ fn bundled_catalog_low_confidence_rules_are_exactly_the_expected_ids() {
         "kingfisher.generic.9",
         "kingfisher.http.1",
         "kingfisher.http.2",
+        "kingfisher.jdbc.1",
         "kingfisher.redis.3",
         "kingfisher.samsara.2",
         "kingfisher.smtp.1",
