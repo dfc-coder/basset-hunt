@@ -241,7 +241,7 @@ impl Verifier for Slack {
 #[cfg(test)]
 mod tests {
     use super::super::testing::{Reply, Server};
-    use super::{github, github_pat, gitlab, gitlab_pat, slack, slack_token, stripe, stripe_key};
+    use super::{github, github_pat, gitlab, gitlab_pat, openai, slack, slack_token, stripe, stripe_key};
     use crate::verify::{Candidate, Http, Status, Verifier};
     use std::rc::Rc;
 
@@ -266,6 +266,15 @@ mod tests {
         for refused in ["ghp_01234 56789abc", "ghp_01234\n56789abcdef", "\n\n", "abc"] {
             assert_eq!(check(&verifier, refused), Status::Unsupported, "{refused:?}");
         }
+    }
+
+    /// A live key can get a large answer (a list of models): the status is the verdict, so the
+    /// body is read only up to a bound and never makes the call an error.
+    #[test]
+    fn a_large_success_body_is_still_active() {
+        let server = Server::start(vec![Reply::new(200, &"x".repeat(1024 * 1024))]);
+        let verifier = openai(&Rc::new(Http::new()), &server.base);
+        assert_eq!(check(&verifier, "sk-svcacct-aaaaaaaaaaaa"), Status::Active);
     }
 
     #[test]

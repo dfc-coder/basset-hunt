@@ -245,19 +245,18 @@ impl Http {
         Self::finish(request.send(body))
     }
 
-    /// Any transport failure, redirect or oversized body yields `None`; callers map it to `Error`.
+    /// Any transport failure or redirect yields `None`; callers map it to `Error`. The status is the
+    /// verdict, so a body larger than `MAX_BODY_BYTES` (a live key's list of models) is truncated, not
+    /// refused: callers that parse the body treat a cut-off one as unparseable, which is also `Error`.
     fn finish(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Option<Response> {
+        use std::io::Read;
         let response = result.ok()?;
         let status = response.status().as_u16();
         if (300..400).contains(&status) {
             return None;
         }
-        let body = response
-            .into_body()
-            .with_config()
-            .limit(MAX_BODY_BYTES)
-            .read_to_vec()
-            .ok()?;
+        let mut body = Vec::new();
+        response.into_body().into_reader().take(MAX_BODY_BYTES).read_to_end(&mut body).ok()?;
         Some(Response { status, body })
     }
 }
