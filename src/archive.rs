@@ -75,7 +75,7 @@ pub(crate) fn for_each(
     Ok(None)
 }
 
-/// Only file entries are read; an unknown entry type that carries data stops the walk as
+/// File entries are read. Any other entry that carries data is read too and makes the walk
 /// incomplete. Names are labels: nothing is written to disk.
 fn for_each_tar(
     bytes: &[u8],
@@ -86,18 +86,20 @@ fn for_each_tar(
     // Reading on past the end marker makes appended data an entry or a read error, never skipped.
     archive.set_ignore_zeros(true);
     let Ok(entries) = archive.entries() else { return Ok(Some("unreadable archive")) };
+    let mut flagged = None;
     for entry in entries {
         let Ok(mut entry) = entry else { return Ok(Some("unreadable archive")) };
         let kind = entry.header().entry_type();
-        // Contiguous and GNU sparse entries are regular files (the reader expands sparse ones).
-        if !(kind.is_file() || kind.is_contiguous() || kind.is_gnu_sparse()) {
-            let metadata_only = kind.is_dir() || kind.is_symlink() || kind.is_hard_link()
-                || kind.is_character_special() || kind.is_block_special() || kind.is_fifo()
-                || kind.is_pax_global_extensions();
-            if metadata_only || entry.size() == 0 {
-                continue;
-            }
-            return Ok(Some("unsupported tar entry"));
+        // Contiguous and GNU sparse entries are regular files (the reader expands sparse ones). A pax
+        // global header only holds archive metadata, such as the commit id `git archive` records.
+        let is_file = kind.is_file() || kind.is_contiguous() || kind.is_gnu_sparse();
+        if !is_file && (entry.size() == 0 || kind.is_pax_global_extensions()) {
+            continue;
+        }
+        if !is_file {
+            // Links, directories and devices carry no data. When one declares some, other readers
+            // parse those bytes as more entries, so they are scanned and the walk is incomplete.
+            flagged = Some("tar entry type with data");
         }
         if let Err(reason) = budget.take_entry() {
             return Ok(Some(reason));
@@ -109,7 +111,7 @@ fn for_each_tar(
             Err(reason) => return Ok(Some(reason)),
         }
     }
-    Ok(None)
+    Ok(flagged)
 }
 
 /// True when an end-of-central-directory record (22 bytes plus its comment) closes the input, so no
@@ -381,18 +383,28 @@ mod tests {
     }
 
     /// GNU tar and Python treat contiguous entries as regular files, so they hold data that must be
-    /// read. Any other entry type that carries data is unknown and makes the walk incomplete.
+    /// read. Entries of other types carry no data; when one declares some anyway, GNU tar, bsdtar and
+    /// Python read those bytes as more entries, so they are scanned as content and flagged.
     #[test]
-    fn contiguous_entries_are_read_and_unknown_types_with_data_are_incomplete() {
+    fn contiguous_entries_are_read_and_non_file_entries_with_data_are_scanned_and_flagged() {
         let contiguous = tar_typed(tar::EntryType::Continuous, b"CONTIGUOUS-DATA");
         assert_eq!(walk(Kind::Tar, &contiguous), (b"CONTIGUOUS-DATA".to_vec(), None));
 
-        let unknown = tar_typed(tar::EntryType::new(b'Z'), b"UNKNOWN-DATA");
-        let (seen, stop) = walk(Kind::Tar, &unknown);
-        assert_eq!(stop, Some("unsupported tar entry"), "{seen:?}");
+        for kind in [
+            tar::EntryType::Symlink,
+            tar::EntryType::Link,
+            tar::EntryType::Directory,
+            tar::EntryType::Fifo,
+            tar::EntryType::new(b'Z'),
+        ] {
+            let carrier = tar_typed(kind, b"HIDDEN-DATA");
+            assert_eq!(walk(Kind::Tar, &carrier), (b"HIDDEN-DATA".to_vec(), Some("tar entry type with data")), "{kind:?}");
+        }
 
         let empty_device = tar_typed(tar::EntryType::Char, b"");
         assert_eq!(walk(Kind::Tar, &empty_device), (Vec::new(), None), "devices carry no data");
+        let pax_global = tar_typed(tar::EntryType::XGlobalHeader, b"52 comment=git archive commit id\n");
+        assert_eq!(walk(Kind::Tar, &pax_global), (Vec::new(), None), "git archive writes one of these");
     }
 
     /// Drops the first central-directory record, so the first local entry is no longer listed.

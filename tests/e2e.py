@@ -419,6 +419,31 @@ def main() -> None:
     ):
         run = subprocess.run([BIN, "stdin"], input=payload, capture_output=True, env=ENV)
         assert run.returncode == code and TOKEN.encode() not in run.stdout + run.stderr, (label, run.returncode)
+    # A link or directory that declares data hides whatever those bytes hold from a reader that skips
+    # them; GNU tar, bsdtar and Python read them as more entries. Basset scans them and flags the tar.
+    hidden_info = tarfile.TarInfo("hidden.txt")
+    hidden_info.size = len(encoded_plain)
+    hidden = hidden_info.tobuf(tarfile.USTAR_FORMAT) + encoded_plain + bytes(-len(encoded_plain) % 512)
+    for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.DIRTYPE):
+        carrier = bytearray(tarfile.TarInfo("carrier").tobuf(tarfile.USTAR_FORMAT))
+        carrier[156:157] = kind
+        carrier[124:136] = b"%011o\0" % len(hidden)
+        carrier[148:156] = b" " * 8
+        carrier[148:156] = b"%06o\0 " % sum(carrier)
+        run = subprocess.run([BIN, "stdin"], input=bytes(carrier) + hidden + bytes(1024), capture_output=True, env=ENV)
+        assert run.returncode == 2 and b"tar entry type with data" in run.stderr, (kind, run.returncode)
+        entries = [r["archive_entry"] for r in map(json.loads, run.stdout.splitlines())]
+        assert entries and set(entries) <= {"carrier!hidden.txt", "carrier/!hidden.txt"}, entries
+        assert TOKEN.encode() not in run.stdout + run.stderr
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        (repo / "notes.txt").write_text("nothing to see\n")
+        git(repo, "add", "notes.txt")
+        git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init")
+        exported = subprocess.run(["git", "-C", repo, "archive", "--format=tar", "HEAD"], capture_output=True, check=True).stdout
+        run = subprocess.run([BIN, "stdin"], input=exported, capture_output=True, env=ENV)
+        assert run.returncode == 0, ("git archive output is an ordinary tar", run.stderr)
     # Valid zips with data descriptors (streamed writers) or zip64 records are read whole, not flagged.
     class Unseekable(io.RawIOBase):
         def __init__(self):
