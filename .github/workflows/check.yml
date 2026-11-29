@@ -24,6 +24,7 @@ jobs:
       - run: python3 vendor/secrets_scanner/scripts/validate_kingfisher_sanitization.py
       - run: python3 tests/test_bench_gate.py
       - run: python3 tests/test_bench_run.py
+      - run: python3 tests/test_bench_noise.py
       - run: python3 tests/test_action.py
       - run: python3 tests/e2e.py target/release/basset
       - run: python3 tests/fuzz_cli.py target/release/basset 40
@@ -91,6 +92,7 @@ jobs:
       - name: Run comparative benchmark
         run: |
           python3 bench/run.py "$RUNNER_TEMP/bench"
+          python3 bench/noise.py "$RUNNER_TEMP/bench"
           cat "$RUNNER_TEMP/bench/report.md" >> "$GITHUB_STEP_SUMMARY"
       - name: Preserve benchmark report
         if: always()

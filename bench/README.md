@@ -7,8 +7,11 @@ Mide la detección de Basset frente a Gitleaks 8.30.1, TruffleHog 3.100.1 y King
 ```bash
 cargo build --release --locked
 python3 bench/run.py /tmp/bench              # escribe report.json y report.md
+python3 bench/noise.py /tmp/bench            # añade el bloque noise a report.json
 python3 bench/gate.py /tmp/bench/report.json # exit 0 solo si se cumplen los umbrales
 ```
+
+El orden es `run.py`, `noise.py` y después `gate.py`, con el mismo directorio de salida. `noise.py` usa por defecto `target/release/basset` y `kingfisher` del `PATH`; `--basset` y `--kingfisher` cambian esas rutas.
 
 `run.py` exige las versiones fijadas de `gitleaks`, `trufflehog` y `kingfisher` en el `PATH`, o en `--gitleaks`, `--trufflehog` y `--kingfisher`. Si falta alguna, o no coincide la versión, falla sin producir informe. En CI, el job `benchmark` las descarga y verifica su SHA-256.
 
@@ -18,7 +21,8 @@ python3 bench/gate.py /tmp/bench/report.json # exit 0 solo si se cumplen los umb
 curl -fsSL -o kingfisher.tgz https://github.com/mongodb/kingfisher/releases/download/v2.20.0/kingfisher-linux-x64.tgz &&
   echo "825a5e89cdf6c0d52e85bf029061f76ad6ba7cc6e55406c6eb9f68572ee6b774  kingfisher.tgz" | sha256sum -c - &&
   tar xzf kingfisher.tgz kingfisher &&
-  python3 bench/run.py /tmp/bench --kingfisher ./kingfisher
+  python3 bench/run.py /tmp/bench --kingfisher ./kingfisher &&
+  python3 bench/noise.py /tmp/bench --kingfisher ./kingfisher
 ```
 
 El SHA-256 se comprueba antes de extraer el binario. Los workflows `check.yml` y `release.yml` hacen lo mismo con `fetch`, así que `kingfisher` queda en el `PATH` sin opciones.
@@ -38,6 +42,24 @@ El corpus no se versiona: se genera en cada ejecución. Los valores solo se guar
 Kingfisher se ejecuta con `--no-validate --no-update-check --no-dedup --format json --redact`: en archivos añade `--git-history none` y en Git escanea el historial completo. Solo se puntúan los hallazgos del primer documento JSON (`findings`); el resumen que lo sigue se ignora. Cada hallazgo da una ubicación con la ruta relativa a la raíz del escaneo, la línea y, si existe, el SHA de `git_metadata.commit.id`. Los códigos de salida 0 y 200 son válidos solo para Kingfisher; cualquier otro código, o una salida sin lista `findings`, falla sin producir informe.
 
 Un hallazgo cuenta si coincide con la ruta y la línea etiquetadas. Varias reglas sobre el mismo secreto cuentan una sola vez. En los archivos comprimidos basta con que el hallazgo esté dentro del archivo. Todo hallazgo que no coincide con un positivo es un falso positivo. Gitleaks se ejecuta con `--max-archive-depth 3` para compararlo con su mejor configuración.
+
+## Corpus de ruido (`noise.py`)
+
+`noise.py` cuenta las ubicaciones que reportan Basset y Kingfisher en tres repositorios públicos de GitHub, fijados por commit. No verifica credenciales remotamente ni actualiza nada.
+
+| Repositorio | Commit | Escaneo |
+|---|---|---|
+| `schollz/croc` | `91f07e7cecf0dce2951f3f58a5c6313f3b69ef8d` | historial completo: `basset git`, Kingfisher con `--git-history full` |
+| `rails/rails` | `3f290b759c8e2ffe7c257951b1255740751355e4` | instantánea: `basset fs`, Kingfisher con `--git-history none` |
+| `django/django` | `47fe39af56ecd0ad73b9c7562511015e96b91b80` | instantánea: `basset fs`, Kingfisher con `--git-history none` |
+
+Cada repositorio se obtiene en un repositorio temporal nuevo, sin referencias. `git fetch --no-tags` trae solo el SHA fijado (con `--depth 1` en las instantáneas) y se hace checkout separado. Antes de escanear se comprueba que `git rev-parse HEAD` coincide con el SHA. Los hooks están desactivados y no se ejecuta contenido del checkout. Un clon ordinario no sirve: `basset git` recorre todas las ramas, y el resultado dependería de las ramas del clon.
+
+La métrica son las ubicaciones únicas (ruta relativa y línea), sin commit y con el mismo cálculo para ambas herramientas. Basset usa sus valores por defecto. Kingfisher usa `--no-validate --no-update-check --no-dedup --format json --redact`, con los modos de historial de la tabla.
+
+Si falla un fetch, un checkout, una versión, un código de salida distinto de los aceptados, o Kingfisher informa de un escaneo incompleto, `noise.py` termina con código distinto de 0 y no escribe el bloque. Un escaneo incompleto de Basset (código 2) no se puntúa.
+
+El bloque `noise` de `report.json` tiene las versiones de cada binario y, por repositorio, el commit y los conteos de `basset` y `kingfisher`. Si el directorio no existe, `report.json` contiene solo ese bloque. Si existe, por ejemplo el de `run.py`, se conservan sus campos y se reemplaza cualquier bloque `noise` anterior. El informe no guarda salidas crudas: solo conteos y metadatos.
 
 ## Umbrales de la versión 1.0 (`gate.py`)
 

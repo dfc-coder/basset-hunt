@@ -109,7 +109,9 @@ jobs:
             kingfisher.tgz 825a5e89cdf6c0d52e85bf029061f76ad6ba7cc6e55406c6eb9f68572ee6b774 kingfisher
           echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
       - name: Run comparative benchmark
-        run: python3 bench/run.py "$RUNNER_TEMP/bench"
+        run: |
+          python3 bench/run.py "$RUNNER_TEMP/bench"
+          python3 bench/noise.py "$RUNNER_TEMP/bench"
       - name: Release acceptance gate
         run: python3 bench/gate.py "$RUNNER_TEMP/bench/report.json"
       - name: Preserve benchmark report
