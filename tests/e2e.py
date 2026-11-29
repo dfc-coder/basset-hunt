@@ -415,9 +415,33 @@ def main() -> None:
         ("second tar", clean_tar + secret_tar, 1),
         ("data after a tar", clean_tar + b"trailing bytes", 2),
         ("data after a zip", plain_zip + b"trailing bytes", 2),
+        ("a zip glued after another", make_zip({"s.txt": encoded_plain}) + make_zip({"c.txt": b"clean\n"}), 2),
     ):
         run = subprocess.run([BIN, "stdin"], input=payload, capture_output=True, env=ENV)
         assert run.returncode == code and TOKEN.encode() not in run.stdout + run.stderr, (label, run.returncode)
+    # Valid zips with data descriptors (streamed writers) or zip64 records are read whole, not flagged.
+    class Unseekable(io.RawIOBase):
+        def __init__(self):
+            self.data = bytearray()
+        def writable(self):
+            return True
+        def write(self, chunk):
+            self.data += chunk
+            return len(chunk)
+    streamed = Unseekable()
+    with zipfile.ZipFile(streamed, "w", zipfile.ZIP_DEFLATED) as archive:
+        with archive.open("dir/a.txt", "w") as entry:
+            entry.write(b"clean\n" * 50)
+        with archive.open("b.txt", "w") as entry:
+            entry.write(encoded_plain)
+    zip64 = io.BytesIO()
+    with zipfile.ZipFile(zip64, "w", zipfile.ZIP_DEFLATED) as archive:
+        with archive.open("a.txt", "w", force_zip64=True) as entry:
+            entry.write(encoded_plain)
+        archive.comment = b"an archive comment"
+    for label, payload in (("data descriptors", bytes(streamed.data)), ("zip64 and comment", zip64.getvalue())):
+        run = subprocess.run([BIN, "stdin"], input=payload, capture_output=True, env=ENV)
+        assert run.returncode == 1 and TOKEN.encode() not in run.stdout + run.stderr, (label, run.returncode, run.stderr)
     # The baselines the project's own CI relies on hold only rule IDs and fingerprints, never a value,
     # and do not accept a new secret.
     root = Path(__file__).resolve().parent.parent

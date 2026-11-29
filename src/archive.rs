@@ -124,6 +124,34 @@ fn ends_at_end_record(bytes: &[u8]) -> bool {
     })
 }
 
+/// True when the listed entries account for every byte from the start of the input to the central
+/// directory. Between one entry's data and the next header only a data descriptor (at most 24 bytes)
+/// may sit. Data before the archive, a zip glued after another, or a local entry the directory does
+/// not list would otherwise be skipped: the reader only follows the central directory.
+fn entries_cover_the_data(archive: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>) -> bool {
+    const MAX_DESCRIPTOR: u64 = 24;
+    if archive.offset() != 0 {
+        return false;
+    }
+    let mut spans = Vec::with_capacity(archive.len());
+    for index in 0..archive.len() {
+        let Ok(entry) = archive.by_index_raw(index) else { return false };
+        let Some(data_start) = entry.data_start() else { return false };
+        let Some(end) = data_start.checked_add(entry.compressed_size()) else { return false };
+        spans.push((entry.header_start(), end));
+    }
+    spans.sort_unstable();
+    let mut covered = 0;
+    for (index, (start, end)) in spans.into_iter().enumerate() {
+        let allowed_gap = if index == 0 { 0 } else { MAX_DESCRIPTOR };
+        if start < covered || start - covered > allowed_gap {
+            return false;
+        }
+        covered = end;
+    }
+    archive.central_directory_start().checked_sub(covered).is_some_and(|gap| gap <= MAX_DESCRIPTOR)
+}
+
 /// Encrypted or unsupported entries make the walk incomplete instead of silently clean.
 fn for_each_zip(
     bytes: &[u8],
@@ -136,6 +164,9 @@ fn for_each_zip(
     let Ok(mut archive) = zip::ZipArchive::new(std::io::Cursor::new(bytes)) else {
         return Ok(Some("unreadable archive"));
     };
+    if !entries_cover_the_data(&mut archive) {
+        return Ok(Some("unreadable archive"));
+    }
     for index in 0..archive.len() {
         let Ok(mut entry) = archive.by_index(index) else { return Ok(Some("unreadable archive")) };
         if !entry.is_file() {
@@ -362,6 +393,50 @@ mod tests {
 
         let empty_device = tar_typed(tar::EntryType::Char, b"");
         assert_eq!(walk(Kind::Tar, &empty_device), (Vec::new(), None), "devices carry no data");
+    }
+
+    /// Drops the first central-directory record, so the first local entry is no longer listed.
+    fn unlist_first_entry(mut packed: Vec<u8>) -> Vec<u8> {
+        let end = packed.len() - 22;
+        let field = |bytes: &[u8], at: usize, width: usize| {
+            bytes[at..at + width].iter().rev().fold(0usize, |value, &byte| value << 8 | usize::from(byte))
+        };
+        let directory = field(&packed, end + 16, 4);
+        let record = 46 + field(&packed, directory + 28, 2) + field(&packed, directory + 30, 2)
+            + field(&packed, directory + 32, 2);
+        let count = (field(&packed, end + 10, 2) - 1) as u16;
+        let size = (field(&packed, end + 12, 4) - record) as u32;
+        packed[end + 8..end + 10].copy_from_slice(&count.to_le_bytes());
+        packed[end + 10..end + 12].copy_from_slice(&count.to_le_bytes());
+        packed[end + 12..end + 16].copy_from_slice(&size.to_le_bytes());
+        packed.drain(directory..directory + record);
+        packed
+    }
+
+    /// Every byte before the central directory belongs to a listed entry. A zip glued after another
+    /// one, or a local entry the directory does not list, would otherwise never be read.
+    #[test]
+    fn zip_data_outside_the_listed_entries_is_incomplete() {
+        let listed = zip(&[("a", b"clean"), ("b", b"also clean")]);
+        assert_eq!(walk(Kind::Zip, &listed), (b"cleanalso clean".to_vec(), None));
+
+        let glued = [zip(&[("s", b"HIDDEN-FIRST-ZIP")]), zip(&[("c", b"clean")])].concat();
+        let (seen, stop) = walk(Kind::Zip, &glued);
+        assert_eq!(stop, Some("unreadable archive"), "{seen:?}");
+
+        let unlisted = unlist_first_entry(zip(&[("s", b"UNLISTED-ENTRY"), ("c", b"clean")]));
+        let (seen, stop) = walk(Kind::Zip, &unlisted);
+        assert_eq!(stop, Some("unreadable archive"), "{seen:?}");
+    }
+
+    #[test]
+    fn a_zip_comment_is_not_trailing_data() {
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        writer.set_comment("an archive comment").unwrap();
+        writer.start_file("a", zip::write::SimpleFileOptions::default()).unwrap();
+        writer.write_all(b"clean").unwrap();
+        let packed = writer.finish().unwrap().into_inner();
+        assert_eq!(walk(Kind::Zip, &packed), (b"clean".to_vec(), None));
     }
 
     #[test]
