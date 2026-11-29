@@ -159,7 +159,7 @@ Each finding then carries `"verification": {"status": "active|inactive|error|uns
 Any other family, including Slack webhooks, Stripe publishable keys and Azure secrets that need a tenant or account, is `unsupported` and no request is made.
 
 - **AWS needs two values.** The secret key is looked for as a 40-character string within 512 bytes of the key ID in the same document (at most three candidates, never pure hex). It is used only to sign: it is not sent. With no candidate the finding is `unsupported`. If every candidate is answered `SignatureDoesNotMatch`, the key ID exists but no string next to it is its secret, and the finding is `inactive`: that pair is not a working credential, although the key itself may still be live. Temporary `ASIA…` keys are `unsupported`.
-- **Only a definite refusal is `inactive`.** Rate limits, 403s, other statuses, timeouts, network failures, redirects and bodies that do not parse are `error`, never `inactive`. Azure DevOps treats 401 as `error` because it is also what a valid token without profile scope gets. In practice treat Azure as able to confirm `active` tokens only. A Google key that is valid but not allowed to call this API is `error`.
+- **Only a definite refusal is `inactive`.** Apart from the AWS pair case above, rate limits, 403s, other statuses, timeouts, network failures, redirects and bodies that do not parse are `error`, never `inactive`. Azure DevOps treats 401 as `error` because it is also what a valid token without profile scope gets. In practice treat Azure as able to confirm `active` tokens only. A Google key that is valid but not allowed to call this API is `error`.
 - **Network policy.** Fixed official hosts, 10 s timeout, no redirects followed, at most 5 requests per second (burst 5) per host, and a value seen again in the same run is verified once. Errors carry no detail, so neither the credential nor a hash of it appears in stdout, stderr or SARIF. The standard proxy variables (`HTTPS_PROXY`, `ALL_PROXY`) are honored: the value travels inside the TLS tunnel to the provider.
 - **Keep it out of untrusted jobs.** Verification contacts third parties with real credentials; do not enable it for pull requests from forks.
 - **Not validated against live providers yet.** The requests follow each provider's documentation and are covered by contract tests against a local server, not by tests against the real services.
@@ -181,7 +181,7 @@ basset git-range ./service --base origin/main --head HEAD \\
   --baseline /secure/service-baseline.json
 ```
 
-Matched entries are omitted and counted as `baselined` in the stderr summary. New findings still appear and produce exit 1; an unreadable or invalid baseline produces exit 2 before scanning. A baseline committed inside the scanned repository is not applied automatically—only the path passed with `--baseline` is used. In a pull-request scan the author controls the checkout, so a baseline read from it lets the author accept their own findings. For pull requests from forks, restore the file from the base branch before scanning (`git checkout "$BASE_SHA" -- .basset-baseline.json`), as `.github/workflows/check.yml` does.
+Matched entries are omitted and counted as `baselined` in the stderr summary. New findings still appear and produce exit 1; an unreadable or invalid baseline produces exit 2 before scanning. A baseline committed inside the scanned repository is not applied automatically—only the path passed with `--baseline` is used. In a pull-request scan the author controls the checkout, so a baseline read from it lets the author accept their own findings. For pull requests from forks, restore the file from the base branch before scanning (`git checkout "$BASE_SHA" -- .basset-baseline.json`), as `.github/workflows/check.yml` does. This is not an enforcement boundary: a fork runs its own copy of the workflow and can remove that step, so treat a fork's baseline changes as part of the review.
 
 Fingerprints are location-based, not value-based. Moving a finding to a different path or line makes it new; replacing a value at the exact same detector/path/line/column can still match the existing entry. Review baseline changes carefully, and regenerate it only from findings that have been explicitly accepted.
 
@@ -256,7 +256,7 @@ An active entry reflects AWS's response at the recorded time. Inactive and expir
 | Slack | Local day JSON from a Slack export. Text messages only |
 | Other collaboration services and exported objects | One JSON Lines record per document |
 
-Use explicit exports for org-wide audits. The scanner consumes the local collection. It does not crawl organizations, discover public forks or unreachable objects, download cloud accounts, or decompress attachments. Include the full set of authorized repositories, discussions, pages and attachments in your export when that coverage matters. Mount or materialize Hugging Face snapshot data as regular files; some cache layouts use symlinks.
+Use explicit exports for org-wide audits. The scanner consumes the local collection. It does not crawl organizations, discover public forks or unreachable objects, download cloud accounts, or fetch attachments; an attachment is scanned only if the export includes it (zip, tar and gzip inside it are opened). Include the full set of authorized repositories, discussions, pages and attachments in your export when that coverage matters. Mount or materialize Hugging Face snapshot data as regular files; some cache layouts use symlinks.
 
 ```bash
 set -o pipefail
@@ -319,7 +319,7 @@ These numbers measure the corpus, not your repositories. The corpus is synthetic
 ## Known limitations
 
 - **Live verification follows each provider's documentation and was tested on a local server; only OpenAI and GitHub were also checked with real credentials.** Anything ambiguous is `error`, never `inactive`.
-- **Only zip, tar and gzip are opened.** bzip2, xz, zstd, 7z and rar are scanned as raw bytes, which hides their contents, and Basset does not report them as incomplete. Bytes after the end of a gzip, tar or zip make the scan incomplete (exit 2).
+- **Only zip, tar and gzip are opened.** bzip2, xz, zstd, 7z and rar are scanned as raw bytes, which hides their contents, and Basset does not report them as incomplete. Bytes after the end of a gzip, tar or zip, zip data that no listed entry accounts for, and tar entries of an unknown type that carry data make the scan incomplete (exit 2). Archive metadata is not scanned: gzip header names, comments and extra fields, zip entry and archive comments, and tar entry names and pax records; entry names only label findings.
 - **Binary files a commit modifies are incomplete (exit 2).** A binary has no line map, so only files a range creates are scanned whole.
 - **Range limits.** `git-range` stops with exit 2 beyond 1,000 commits or 1,000 changed files, and starts one Git process per commit; full-history scans use a single Git process.
 - **One thread.** Scanning is sequential, which is fast on the tested repositories but untested on very large monorepos.
