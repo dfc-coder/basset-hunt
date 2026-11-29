@@ -27,10 +27,12 @@ Abuse cases tested: decompression and nesting bombs, path traversal in archive n
 | Decompression bomb (1 GiB of zeros in 1 MiB gzip) | Exit 2 (incomplete) in 0.09 s, 110 MB peak RSS |
 | Hostile repository (`core.fsmonitor`, `core.pager`, diff/textconv/filter drivers, hooks path) scanned with `git`, `git-range`, `staged`, `fs` | No payload executed |
 | Option-like refs (`--base=--output=...`, `-p`) and shell metacharacters | Rejected as invalid commit IDs, no file created |
-| `cargo audit`, OSV-Scanner on `Cargo.lock` | No findings |
-| Trivy (vulnerabilities, misconfiguration) | 2 MEDIUM in the vendored crate's own lockfile, fixed (see F3); clean afterwards |
-| Semgrep `p/security-audit` on `src`, `tests`, `scripts`, workflows | 1 finding, fixed (F4); clean afterwards |
-| Gitleaks over all history | 1 finding: an old synthetic GitLab fixture, already in the baseline |
+| Four independent static reviews of the 1.0 change against its specs, each followed by reproduction of every finding | Found F6–F13; each was reproduced with a crafted input or test, fixed test-first and re-reviewed |
+| Archive inputs that real tools produce: 147 zip/jar/whl files on a workstation, GNU tar in gnu, posix, ustar, v7 and oldgnu formats with links, hard links, directories and FIFOs, bsdtar, Python pax tars, `git archive` | No false "incomplete" from the F6–F10 checks |
+| `cargo audit`, OSV-Scanner on `Cargo.lock` (re-run for 1.0.2) | No findings |
+| Trivy (vulnerabilities, misconfiguration) | 2 MEDIUM in the vendored crate's own lockfile, fixed (see F3). For 1.0.2: 1 LOW, `DS-0026` (no `HEALTHCHECK`), not applicable to a container that runs one scan and exits |
+| Semgrep `p/security-audit` on `src`, `tests`, `scripts`, workflows | 1 finding, fixed (F4); 0 findings for 1.0.2 |
+| Gitleaks over all history | 2 findings, both synthetic fixtures: a GitLab token in a verifier test and a sequential `ghp_0123…` value in a fuzz seed. Basset over its own history with the history baseline: 0 reported |
 | Clippy | Style lints only (`type_complexity`, byte-string literals); no correctness or security lints |
 
 ## Findings
@@ -42,6 +44,14 @@ Abuse cases tested: decompression and nesting bombs, path traversal in archive n
 | F3 | Medium | `rustls` 0.23.40 in `vendor/secrets_scanner/Cargo.lock` (two advisories; `cargo audit` and OSV did not report them, Trivy did). The published binary uses the root lockfile, which was already on 0.23.46. | Fixed: vendored lockfile updated, its 156 tests pass. |
 | F4 | Low | `scripts/install.py` accepted `file://` URLs and followed redirects to any scheme. | Fixed: `file://` needs a test-only flag the Action never passes; redirects must stay on HTTPS. |
 | F5 | Low | Workflows and the Action referenced third-party actions by mutable tag. | Fixed: pinned to commit SHAs with the tag in a comment. |
+| F6 | High | Bytes the archive reader never reached were reported **clean**: a second gzip member (as written by `pigz` or by appending), a second tar after the end marker, and any data after a gzip, tar or zip. | Fixed in 1.0.2: every gzip member and every tar block is read; trailing data is incomplete (exit 2). |
+| F7 | Medium | Reaching `--max-decode-depth` with another encoded layer left was silent, so eight Base64 layers exited 0. | Fixed in 1.0.2: incomplete (exit 2); `0` still turns decoding off on purpose. |
+| F8 | Medium | Tar entries of type contiguous (`7`) and GNU sparse (`S`), which GNU tar and Python treat as files, were skipped. | Fixed in 1.0.2: read as files; unknown types with data are incomplete. |
+| F9 | Medium | A zip glued after another zip, or a local entry the central directory does not list, was never read: the reader follows the last directory only. | Fixed in 1.0.2: listed entries must account for every byte before the directory, otherwise incomplete. |
+| F10 | Medium | A tar link or directory that declares data hid whatever those bytes held. GNU tar, bsdtar, Python, Gitleaks and TruffleHog read them as more entries; Basset skipped them and exited 0. | Fixed in 1.0.2: the bytes are scanned (a hidden member is reported by name) and the scan is incomplete. |
+| F11 | Low | The verification cache keyed AWS answers by key ID only, so a lone ID could inherit the answer computed for a document that also held its secret. | Fixed in 1.0.2: the cache key includes the secrets the answer depends on. |
+| F12 | Medium | The PR workflow read the baseline from the PR's own checkout, so a fork could accept its own findings. | Mitigated in 1.0.2: fork PRs restore it from the base commit. Not an enforcement boundary: a fork runs its own copy of the workflow. |
+| F13 | Low | The release workflow published after building and benchmarking, without running the tests. | Fixed in 1.0.2: publishing also needs the unit, vendored-engine and end-to-end tests. |
 
 ## OWASP Top 10 (2021) applied to this context
 
@@ -50,7 +60,7 @@ Abuse cases tested: decompression and nesting bombs, path traversal in archive n
 | A01 Broken Access Control | No access-control layer exists. The tool reads what the invoking user can read. Symlinks are not followed in `fs` (documented); they are skipped silently. The container needs a read-only mount. |
 | A02 Cryptographic Failures | `--verify` uses TLS via rustls with certificate validation, fixed hosts, no redirects; credentials are never printed or hashed into output (tested with synthetic values, not proven for all paths). Baseline fingerprints cover location, not the secret value. |
 | A03 Injection | Git is spawned without a shell, with literal pathspecs, `--no-ext-diff`, `--no-textconv`, `GIT_ALLOW_PROTOCOL=""` and object IDs validated before use. Tested with option-like and shell-like refs and a hostile repo. Rust `regex` has linear-time matching and size limits, so classic ReDoS does not apply; hostile rules finished in at most 3.6 s. |
-| A04 Insecure Design | The main design risk was silent "clean" results. F1 was exactly that and is fixed; the principle (anything not fully analyzed is exit 2) is covered by tests for limits, truncation, nesting, and unreadable archives. |
+| A04 Insecure Design | The main design risk was silent "clean" results. F1 and F6–F10 were exactly that and are fixed; the principle (anything not fully analyzed is exit 2) is covered by tests for limits, truncation, nesting, and unreadable archives. |
 | A05 Security Misconfiguration | Workflows use least-privilege `permissions`; only the publish job gets `contents: write`. The container runs as non-root. SELinux hosts need an explicit option, documented. |
 | A06 Vulnerable and Outdated Components | `cargo audit`, OSV and Trivy are clean after F3. Two different databases disagreed, so one tool is not enough; re-run before each release. |
 | A07 Identification and Authentication Failures | Not applicable: no authentication. `--verify` sends provider credentials only to that provider. |
@@ -79,6 +89,22 @@ Defects found only by contact with the real services (all fixed in the 1.0.x lin
 
 Not validated with a real credential: GitLab, Stripe, npm, Anthropic, Google, Slack, Azure and AWS; and any non-`svcacct` OpenAI key.
 
+## Archive completeness compared
+
+The F6–F10 inputs, each with one synthetic secret, run without live verification:
+
+| Input | Basset 1.0.2 | Gitleaks 8.30.1 | TruffleHog 3.100.1 | Kingfisher 2.20.0 |
+|---|---|---|---|---|
+| gzip, tar, zip with the secret in the first entry (control) | found | found | found | found |
+| Second gzip member | found | found | found | missed |
+| Second tar after the end marker | found | missed | missed | missed |
+| Data after a gzip or tar; zip glued after another zip | incomplete (exit 2) | missed | missed | missed |
+| Contiguous or sparse tar entry | found | found | found | missed |
+| Tar link or directory carrying a hidden member | found, incomplete | found | found | missed |
+| Eight nested Base64 layers | incomplete (exit 2) | missed | missed | missed |
+
+"Missed" means no finding and a result that looks clean; none of the other tools reported the scan as partial. This measures completeness on crafted inputs only. It says nothing about detection quality or speed: on a 6,500-commit repository and a 920 MB source tree, Basset was 10–15 times slower than Kingfisher and reported far more generic-rule findings that were not reviewed.
+
 ## What was not covered
 
 - **Fuzzing is mutation-based and seeded, not coverage-guided.** No `cargo-fuzz` or nightly toolchain was available. Coverage-guided fuzzing (libFuzzer or AFL) would reach deeper states.
@@ -87,6 +113,7 @@ Not validated with a real credential: GitLab, Stripe, npm, Anthropic, Google, Sl
 - **No penetration test, no review of GitHub account or repository settings**, and no assessment of the macOS and arm64 builds beyond compilation and a smoke test.
 - **Release provenance:** no signing, SLSA attestation or reproducible-build check.
 - **`fs` skips symlinks silently**, so a secret reachable only through a symlink is not scanned. This is a documented choice and a possible evasion if you rely on `fs` alone.
+- **Archive formats and metadata:** bzip2, xz, zstd, 7z and rar are scanned as raw bytes without being reported incomplete, and archive metadata (gzip header names and comments, zip comments, tar names and pax records) is not scanned.
 - Unfixed Clippy style lints.
 
 ## Reproduce
