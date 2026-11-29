@@ -158,7 +158,7 @@ Each finding then carries `"verification": {"status": "active|inactive|error|uns
 
 Any other family, including Slack webhooks, Stripe publishable keys and Azure secrets that need a tenant or account, is `unsupported` and no request is made.
 
-- **AWS needs two values.** The secret key is looked for as a 40-character string within 512 bytes of the key ID in the same document (at most three candidates, never pure hex). It is used only to sign: it is not sent. With no candidate the finding is `unsupported`; if none signs for the ID, `inactive`. Temporary `ASIA…` keys are `unsupported`.
+- **AWS needs two values.** The secret key is looked for as a 40-character string within 512 bytes of the key ID in the same document (at most three candidates, never pure hex). It is used only to sign: it is not sent. With no candidate the finding is `unsupported`. If every candidate is answered `SignatureDoesNotMatch`, the key ID exists but no string next to it is its secret, and the finding is `inactive`: that pair is not a working credential, although the key itself may still be live. Temporary `ASIA…` keys are `unsupported`.
 - **Only a definite refusal is `inactive`.** Rate limits, 403s, other statuses, timeouts, network failures, redirects and bodies that do not parse are `error`, never `inactive`. Azure DevOps treats 401 as `error` because it is also what a valid token without profile scope gets. In practice treat Azure as able to confirm `active` tokens only. A Google key that is valid but not allowed to call this API is `error`.
 - **Network policy.** Fixed official hosts, 10 s timeout, no redirects followed, at most 5 requests per second (burst 5) per host, and a value seen again in the same run is verified once. Errors carry no detail, so neither the credential nor a hash of it appears in stdout, stderr or SARIF. The standard proxy variables (`HTTPS_PROXY`, `ALL_PROXY`) are honored: the value travels inside the TLS tunnel to the provider.
 - **Keep it out of untrusted jobs.** Verification contacts third parties with real credentials; do not enable it for pull requests from forks.
@@ -181,7 +181,7 @@ basset git-range ./service --base origin/main --head HEAD \\
   --baseline /secure/service-baseline.json
 ```
 
-Matched entries are omitted and counted as `baselined` in the stderr summary. New findings still appear and produce exit 1; an unreadable or invalid baseline produces exit 2 before scanning. A baseline committed inside the scanned repository is not applied automatically—only the path passed with `--baseline` is used.
+Matched entries are omitted and counted as `baselined` in the stderr summary. New findings still appear and produce exit 1; an unreadable or invalid baseline produces exit 2 before scanning. A baseline committed inside the scanned repository is not applied automatically—only the path passed with `--baseline` is used. In a pull-request scan the author controls the checkout, so a baseline read from it lets the author accept their own findings. For pull requests from forks, restore the file from the base branch before scanning (`git checkout "$BASE_SHA" -- .basset-baseline.json`), as `.github/workflows/check.yml` does.
 
 Fingerprints are location-based, not value-based. Moving a finding to a different path or line makes it new; replacing a value at the exact same detector/path/line/column can still match the existing entry. Review baseline changes carefully, and regenerate it only from findings that have been explicitly accepted.
 

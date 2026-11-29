@@ -33,7 +33,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           # Only a merge into main carries the published history, so only it needs the history baseline.
           BASELINE: ${{ github.base_ref == 'main' && 'bench/history-secrets.baseline.json' || 'bench/vendor-secrets.baseline.json' }}
-        run: target/release/basset git-range . --base "$BASE_SHA" --head "$HEAD_SHA" --format sarif --baseline "$BASELINE" > basset.sarif
+          FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          # A fork controls its own checkout, so it must not choose which findings are accepted.
+          if [ "$FROM_FORK" = true ]; then git checkout "$BASE_SHA" -- "$BASELINE"; fi
+          target/release/basset git-range . --base "$BASE_SHA" --head "$HEAD_SHA" --format sarif --baseline "$BASELINE" > basset.sarif
       - name: Scan pushed history
         if: github.event_name == 'push'
         run: target/release/basset git . --baseline bench/history-secrets.baseline.json
