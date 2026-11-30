@@ -2,6 +2,7 @@
 //! The filter only reshapes and orders rows; Rust checks every row before the viewer uses it.
 
 use std::io::{self, Write};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, anyhow, ensure};
@@ -137,8 +138,13 @@ fn terminal_text(text: &str) -> String {
 }
 
 pub(crate) fn project(report: &Report) -> Result<Projection> {
+    let jq = super::find_tool("jq")?;
+    project_with_jq(report, &jq)
+}
+
+pub(crate) fn project_with_jq(report: &Report, jq: &Path) -> Result<Projection> {
     let input = serde_json::to_vec(&report.results)?;
-    let rows: Vec<Value> = serde_json::from_slice(&run_jq(input)?)
+    let rows: Vec<Value> = serde_json::from_slice(&run_jq(jq, input)?)
         .context("jq returned a document that is not JSON")?;
     ensure!(
         rows.len() == report.results.len(),
@@ -160,8 +166,8 @@ pub(crate) fn project(report: &Report) -> Result<Projection> {
     Ok(Projection { execution: report.execution, occurrences })
 }
 
-fn run_jq(input: Vec<u8>) -> Result<Vec<u8>> {
-    let mut child = Command::new("jq")
+fn run_jq(jq: &Path, input: Vec<u8>) -> Result<Vec<u8>> {
+    let mut child = Command::new(jq)
         .args(["--monochrome-output", "--compact-output", FILTER])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -335,27 +341,6 @@ mod tests {
     }
 
     #[test]
-    fn invalid_row_rejects_the_whole_projection_without_echoing_it() {
-        if !jq_installed() {
-            return;
-        }
-        const SENTINEL: &str = "BASSET-SENTINEL-projection";
-        let mut wrong_commit = file_result("aws-key", None);
-        wrong_commit["properties"]["commit"] = json!(7);
-        let error = format!(
-            "{:#}",
-            project(&report(json!([file_result("github-token", None), wrong_commit]), Some(json!(true))))
-                .expect_err("a numeric commit is not an occurrence")
-        );
-        assert!(error.contains("occurrence 2 is invalid"), "{error}");
-
-        let mut sentinel = file_result("aws-key", None);
-        sentinel["properties"]["verification"] = json!(SENTINEL);
-        let error = format!("{:#}", project(&report(json!([sentinel]), Some(json!(true)))).expect_err("rejected"));
-        assert!(!error.contains(SENTINEL), "{error}");
-    }
-
-    #[test]
     fn terminal_rendering_escapes_controls_and_excludes_unapproved_report_fields() {
         if !jq_installed() {
             return;
@@ -380,5 +365,26 @@ mod tests {
         assert!(rendered.contains(r"\u{1b}"), "{rendered:?}");
         assert!(rendered.contains(r"\u{9b}"), "{rendered:?}");
         assert!(!row.contains('\n'), "{row:?}");
+    }
+
+    #[test]
+    fn invalid_row_rejects_the_whole_projection_without_echoing_it() {
+        if !jq_installed() {
+            return;
+        }
+        const SENTINEL: &str = "BASSET-SENTINEL-projection";
+        let mut wrong_commit = file_result("aws-key", None);
+        wrong_commit["properties"]["commit"] = json!(7);
+        let error = format!(
+            "{:#}",
+            project(&report(json!([file_result("github-token", None), wrong_commit]), Some(json!(true))))
+                .expect_err("a numeric commit is not an occurrence")
+        );
+        assert!(error.contains("occurrence 2 is invalid"), "{error}");
+
+        let mut sentinel = file_result("aws-key", None);
+        sentinel["properties"]["verification"] = json!(SENTINEL);
+        let error = format!("{:#}", project(&report(json!([sentinel]), Some(json!(true)))).expect_err("rejected"));
+        assert!(!error.contains(SENTINEL), "{error}");
     }
 }

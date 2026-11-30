@@ -1,8 +1,9 @@
 //! Reads one Basset SARIF report for `basset view`. Nothing is shown before the whole document is validated.
 
 use std::fs::{self, File};
-use std::io::Read;
-use std::path::Path;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Deserialize;
@@ -26,6 +27,96 @@ pub(crate) enum ExecutionStatus {
 pub(crate) struct Report {
     pub(crate) execution: ExecutionStatus,
     pub(crate) results: Vec<Value>,
+}
+
+/// Find only an executable addressed by an absolute PATH entry outside the current checkout.
+fn find_tool(name: &str) -> Result<PathBuf> {
+    let cwd = std::env::current_dir().context("cannot determine current directory")?.canonicalize()?;
+    let checkout = cwd
+        .ancestors()
+        .find(|path| path.join(".git").exists())
+        .unwrap_or(&cwd);
+    let path = std::env::var_os("PATH");
+    let entries = path.as_deref().map(std::env::split_paths);
+    for entry in entries.into_iter().flatten() {
+        if !entry.is_absolute() {
+            continue;
+        }
+        for candidate_name in tool_names(name) {
+            let Ok(candidate) = entry.join(candidate_name).canonicalize() else { continue };
+            if candidate.starts_with(checkout) || !candidate.is_file() || !is_executable(&candidate) {
+                continue;
+            }
+            return Ok(candidate);
+        }
+    }
+    bail!("{name} is required by basset view; install it and ensure it is on PATH outside the checkout")
+}
+
+#[cfg(windows)]
+fn tool_names(name: &str) -> Vec<String> {
+    vec![format!("{name}.exe"), name.to_owned()]
+}
+
+#[cfg(not(windows))]
+fn tool_names(name: &str) -> Vec<String> {
+    vec![name.to_owned()]
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    fs::metadata(path).is_ok_and(|metadata| metadata.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(path: &Path) -> bool {
+    path.is_file()
+}
+
+fn run_gum_filter(gum: &Path, rows: &[String]) -> Result<Option<String>> {
+    let mut child = Command::new(gum)
+        .args(["filter", "--limit=1", "--placeholder=Search rules, locations, or verification state…"])
+        .env_remove("GUM_FILTER_INPUT_DELIMITER")
+        .env_remove("GUM_FILTER_OUTPUT_DELIMITER")
+        .env_remove("GUM_FILTER_HEADER")
+        .env_remove("GUM_FILTER_VALUE")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .context("cannot start gum filter")?;
+    let input = rows.join("\n");
+    let mut stdin = child.stdin.take().context("gum filter stdin is unavailable")?;
+    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+    let output = child.wait_with_output().context("cannot read gum filter output")?;
+    let _ = writer.join();
+    if output.status.code() == Some(130) {
+        return Ok(None);
+    }
+    ensure!(output.status.success(), "gum filter failed");
+    let selected = String::from_utf8(output.stdout).context("gum filter returned non-text output")?;
+    let selected = selected.trim_end_matches(['\r', '\n']);
+    Ok((!selected.is_empty()).then(|| selected.to_owned()))
+}
+
+fn run_gum_pager(gum: &Path, detail: &str) -> Result<()> {
+    let mut child = Command::new(gum)
+        .args(["pager", "--soft-wrap"])
+        .env_remove("GUM_PAGER_TIMEOUT")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .context("cannot start gum pager")?;
+    let mut stdin = child.stdin.take().context("gum pager stdin is unavailable")?;
+    let input = detail.to_owned();
+    // Keyboard input comes from the terminal, so the content can be written on a separate thread.
+    let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
+    let status = child.wait().context("cannot wait for gum pager")?;
+    let _ = writer.join();
+    ensure!(status.success(), "gum pager failed");
+    Ok(())
 }
 
 pub(crate) fn read_report(path: &Path) -> Result<Report> {
@@ -200,7 +291,10 @@ mod tests {
 
     use serde_json::{Value, json};
 
-    use super::{ExecutionStatus, MAX_ARTIFACT_BYTES, MAX_RESULTS, open_regular_file, parse_report, read_report, reject_remote};
+    use super::{
+        ExecutionStatus, MAX_ARTIFACT_BYTES, MAX_RESULTS, open_regular_file, parse_report,
+        read_report, reject_remote, run_gum_filter, run_gum_pager,
+    };
 
     /// A private directory under the temp directory. It is created atomically and removed with its contents.
     struct ScratchDir(PathBuf);
@@ -228,6 +322,15 @@ mod tests {
         fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
             let path = self.0.join(name);
             create_new(&path).expect("create scratch file").write_all(bytes).expect("write scratch file");
+            path
+        }
+
+        #[cfg(unix)]
+        fn executable(&self, name: &str, script: &str) -> PathBuf {
+            use std::os::unix::fs::PermissionsExt;
+
+            let path = self.file(name, script.as_bytes());
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).expect("make script executable");
             path
         }
     }
@@ -351,6 +454,42 @@ mod tests {
             assert_eq!(report.execution, ExecutionStatus::Unknown, "{invocations}");
             assert_eq!(report.results.len(), 1);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gum_tools_receive_only_sanitized_rows_and_projected_detail() {
+        let scratch = ScratchDir::new();
+        let filter = scratch.executable(
+            "gum-filter",
+            "#!/bin/sh\n[ \"$1\" = filter ] || exit 20\nIFS= read -r first || exit 21\nIFS= read -r second || [ -n \"$second\" ] || exit 22\n[ \"$first\" = '0001 [Not verified] aws-key — config/a.env:1:1' ] || exit 23\n[ \"$second\" = '0002 [Not verified] aws-key — config/a.env:1:1' ] || exit 24\nprintf '%s\\n' \"$second\"\n",
+        );
+        let rows = [
+            "0001 [Not verified] aws-key — config/a.env:1:1".to_owned(),
+            "0002 [Not verified] aws-key — config/a.env:1:1".to_owned(),
+        ];
+        assert_eq!(run_gum_filter(&filter, &rows).expect("filter selection"), Some(rows[1].clone()));
+
+        let pager = scratch.executable(
+            "gum-pager",
+            "#!/bin/sh\n[ \"$1\" = pager ] || exit 25\n[ \"$2\" = --soft-wrap ] || exit 26\n[ \"$#\" -eq 2 ] || exit 27\ncat > \"$0.out\"\n",
+        );
+        let detail = "Rule: aws-key\nLocation: message:7\nCommit: deadbeef";
+        run_gum_pager(&pager, detail).expect("pager runs");
+        let received = fs::read_to_string(scratch.path().join("gum-pager.out")).expect("pager output");
+        assert_eq!(received, detail, "detail must arrive on stdin, not argv");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gum_cancel_is_normal_and_child_failures_are_reported() {
+        let scratch = ScratchDir::new();
+        let cancel = scratch.executable("gum-cancel", "#!/bin/sh\nexit 130\n");
+        assert_eq!(run_gum_filter(&cancel, &["safe row".to_owned()]).expect("cancel"), None);
+
+        let fail = scratch.executable("gum-fail", "#!/bin/sh\nexit 9\n");
+        assert!(run_gum_filter(&fail, &["safe row".to_owned()]).is_err());
+        assert!(run_gum_pager(&fail, "safe detail").is_err());
     }
 
     #[test]
