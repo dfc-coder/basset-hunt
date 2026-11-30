@@ -138,7 +138,7 @@ Son ubicaciones con alertas, no credenciales confirmadas ni falsos positivos cla
 
 La safe-list se aplica solo a reglas `medium` y `low`, y solo inspecciona el valor capturado. No examina el contexto de la línea; la categoría de URL requiere que la regla capture la URL completa con usuario, contraseña y un host reservado. Las reglas `high` no se filtran, por lo que el ruido contextual puede permanecer. También puede descartar valores reales débiles como `password`; `--confidence low` incluye reglas de baja confianza, pero no desactiva la safe-list.
 
-Este resultado local no se ha contrastado con un artefacto de CI: los commits posteriores a `86d6c25` no se han empujado.
+El bloque `noise` y las métricas no temporales ni RSS coinciden con el artifact `benchmark-report` del [CI 46330171180](https://github.com/dfc-coder/basset-hunt/actions/runs/46330171180), commit `f67657a`. Los tiempos y la memoria varían entre el equipo local y el runner de CI; no son una comparación de rendimiento reproducible.
 
 ## Línea base v0.1.0
 

@@ -32,8 +32,27 @@ Abuse cases tested: decompression and nesting bombs, path traversal in archive n
 | `cargo audit`, OSV-Scanner on `Cargo.lock` (re-run for 1.0.2) | No findings |
 | Trivy (vulnerabilities, misconfiguration) | 2 MEDIUM in the vendored crate's own lockfile, fixed (see F3). For 1.0.2: 1 LOW, `DS-0026` (no `HEALTHCHECK`), not applicable to a container that runs one scan and exits |
 | Semgrep `p/security-audit` on `src`, `tests`, `scripts`, workflows | 1 finding, fixed (F4); 0 findings for 1.0.2 |
-| Gitleaks over all history | 2 findings, both synthetic fixtures: a GitLab token in a verifier test and a sequential `ghp_0123…` value in a fuzz seed. Basset over its own history with the history baseline: 0 reported |
+| Gitleaks over all history at release time | 2 findings, both synthetic fixtures. A later scan found four; see the follow-up section below. Basset over its own history with the history baseline: 0 reported |
 | Clippy | Style lints only (`type_complexity`, byte-string literals); no correctness or security lints |
+
+## Follow-up verification for confidence filtering
+
+The full test suite passed locally, including `cargo build --release --locked`, `cargo test --locked`, the vendored engine tests and sanitization check, IAM, benchmark gate/run/noise/action tests, end-to-end tests, 40 fuzz mutations, confidence-recall tests, strict OpenSpec validation, and the repository-history scan. The latter covered 953 documents: 141/141 findings were baselined, with `reported: 0` and `incomplete: 0`. CI run [46330171180](https://github.com/dfc-coder/basset-hunt/actions/runs/46330171180) also passed all jobs (Linux, Windows, container, benchmark and scan); its benchmark artifact matched the local noise block and non-time/non-RSS metrics.
+
+Security scanner results and accepted temporary exceptions:
+
+| Check | Result |
+|---|---|
+| Semgrep `p/security-audit` | 0 findings across 44 tracked files |
+| `cargo audit` on the root `Cargo.lock` | 0 vulnerabilities |
+| OSV-Scanner, recursive source scan | 5 advisories, all in `vendor/secrets_scanner/Cargo.lock`; none in the root lockfile |
+| `cargo audit --file vendor/secrets_scanner/Cargo.lock` | 3 advisories (crossbeam-epoch, url and webpki-roots); its advisory database did not report the anyhow and rustix findings reported by OSV |
+| Trivy, all severities | 0 dependency vulnerabilities; one LOW Dockerfile misconfiguration, `DS-0026` (no `HEALTHCHECK`), not applicable to this finite scan container |
+| Gitleaks over Git history | 4 synthetic test/fuzz fixtures; no production credential was identified |
+
+The five OSV findings are confined to the vendored crate's separate lockfile, which is not used to build the Basset binary. They are accepted temporarily because the vendor is expected to be removed; do not interpret this as a clean OSV result. Reassess them if that removal is deferred or the standalone vendor tests remain in use. The versions and advisories were: `anyhow 1.0.102` (RUSTSEC-2026-0190; fixed in 1.0.103), `crossbeam-epoch 0.9.18` (RUSTSEC-2026-0204; 0.9.20), `rustix 1.1.4` (RUSTSEC-2026-0486; 1.1.6), `url 2.5.8` (RUSTSEC-2026-0592; 2.5.9) and `webpki-roots 1.0.7` (RUSTSEC-2026-0381; 1.0.10). The `url` and `webpki-roots` versions are used by the optional updater feature, not the default standalone test build.
+
+Gitleaks' four historical matches are in test or fuzz data at `tests/e2e.py:305`, `vendor/secrets_scanner/src/scanner/tests.rs:764`, `src/decode.rs:573` and `src/verify/providers.rs:121`. They are deliberately synthetic fixtures. No ignore rule was added, so Gitleaks continues to report them. `secure-check` therefore exits 1 because of the OSV and Gitleaks findings; this accepted exception does not mean every scanner returned clean.
 
 ## Confidence filtering and final local benchmark (unreleased)
 
@@ -45,7 +64,7 @@ This measurement uses local `develop` commit `b9c0e18`, not a published binary (
 | `rails/rails` (`3f290b759c8e`, snapshot) | 12 | 12 |
 | `django/django` (`47fe39af56ec`, snapshot) | 1 | 2 |
 
-These are unique path-and-line alert locations, not confirmed credentials or adjudicated false positives. On the synthetic corpus Basset found 52/52 positives (recall 1.0, precision 1.0, zero false positives); Kingfisher recall was 0.8269. The local run took 0.066 s for Basset and 0.065 s for Gitleaks; the gate permits up to 2× Gitleaks and passed. Timing is machine- and load-dependent. The local report has not been compared with a CI artifact because these commits have not been pushed.
+These are unique path-and-line alert locations, not confirmed credentials or adjudicated false positives. On the synthetic corpus Basset found 52/52 positives (recall 1.0, precision 1.0, zero false positives); Kingfisher recall was 0.8269. The local run took 0.066 s for Basset and 0.065 s for Gitleaks; the gate permits up to 2× Gitleaks and passed. Timing is machine- and load-dependent. The `noise` block and all metrics other than time and peak RSS matched the `benchmark-report` artifact from [CI run 46330171180](https://github.com/dfc-coder/basset-hunt/actions/runs/46330171180), commit `f67657a`. No remote credential verification was performed.
 
 Three retired Kingfisher rules (`kingfisher.credentials.1`, `kingfisher.smtp.1`, `kingfisher.jdbc.1`) were moved to `low` after inspecting the pinned noise corpus; the synthetic recall remained 52/52. At the default threshold those rules do not run. `--confidence low` includes them, but the placeholder safe-list still applies.
 
@@ -78,7 +97,7 @@ The safe-list only sees the captured value, never surrounding line context, and 
 | A03 Injection | Git is spawned without a shell, with literal pathspecs, `--no-ext-diff`, `--no-textconv`, `GIT_ALLOW_PROTOCOL=""` and object IDs validated before use. Tested with option-like and shell-like refs and a hostile repo. Rust `regex` has linear-time matching and size limits, so classic ReDoS does not apply; hostile rules finished in at most 3.6 s. |
 | A04 Insecure Design | The main design risk was silent "clean" results. F1 and F6–F10 were exactly that and are fixed; the principle (anything not fully analyzed is exit 2) is covered by tests for limits, truncation, nesting, and unreadable archives. |
 | A05 Security Misconfiguration | Workflows use least-privilege `permissions`; only the publish job gets `contents: write`. The container runs as non-root. SELinux hosts need an explicit option, documented. |
-| A06 Vulnerable and Outdated Components | `cargo audit`, OSV and Trivy are clean after F3. Two different databases disagreed, so one tool is not enough; re-run before each release. |
+| A06 Vulnerable and Outdated Components | The release-time scans were clean after F3. A follow-up found five OSV advisories only in the separate vendored lockfile; the root lock remains clean. This is accepted temporarily pending vendor removal (see the follow-up verification above), not a clean result for every dependency scanner. |
 | A07 Identification and Authentication Failures | Not applicable: no authentication. `--verify` sends provider credentials only to that provider. |
 | A08 Software and Data Integrity Failures | The Action verifies SHA-256 before unpacking and fails without running the binary on a mismatch. Checksums come from the same origin as the archive, so they detect corruption and partial tampering, not a compromised release. Releases are not signed and have no provenance attestation. Actions are pinned to SHAs (F5). |
 | A09 Security Logging and Monitoring Failures | Not applicable as a service. Errors name the reason without the secret. |
