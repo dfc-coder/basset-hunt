@@ -9,7 +9,6 @@ mod inputs;
 mod safelist;
 mod sarif;
 mod verify;
-#[allow(dead_code)] // Task 2.1 dispatches `basset view`; until then only tests call the reader.
 mod view;
 
 use std::collections::HashSet;
@@ -19,7 +18,8 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::parser::ValueSource;
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use secrets_scanner::rules::validation::Confidence;
 use secrets_scanner::{ScanConfig, Scanner};
 use serde::Serialize;
@@ -102,6 +102,8 @@ enum Source {
     Staged { repo: PathBuf },
     /// Print the number of compiled detectors.
     Rules { #[arg(long)] list: bool },
+    /// Review a local Basset SARIF report in the terminal.
+    View { file: PathBuf },
     /// HMAC the exact bytes of an owner-managed value received on stdin.
     Fingerprint,
 }
@@ -424,9 +426,23 @@ fn preflight_failure<T>(error: anyhow::Error, sarif_output: bool) -> Result<T> {
 }
 
 fn run() -> Result<u8> {
-    let cli = Cli::parse();
+    let matches = Cli::command().get_matches();
+    let cli = Cli::from_arg_matches(&matches)?;
     let sarif_output = matches!(&cli.command,
         Source::GitRange { format: RangeFormat::Sarif, .. });
+    if let Source::View { file } = &cli.command {
+        const SCAN_OPTIONS: [&str; 12] = [
+            "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
+            "only_verified", "verify", "max_bytes", "max_decode_depth", "max_archive_depth",
+            "rules", "confidence",
+        ];
+        ensure!(
+            !SCAN_OPTIONS.iter().any(|id| matches.value_source(id) == Some(ValueSource::CommandLine)),
+            "scan-only options cannot be used with basset view"
+        );
+        view::run(file)?;
+        return Ok(0);
+    }
     if (cli.write_baseline.is_some() || cli.baseline.is_some())
         && matches!(cli.command, Source::Fingerprint | Source::Rules { .. })
     {

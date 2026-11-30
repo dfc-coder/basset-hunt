@@ -1,7 +1,7 @@
 //! Reads one Basset SARIF report for `basset view`. Nothing is shown before the whole document is validated.
 
 use std::fs::{self, File};
-use std::io::{Read, Write};
+use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -27,6 +27,43 @@ pub(crate) enum ExecutionStatus {
 pub(crate) struct Report {
     pub(crate) execution: ExecutionStatus,
     pub(crate) results: Vec<Value>,
+}
+
+pub(crate) fn run(path: &Path) -> Result<()> {
+    ensure!(io_terminal(), "basset view requires an interactive terminal (stdin and stdout must be TTYs)");
+    let jq = find_tool("jq")?;
+    let gum = find_tool("gum")?;
+    let report = read_report(path)?;
+    let projection = project::project_with_jq(&report, &jq)?;
+    println!("Scan: {} — {} occurrence(s)", execution_label(projection.execution), projection.occurrences.len());
+    if projection.occurrences.is_empty() {
+        return Ok(());
+    }
+
+    let rows: Vec<String> = projection.occurrences.iter().map(project::format_row).collect();
+    loop {
+        let selected = run_gum_filter(&gum, &rows)?;
+        let Some(selected) = selected else { break };
+        let Some(occurrence) = rows.iter().position(|row| row == &selected)
+            .and_then(|index| projection.occurrences.get(index))
+        else {
+            bail!("gum filter returned an unknown selection");
+        };
+        run_gum_pager(&gum, &project::format_detail(occurrence))?;
+    }
+    Ok(())
+}
+
+fn execution_label(status: ExecutionStatus) -> &'static str {
+    match status {
+        ExecutionStatus::Complete => "Complete",
+        ExecutionStatus::Incomplete => "Incomplete",
+        ExecutionStatus::Unknown => "Unknown",
+    }
+}
+
+fn io_terminal() -> bool {
+    std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
 }
 
 /// Find only an executable addressed by an absolute PATH entry outside the current checkout.

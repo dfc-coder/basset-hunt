@@ -137,6 +137,7 @@ fn terminal_text(text: &str) -> String {
         .collect()
 }
 
+#[cfg(test)]
 pub(crate) fn project(report: &Report) -> Result<Projection> {
     let jq = super::find_tool("jq")?;
     project_with_jq(report, &jq)

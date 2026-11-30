@@ -363,7 +363,40 @@ def placeholder_safelist() -> None:
         assert [entry["rule"] for entry in entries] == ["safe-token"], entries
 
 
+def view_dispatch() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / "report.sarif"
+        report.write_text("not read without a TTY")
+        no_tty = subprocess.run([BIN, "view", str(report)], text=True, capture_output=True, env=ENV)
+        assert no_tty.returncode == 2 and "interactive terminal" in no_tty.stderr, no_tty.stderr
+        scan_option = subprocess.run(
+            [BIN, "view", str(report), "--verify"], text=True, capture_output=True, env=ENV
+        )
+        assert scan_option.returncode == 2 and "scan-only options" in scan_option.stderr, scan_option.stderr
+        baseline = Path(tmp) / "must-not-exist.json"
+        write_option = subprocess.run(
+            [BIN, "view", str(report), "--write-baseline", str(baseline)],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert write_option.returncode == 2 and "scan-only options" in write_option.stderr, write_option.stderr
+        default_scan_option = subprocess.run(
+            [BIN, "view", str(report), "--max-bytes", "8388608"],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert default_scan_option.returncode == 2 and "scan-only options" in default_scan_option.stderr
+        assert not baseline.exists(), "view must not write a baseline"
+
+    no_path = {**ENV, "PATH": ""}
+    rules = subprocess.run([BIN, "rules"], text=True, capture_output=True, env=no_path)
+    assert rules.returncode == 0 and json.loads(rules.stdout)["catalog_rules"] >= 800, rules.stderr
+    scan_without_view_tools = subprocess.run(
+        [BIN, "stdin"], input="ordinary text", text=True, capture_output=True, env=no_path
+    )
+    assert scan_without_view_tools.returncode == 0 and not scan_without_view_tools.stdout
+
+
 def main() -> None:
+    view_dispatch()
     startup_budget()
     binary_throughput()
     summary = scan("rules")[0]
