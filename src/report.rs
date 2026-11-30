@@ -3,6 +3,8 @@
 //! The grouping key is a salted SHA-256 of the exact matched bytes. It lives only in this
 //! process and is never printed, logged or written; the matched bytes themselves are not kept.
 
+mod host;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 
