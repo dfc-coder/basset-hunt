@@ -311,6 +311,17 @@ docker run --rm --network=none --read-only --user "$(id -u):$(id -g)" \
 
 The same build and run commands work with Podman. For rootless Podman use `--userns=keep-id` with the user option to preserve host ownership. The runtime requires read access to the mounted files. On a host with SELinux enforcing (Fedora, RHEL) the mount is denied and Git reports "not a git repository"; add `--security-opt label=disable` to the run command for a read-only scan, or `:z` to the volume if you accept relabeling the directory.
 
+## Review a pull-request report
+
+For a pull-request run with a base/head range, download and extract the `basset-sarif` artifact from its GitHub Actions run. Install the optional terminal tools `jq` and `gum` (for example, `brew install jq gum`), then open the extracted report from any directory:
+
+```bash
+cd /path/to/extracted-artifact
+basset view basset.sarif
+```
+
+The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 results. Its `Complete`, `Incomplete` or `Unknown` label describes the scan status recorded in the report; the viewer exits 0 when you close it, which does not mean the scan was clean. `Not verified` means no credential check was recorded, not that a credential is inactive. A push without a base/head range produces JSONL instead and does not create this artifact.
+
 ## Benchmark
 
 `bench/run.py` runs Basset, Gitleaks 8.30.1 and TruffleHog 3.100.1 (without remote verification) over the same seeded synthetic corpus of 52 labeled cases: plain files, Base64/hex/nested encodings, zip and `tar.gz` archives, and a Git repository with secrets in files, messages, notes, an imported branch and a merge-conflict resolution. `bench/gate.py` is the release gate and the release workflow publishes only if it passes. Results from the release workflow (Linux x86_64, corpus seed 1):
