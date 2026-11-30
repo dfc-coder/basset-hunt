@@ -8,6 +8,8 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Deserializer, Map, Value};
 
+pub(crate) mod project;
+
 pub(crate) const MAX_ARTIFACT_BYTES: u64 = 16 * 1024 * 1024;
 pub(crate) const MAX_RESULTS: usize = 1_000;
 const SARIF_VERSION: &str = "2.1.0";
