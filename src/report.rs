@@ -8,6 +8,7 @@ mod host;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 
+use host::HostClass;
 use sha2::{Digest, Sha256};
 
 pub(crate) const MAX_ENTRIES: usize = 10_000;
@@ -93,6 +94,7 @@ impl Distinct {
 /// One distinct credential. Insertion order of entries is first occurrence in scan order.
 #[derive(Debug)]
 pub(crate) struct Entry {
+    pub(crate) host: Option<HostClass>,
     pub(crate) detectors: Vec<Detector>,
     pub(crate) occurrences: u64,
     pub(crate) files: Distinct,
@@ -135,7 +137,8 @@ impl Collector {
                 return;
             }
             None => {
-                self.entries.push(Entry::new(occurrence));
+                self.entries
+                    .push(Entry::new(occurrence, host::classify(secret)));
                 self.index.insert(key, self.entries.len() - 1);
                 self.entries.len() - 1
             }
@@ -169,8 +172,9 @@ impl Collector {
 }
 
 impl Entry {
-    fn new(occurrence: &Occurrence<'_>) -> Self {
+    fn new(occurrence: &Occurrence<'_>, host: Option<HostClass>) -> Self {
         Self {
+            host,
             detectors: Vec::new(),
             occurrences: 0,
             files: Distinct::default(),
@@ -207,6 +211,88 @@ impl Entry {
         }
         self.recent.push_back(Location::new(occurrence));
     }
+}
+
+/// Makes text from scanned content safe to print: controls, line breaks and bidirectional
+/// controls become visible escapes, so they cannot start a line or reorder what is shown.
+pub(crate) fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() || is_bidi_control(c) {
+            out.extend(c.escape_unicode());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn is_bidi_control(c: char) -> bool {
+    matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// One entry as plain text. `index` is the number shown to the reader, starting at 1.
+pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
+    let mut lines = Vec::new();
+    for (i, detector) in entry.detectors.iter().enumerate() {
+        let prefix = if i == 0 {
+            format!("{index}  ")
+        } else {
+            "   ".to_owned()
+        };
+        lines.push(format!(
+            "{prefix}{}  {}",
+            escape(&detector.id),
+            escape(&detector.description)
+        ));
+    }
+    if let Some(host) = entry.host {
+        lines.push(row("Host", host.label()));
+    }
+    lines.push(row("Seen", &seen(entry)));
+    for (i, location) in entry.recent.iter().rev().enumerate() {
+        let label = if i == 0 { "Where" } else { "" };
+        lines.push(row(label, &location_text(location)));
+    }
+    lines.join("\n")
+}
+
+fn row(label: &str, value: &str) -> String {
+    format!("   {label:<11}{value}")
+}
+
+fn seen(entry: &Entry) -> String {
+    let mut parts = vec![
+        quantity(entry.occurrences, false, "occurrence"),
+        quantity(entry.files.count() as u64, entry.files.saturated(), "file"),
+    ];
+    if entry.commits.count() > 0 {
+        parts.push(quantity(
+            entry.commits.count() as u64,
+            entry.commits.saturated(),
+            "commit",
+        ));
+    }
+    parts.join(" · ")
+}
+
+fn quantity(count: u64, saturated: bool, noun: &str) -> String {
+    let plus = if saturated { "+" } else { "" };
+    let plural = if count == 1 && !saturated { "" } else { "s" };
+    format!("{count}{plus} {noun}{plural}")
+}
+
+fn location_text(location: &Location) -> String {
+    let path = escape(&location.path);
+    let mut text = match &location.entry {
+        Some(entry) => format!("{path}[{}]:{}", escape(entry), location.line),
+        None => format!("{path}:{}", location.line),
+    };
+    if let Some(revision) = &location.revision {
+        let short: String = escape(revision).chars().take(7).collect();
+        text.push_str(&format!("  ({short})"));
+    }
+    text
 }
 
 #[cfg(test)]
@@ -347,5 +433,66 @@ mod tests {
         let first = Collector::new();
         let second = Collector::new();
         assert_ne!(first.key(SECRET), second.key(SECRET));
+    }
+
+    fn url_occurrence(line: usize, revision: &str) -> Occurrence<'_> {
+        Occurrence {
+            rule_id: "kingfisher.postgres.1",
+            description: "Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)",
+            path: "compose.yaml",
+            entry: None,
+            line,
+            revision: Some(revision),
+            blob: Some(revision),
+        }
+    }
+
+    #[test]
+    fn renders_a_url_credential_without_its_parts() {
+        let url = b"postgres://appuser:Zx9fQ2mK7pLw@localhost:5432/appdb";
+        let mut collector = Collector::new();
+        collector.add(
+            url,
+            &url_occurrence(82, "71ac0bd0a1b2c3d4e5f60718293a4b5c6d7e8f90"),
+        );
+        collector.add(
+            url,
+            &url_occurrence(83, "bc25868aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+        );
+        let shown = render_entry(1, &collector.entries()[0]);
+        assert_eq!(
+            shown,
+            "1  kingfisher.postgres.1  Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)\n\
+             \x20\x20\x20Host       loopback\n\
+             \x20\x20\x20Seen       2 occurrences · 1 file · 2 commits\n\
+             \x20\x20\x20Where      compose.yaml:83  (bc25868)\n\
+             \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20compose.yaml:82  (71ac0bd)"
+        );
+    }
+
+    #[test]
+    fn hostile_names_stay_on_one_line_and_print_as_escapes() {
+        let path = "a\u{1b}[2J\n9  FAKE\u{202e}gnp\u{7f}.env";
+        let mut collector = Collector::new();
+        collector.add(
+            b"SENTINEL-credential-0002",
+            &Occurrence {
+                rule_id: "rule-h",
+                description: "Rule\rX\u{85}",
+                path,
+                entry: None,
+                line: 1,
+                revision: None,
+                blob: None,
+            },
+        );
+        let shown = render_entry(1, &collector.entries()[0]);
+        assert_eq!(
+            shown,
+            "1  rule-h  Rule\\u{d}X\\u{85}\n\
+             \x20\x20\x20Seen       1 occurrence · 1 file\n\
+             \x20\x20\x20Where      a\\u{1b}[2J\\u{a}9  FAKE\\u{202e}gnp\\u{7f}.env:1"
+        );
+        assert_eq!(escape("café · ñ"), "café · ñ");
     }
 }

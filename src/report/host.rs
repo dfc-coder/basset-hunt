@@ -15,6 +15,18 @@ pub(crate) enum HostClass {
     PublicAddress,
 }
 
+impl HostClass {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Loopback => "loopback",
+            Self::PrivateNetwork => "private network",
+            Self::SingleLabelName => "single-label name",
+            Self::PublicName => "public name",
+            Self::PublicAddress => "public address",
+        }
+    }
+}
+
 /// `None` when the credential is not `scheme://user:password@host[:port]`, or when the host is
 /// malformed or ambiguous (for example `127.1`, which some clients read as an address).
 pub(crate) fn classify(credential: &[u8]) -> Option<HostClass> {
