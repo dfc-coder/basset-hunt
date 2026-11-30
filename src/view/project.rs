@@ -67,6 +67,75 @@ pub(crate) struct Projection {
     pub(crate) occurrences: Vec<Occurrence>,
 }
 
+pub(crate) fn format_row(occurrence: &Occurrence) -> String {
+    let state = verification_label(occurrence);
+    let location = location_label(occurrence);
+    format!("{:04} [{state}] {} — {location}", occurrence.index, terminal_text(&occurrence.rule))
+}
+
+pub(crate) fn format_detail(occurrence: &Occurrence) -> String {
+    let mut lines = vec![
+        format!("Rule: {}", terminal_text(&occurrence.rule)),
+        format!("Verification: {}", verification_label(occurrence)),
+        format!("Location: {}", location_label(occurrence)),
+    ];
+    if let Some(commit) = &occurrence.commit {
+        lines.push(format!("Commit: {}", terminal_text(commit)));
+    }
+    if let Some(entry) = &occurrence.archive_entry {
+        lines.push(format!("Archive entry: {}", terminal_text(entry)));
+    }
+    if let Some(encoding) = &occurrence.encoding {
+        lines.push(format!("Encoding: {}", terminal_text(encoding)));
+    }
+    lines.join("\n")
+}
+
+fn verification_label(occurrence: &Occurrence) -> String {
+    match &occurrence.verification {
+        Some(verification) => match &verification.source {
+            Some(source) => format!("{} ({})", terminal_text(&verification.status), terminal_text(source)),
+            None => terminal_text(&verification.status),
+        },
+        None => "Not verified".to_owned(),
+    }
+}
+
+fn location_label(occurrence: &Occurrence) -> String {
+    if let Some(uri) = &occurrence.uri {
+        let mut location = terminal_text(uri);
+        if let Some(line) = occurrence.line {
+            location.push_str(&format!(":{line}"));
+            if let Some(column) = occurrence.column {
+                location.push_str(&format!(":{column}"));
+            }
+        }
+        location
+    } else if let Some(field) = &occurrence.field {
+        match occurrence.line {
+            Some(line) => format!("{}:{line}", terminal_text(field)),
+            None => terminal_text(field),
+        }
+    } else if let Some(logical) = &occurrence.logical {
+        terminal_text(logical)
+    } else {
+        "(unknown location)".to_owned()
+    }
+}
+
+/// Escape terminal controls and bidi formatting characters before adding untrusted text to a UI string.
+fn terminal_text(text: &str) -> String {
+    text.chars()
+        .map(|character| {
+            if character.is_control() || matches!(character, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}') {
+                format!(r"\u{{{:x}}}", u32::from(character))
+            } else {
+                character.to_string()
+            }
+        })
+        .collect()
+}
+
 pub(crate) fn project(report: &Report) -> Result<Projection> {
     let input = serde_json::to_vec(&report.results)?;
     let rows: Vec<Value> = serde_json::from_slice(&run_jq(input)?)
@@ -238,6 +307,9 @@ mod tests {
         assert_eq!(commit.logical.as_deref(), Some("0123456789abcdef:message"));
         assert_eq!(commit.commit.as_deref(), Some("0123456789abcdef"));
         assert!(commit.verification.is_none());
+        let detail = super::format_detail(commit);
+        assert!(detail.contains("Location: message:7"), "{detail}");
+        assert!(detail.contains("Commit: 0123456789abcdef"), "{detail}");
     }
 
     #[test]
@@ -255,6 +327,11 @@ mod tests {
         assert_eq!(projection.occurrences[1].commit.as_deref(), Some("fedcba9876543210"));
         assert_eq!(projection.occurrences[0].archive_entry.as_deref(), Some("inner/a.env"));
         assert_eq!(projection.occurrences[1].archive_entry, None);
+        assert_ne!(
+            super::format_row(&projection.occurrences[0]),
+            super::format_row(&projection.occurrences[1]),
+            "occurrence IDs keep similar rows separately selectable"
+        );
     }
 
     #[test]
@@ -276,5 +353,32 @@ mod tests {
         sentinel["properties"]["verification"] = json!(SENTINEL);
         let error = format!("{:#}", project(&report(json!([sentinel]), Some(json!(true)))).expect_err("rejected"));
         assert!(!error.contains(SENTINEL), "{error}");
+    }
+
+    #[test]
+    fn terminal_rendering_escapes_controls_and_excludes_unapproved_report_fields() {
+        if !jq_installed() {
+            return;
+        }
+        const SENTINEL: &str = "BASSET-DO-NOT-RENDER";
+        let mut result = file_result("rule\u{001b}[31m\nforged", None);
+        result["locations"][0]["physicalLocation"]["artifactLocation"]["uri"] =
+            json!("safe\npath.env\u{009b}");
+        result["message"]["text"] = json!(SENTINEL);
+        result["locations"][0]["physicalLocation"]["region"]["snippet"] = json!(SENTINEL);
+        result["partialFingerprints"]["primaryLocationLineHash"] = json!(SENTINEL);
+        result["originalUriBaseIds"] = json!({"%SRCROOT%": {"uri": SENTINEL}});
+
+        let projection = project(&report(json!([result]), Some(json!(true)))).expect("projects");
+        let row = super::format_row(&projection.occurrences[0]);
+        let detail = super::format_detail(&projection.occurrences[0]);
+        let rendered = format!("{row}\n{detail}");
+        assert!(!rendered.contains(SENTINEL), "{rendered:?}");
+        assert!(!rendered.contains('\u{001b}'), "{rendered:?}");
+        assert!(!rendered.contains('\u{009b}'), "{rendered:?}");
+        assert!(rendered.contains(r"\u{a}"), "{rendered:?}");
+        assert!(rendered.contains(r"\u{1b}"), "{rendered:?}");
+        assert!(rendered.contains(r"\u{9b}"), "{rendered:?}");
+        assert!(!row.contains('\n'), "{row:?}");
     }
 }
