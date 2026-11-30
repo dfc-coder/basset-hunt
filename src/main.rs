@@ -9,6 +9,8 @@ mod inputs;
 mod safelist;
 mod sarif;
 mod verify;
+#[allow(dead_code)] // Task 2.1 dispatches `basset view`; until then only tests call the reader.
+mod view;
 
 use std::collections::HashSet;
 use std::io::{self, BufWriter, Read, Write};
