@@ -6,7 +6,6 @@ mod git;
 #[cfg(test)]
 mod fuzz_util;
 mod inputs;
-#[cfg(test)]
 mod report;
 mod safelist;
 mod sarif;
@@ -88,7 +87,7 @@ impl From<ConfidenceLevel> for Confidence {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum OutputFormat { Auto, Jsonl, Sarif }
+enum OutputFormat { Auto, Jsonl, Text, Sarif }
 
 #[derive(Subcommand)]
 enum Source {
@@ -166,6 +165,7 @@ pub struct Audit<W> {
     field: Option<&'static str>,
     out: W,
     sarif: Option<sarif::Writer>,
+    report: Option<report::Collector>,
     baseline_writer: Option<(PathBuf, baseline::Writer)>,
     baseline_filter: Option<baseline::Filter>,
     baselined: u64,
@@ -354,7 +354,18 @@ impl<W: Write> Audit<W> {
                 field: self.field.map(str::to_owned),
                 verification,
             };
-            if let Some(sarif) = &mut self.sarif {
+            if let Some(collector) = &mut self.report {
+                collector.add(raw, &report::Occurrence {
+                    rule_id: &hit.rule_id,
+                    description: &hit.rule_description,
+                    path: loc.path,
+                    entry: self.entry.as_deref(),
+                    line,
+                    revision: loc.revision,
+                    blob: loc.blob,
+                });
+                self.emitted += 1;
+            } else if let Some(sarif) = &mut self.sarif {
                 let was_truncated = sarif.is_truncated();
                 let accepted = sarif.add(
                     &hit.rule_id,
@@ -591,6 +602,7 @@ fn run() -> Result<u8> {
         limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
         max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, field: None, out: BufWriter::new(io::stdout().lock()),
         sarif: sarif_output.then(sarif::Writer::default),
+        report: (cli.format == OutputFormat::Text).then(report::Collector::new),
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
         baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0,
     };
@@ -607,6 +619,14 @@ fn run() -> Result<u8> {
     if result.is_err() && audit.sarif.is_some() { audit.incomplete += 1; }
     if let Some(sarif) = audit.sarif.take() {
         sarif.write(&mut audit.out, audit.incomplete == 0)?;
+    }
+    if let Some(collector) = audit.report.take() {
+        let entries: Vec<String> = collector.entries().iter().enumerate()
+            .map(|(index, entry)| report::render_entry(index + 1, entry))
+            .collect();
+        if !entries.is_empty() {
+            writeln!(audit.out, "{}", entries.join("\n\n"))?;
+        }
     }
     audit.out.flush()?;
     result?;

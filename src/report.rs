@@ -100,6 +100,7 @@ pub(crate) struct Entry {
     pub(crate) files: Distinct,
     pub(crate) commits: Distinct,
     pub(crate) versions: Distinct,
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the first-seen line, task 3.2"))]
     pub(crate) first: Location,
     /// The most recent locations in scan order, oldest first.
     pub(crate) recent: VecDeque<Location>,
@@ -152,11 +153,13 @@ impl Collector {
     }
 
     /// Every occurrence added, including those that did not fit in a new entry.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the coverage header, task 2.2"))]
     pub(crate) fn occurrences(&self) -> u64 {
         self.occurrences
     }
 
     /// True when new credentials were dropped because `MAX_ENTRIES` was reached.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the coverage header, task 2.2"))]
     pub(crate) fn truncated(&self) -> bool {
         self.truncated
     }

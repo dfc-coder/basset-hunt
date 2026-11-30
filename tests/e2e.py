@@ -424,8 +424,24 @@ def format_option() -> None:
         assert view.returncode == 2 and "scan-only options" in view.stderr, view.stderr
 
 
+def text_format() -> None:
+    other = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    with tempfile.TemporaryDirectory() as tmp:
+        sample = Path(tmp) / "sample.env"
+        sample.write_text(f"TOKEN={TOKEN}\nOTHER={other}\n")
+        run = subprocess.run(
+            [BIN, "fs", str(sample), "--format", "text"], text=True, capture_output=True, env=ENV
+        )
+        assert run.returncode == 1, run.stderr
+        assert TOKEN not in run.stdout + run.stderr and other not in run.stdout + run.stderr
+        assert not run.stdout.lstrip().startswith("{"), "text format must not print JSON"
+        wheres = [line for line in run.stdout.splitlines() if line.startswith("   Where")]
+        assert len(wheres) == 2 and "sample.env:1" in wheres[0] and "sample.env:2" in wheres[1], run.stdout
+
+
 def main() -> None:
     format_option()
+    text_format()
     view_dispatch()
     startup_budget()
     binary_throughput()
