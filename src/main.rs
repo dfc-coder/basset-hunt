@@ -6,6 +6,8 @@ mod git;
 #[cfg(test)]
 mod fuzz_util;
 mod inputs;
+#[cfg(test)]
+mod report;
 mod safelist;
 mod sarif;
 mod verify;
