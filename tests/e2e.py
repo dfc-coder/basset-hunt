@@ -395,7 +395,37 @@ def view_dispatch() -> None:
     assert scan_without_view_tools.returncode == 0 and not scan_without_view_tools.stdout
 
 
+def format_option() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        sample = Path(tmp) / "sample.env"
+        sample.write_text(f"TOKEN={TOKEN}\n")
+        default = subprocess.run([BIN, "fs", str(sample)], text=True, capture_output=True, env=ENV)
+        for value in ("auto", "jsonl"):
+            explicit = subprocess.run(
+                [BIN, "fs", str(sample), "--format", value], text=True, capture_output=True, env=ENV
+            )
+            assert explicit.returncode == 1 and explicit.stdout == default.stdout, (value, explicit.stderr)
+        sarif_on_fs = subprocess.run(
+            [BIN, "fs", str(sample), "--format", "sarif"], text=True, capture_output=True, env=ENV
+        )
+        assert sarif_on_fs.returncode == 2 and "requires git-range" in sarif_on_fs.stderr, sarif_on_fs.stderr
+        assert not sarif_on_fs.stdout, "a rejected format must not print a report"
+        for command in (["records"], ["rules"], ["fingerprint"]):
+            rejected = subprocess.run(
+                [BIN, *command, "--format", "jsonl"], input="ok", text=True, capture_output=True, env=ENV
+            )
+            message = f"--format is not accepted by {command[0]}"
+            assert rejected.returncode == 2 and message in rejected.stderr, (command, rejected.stderr)
+        report = Path(tmp) / "report.sarif"
+        report.write_text("not read")
+        view = subprocess.run(
+            [BIN, "view", str(report), "--format", "jsonl"], text=True, capture_output=True, env=ENV
+        )
+        assert view.returncode == 2 and "scan-only options" in view.stderr, view.stderr
+
+
 def main() -> None:
+    format_option()
     view_dispatch()
     startup_budget()
     binary_throughput()

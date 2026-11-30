@@ -62,6 +62,9 @@ struct Cli {
     /// Lowest rule confidence that runs: `low` runs every rule, `high` only the strongest.
     #[arg(long, global = true, value_enum, default_value = "medium")]
     confidence: ConfidenceLevel,
+    /// Output format. `auto` is the default for the destination; SARIF needs `git-range`.
+    #[arg(long, global = true, value_enum, default_value = "auto")]
+    format: OutputFormat,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -85,7 +88,7 @@ impl From<ConfidenceLevel> for Confidence {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum RangeFormat { Jsonl, Sarif }
+enum OutputFormat { Auto, Jsonl, Sarif }
 
 #[derive(Subcommand)]
 enum Source {
@@ -98,8 +101,7 @@ enum Source {
     /// Scan file versions reachable from local Git refs and HEAD.
     Git { repo: PathBuf },
     /// Scan added lines between two commits in a local repository.
-    GitRange { repo: PathBuf, #[arg(long)] base: String, #[arg(long)] head: String,
-        #[arg(long, value_enum, default_value = "jsonl")] format: RangeFormat },
+    GitRange { repo: PathBuf, #[arg(long)] base: String, #[arg(long)] head: String },
     /// Scan changed files from the Git index.
     Staged { repo: PathBuf },
     /// Print the number of compiled detectors.
@@ -427,16 +429,32 @@ fn preflight_failure<T>(error: anyhow::Error, sarif_output: bool) -> Result<T> {
     Err(error)
 }
 
+/// Rejects `--format` where it has no meaning, before anything is read or scanned.
+fn check_format(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
+    let explicit = matches.value_source("format") == Some(ValueSource::CommandLine);
+    let rejecting = match cli.command {
+        Source::Records => Some("records"),
+        Source::Rules { .. } => Some("rules"),
+        Source::Fingerprint => Some("fingerprint"),
+        _ => None,
+    };
+    if let (true, Some(command)) = (explicit, rejecting) {
+        return Err(anyhow::anyhow!("--format is not accepted by {command}"));
+    }
+    if cli.format == OutputFormat::Sarif && !matches!(cli.command, Source::GitRange { .. }) {
+        return Err(anyhow::anyhow!("sarif output requires git-range"));
+    }
+    Ok(())
+}
+
 fn run() -> Result<u8> {
     let matches = Cli::command().get_matches();
     let cli = Cli::from_arg_matches(&matches)?;
-    let sarif_output = matches!(&cli.command,
-        Source::GitRange { format: RangeFormat::Sarif, .. });
     if let Source::View { file } = &cli.command {
-        const SCAN_OPTIONS: [&str; 12] = [
+        const SCAN_OPTIONS: [&str; 13] = [
             "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
             "only_verified", "verify", "max_bytes", "max_decode_depth", "max_archive_depth",
-            "rules", "confidence",
+            "rules", "confidence", "format",
         ];
         ensure!(
             !SCAN_OPTIONS.iter().any(|id| matches.value_source(id) == Some(ValueSource::CommandLine)),
@@ -445,6 +463,8 @@ fn run() -> Result<u8> {
         view::run(file)?;
         return Ok(0);
     }
+    check_format(&cli, &matches)?;
+    let sarif_output = cli.format == OutputFormat::Sarif;
     if (cli.write_baseline.is_some() || cli.baseline.is_some())
         && matches!(cli.command, Source::Fingerprint | Source::Rules { .. })
     {
@@ -580,7 +600,7 @@ fn run() -> Result<u8> {
             Location { source: "stdin", path: &name, revision: None, blob: None }, &mut audit),
         Source::Records => inputs::records(io::stdin().lock(), &mut audit),
         Source::Git { repo } => git::scan(&repo, false, &mut audit),
-        Source::GitRange { repo, base, head, .. } => git::scan_range(&repo, &base, &head, &mut audit),
+        Source::GitRange { repo, base, head } => git::scan_range(&repo, &base, &head, &mut audit),
         Source::Staged { repo } => git::scan(&repo, true, &mut audit),
         _ => unreachable!("handled before scanning"),
     };
