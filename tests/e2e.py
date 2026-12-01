@@ -301,10 +301,10 @@ def verify_flag() -> None:
     silent.close()
 
     # Families without a verifier make no request and are `unsupported`.
-    webhook = "https://hooks.slack.com/services/T01234567/B01234567/" + "a1B2c3D4e5F6g7H8i9J0k1L2"
-    rows = scan("stdin", "--verify", data=f"hook={webhook}\n", code=1)
+    app_token = "ghs_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    rows = scan("stdin", "--verify", data=f"hook={app_token}\n", code=1)
     assert rows and all(row["verification"] == {"status": "unsupported", "source": "live"} for row in rows), rows
-    scan("stdin", "--verify", "--results=verified", data=f"hook={webhook}\n", code=0)
+    scan("stdin", "--verify", "--results=verified", data=f"hook={app_token}\n", code=0)
     refused = subprocess.run([BIN, "stdin", "--results=verified"], input="x", text=True,
                              capture_output=True, env=ENV)
     assert refused.returncode == 2 and "--inventory or --verify" in refused.stderr
@@ -405,7 +405,7 @@ def view_dispatch() -> None:
 
     no_path = {**ENV, "PATH": ""}
     rules = subprocess.run([BIN, "rules"], text=True, capture_output=True, env=no_path)
-    assert rules.returncode == 0 and json.loads(rules.stdout)["catalog_rules"] >= 800, rules.stderr
+    assert rules.returncode == 0 and json.loads(rules.stdout)["catalog_rules"] >= 20, rules.stderr
     scan_without_view_tools = subprocess.run(
         [BIN, "stdin"], input="ordinary text", text=True, capture_output=True, env=no_path
     )
@@ -666,8 +666,8 @@ def verification_in_text() -> None:
         for secret in (TOKEN, other):
             assert_no_fragment(run.stdout + run.stderr, secret)
     # A family without a verifier makes no request and says so.
-    webhook = "https://hooks.slack.com/services/T01234567/B01234567/" + "a1B2c3D4e5F6g7H8i9J0k1L2"
-    run = subprocess.run([BIN, "stdin", "--format", "text", "--verify"], input=f"hook={webhook}\n",
+    app_token = "ghs_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
+    run = subprocess.run([BIN, "stdin", "--format", "text", "--verify"], input=f"token={app_token}\n",
                          text=True, capture_output=True, env=ENV)
     assert run.returncode == 1 and re.search(r"Verification +unsupported \(live\)\n", run.stdout), run.stdout
 
@@ -776,7 +776,7 @@ def baseline_in_text() -> None:
 
 
 def coverage_scope() -> None:
-    summary = scan("rules")[0]
+    summary = scan("rules", "--confidence", "high")[0]
     catalog, compiled = summary["catalog_rules"], summary["compiled_rules"]
     assert compiled < catalog, summary
 
@@ -795,12 +795,15 @@ def coverage_scope() -> None:
             not_read += ["1 special file", "1 symbolic link"]
         except (OSError, AttributeError):  # Windows: no mkfifo, symlinks need privileges
             pass
-        run = subprocess.run([BIN, "fs", str(tree), "--format", "text"], text=True, capture_output=True, env=ENV)
+        run = subprocess.run(
+            [BIN, "fs", str(tree), "--format", "text", "--confidence", "high"],
+            text=True, capture_output=True, env=ENV,
+        )
         assert run.returncode == 0, run.stderr
         lines = run.stdout.splitlines()
         assert lines[0] == "Coverage: COMPLETE · 1 document analyzed", run.stdout
         assert lines[1] == "Not read: " + " · ".join(sorted(not_read)), run.stdout
-        note = "(confidence medium or higher; --confidence low runs all)"
+        note = "(confidence high or higher; --confidence low runs all)"
         assert lines[2] == f"Rules: {compiled} of {catalog} run {note}", run.stdout
         assert lines[3] == "No credentials found." and TOKEN not in run.stdout, run.stdout
 
@@ -843,20 +846,16 @@ def main() -> None:
     summary = scan("rules")[0]
     version = subprocess.check_output([BIN, "--version"], text=True, env=ENV).split()[-1]
     assert summary["engine"] == f"basset/{version}", summary
-    assert summary["catalog_rules"] >= 800, summary
+    assert summary["catalog_rules"] >= 20, summary
     catalog = scan("rules", "--list")
     assert len(catalog) == summary["catalog_rules"]
     assert all(r["confidence"] in {"low", "medium", "high"} for r in catalog)
-    assert {r["id"]: r["confidence"] for r in catalog}["generic-api-key"] == "low"
     high_summary = scan("rules", "--confidence", "high")[0]
     assert high_summary["catalog_rules"] == summary["catalog_rules"]
     assert high_summary["compiled_rules"] < high_summary["catalog_rules"], high_summary
     assert scan("rules", "--list", "--confidence", "high") == catalog
     low_generic = "INTERNAL_API_KEY=AbCdEfGhJkLmNoPqRsTuVwXyZ1234567\n"
     scan("stdin", data=low_generic)
-    low_generic_findings = scan("stdin", "--confidence", "low", data=low_generic, code=1)
-    assert {row["detector"] for row in low_generic_findings} == {"generic-api-key"}
-    scan("stdin", "--confidence", "high", data=low_generic)
     bad_threshold = subprocess.run([BIN, "stdin", "--confidence", "all"], input=low_generic,
                                    text=True, capture_output=True, env=ENV)
     assert bad_threshold.returncode == 2 and not bad_threshold.stdout
@@ -1208,7 +1207,7 @@ def main() -> None:
 
         duplicate_rules = root / "duplicate-rules.toml"
         duplicate_rules.write_text(
-            "[[rules]]\nid = 'generic-api-key'\nregex = 'acme_internal_[A-Z0-9]{24}'\n"
+            "[[rules]]\nid = 'github.pat'\nregex = 'acme_internal_[A-Z0-9]{24}'\n"
             "keywords = ['acme_internal_']\n"
         )
         duplicate = subprocess.run(
@@ -1216,7 +1215,7 @@ def main() -> None:
             text=True, capture_output=True, env=ENV,
         )
         assert duplicate.returncode == 2 and not duplicate.stdout
-        assert "generic-api-key" in duplicate.stderr and "duplicate" in duplicate.stderr
+        assert "github.pat" in duplicate.stderr and "duplicate" in duplicate.stderr
 
         allowlist_rules = root / "global-allowlist-rules.toml"
         allowlist_rules.write_text("[allowlist]\nregexes = ['acme_internal_']\n")

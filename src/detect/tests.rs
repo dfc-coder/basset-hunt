@@ -51,32 +51,6 @@ path = '\.cfg$'
 ";
 
 #[test]
-fn unknown_confidence_is_medium_only_for_transitional_rules() {
-    let text = format!("{RULE}\nconfidence = 'legacy'\n");
-    let detector = Detector::compile(&text, Origin::Transitional, Confidence::Medium).unwrap();
-    let rule = &detector.rules()[0];
-    assert_eq!(rule.confidence, Confidence::Medium);
-    assert!(!rule.pattern.as_ref().unwrap().is_compiled());
-    assert!(
-        detector
-            .scan("test.cfg", b"other content")
-            .unwrap()
-            .is_empty()
-    );
-    assert!(!rule.pattern.as_ref().unwrap().is_compiled());
-    assert_eq!(
-        detector.scan("test.cfg", b"FIELD:ab12fc39").unwrap().len(),
-        1
-    );
-    assert!(rule.pattern.as_ref().unwrap().is_compiled());
-    let error = Detector::compile(&text, Origin::Custom, Confidence::Low)
-        .err()
-        .unwrap();
-    assert!(error.to_string().contains("local-config"));
-    assert!(format!("{error:#}").contains("confidence"));
-}
-
-#[test]
 fn literal_braces_remain_compatible_with_existing_rules() {
     let text = r"[[rules]]
 id = 'brace-fixture'
@@ -92,7 +66,7 @@ keywords = ['LABEL']
 fn listing_keeps_rules_below_the_threshold_without_scanning_them() {
     let low = RULE.replace("local-config", "low-config");
     let text = format!("{RULE}\n{low}\nconfidence = 'low'\n");
-    let detector = Detector::compile(&text, Origin::Transitional, Confidence::High).unwrap();
+    let detector = Detector::compile(&text, Origin::Custom, Confidence::High).unwrap();
     assert_eq!(detector.rules().len(), 2);
     assert_eq!(detector.rule_count(), 1);
     let hits = detector.scan("test.cfg", b"FIELD:ab12fc39").unwrap();
@@ -209,7 +183,7 @@ path = '\.cfg$'
         (result[0].secret_start_offset, result[0].secret_end_offset),
         (0, 0)
     );
-    assert!(Detector::compile(text, Origin::Transitional, Confidence::Low).is_ok());
+    assert!(Detector::compile(text, Origin::Custom, Confidence::Low).is_ok());
 }
 
 const BUNDLED_FIXTURE: &str = r"
@@ -338,70 +312,6 @@ fn bundled_examples_require_exact_spans_and_declared_overlaps() {
 }
 
 #[test]
-#[cfg(feature = "transitional")]
-fn replaced_legacy_rules_are_listed_but_not_run() {
-    let legacy = r"
-[[rules]]
-id = 'github-app-token'
-regex = 'FIELD:[0-9a-f]+'
-keywords = ['field:']
-[[rules]]
-id = 'generic-api-key'
-regex = 'SAMPLE:[0-9a-f]+'
-keywords = ['sample:']
-[[rules]]
-id = 'different'
-regex = 'FIELD:'
-keywords = ['field:']
-";
-    let first = BUNDLED_FIXTURE.replace(
-        "provider = 'sample'",
-        "provider = 'sample'\nreplaces = ['github-app-token']",
-    );
-    let generic = BUNDLED_FIXTURE
-        .replace("sample.field", "generic-api-key")
-        .replace("'sample'", "'generic-api-key'")
-        .replace("FIELD:", "SAMPLE:")
-        .replace("field:", "sample:");
-    let (detector, count) = Detector::from_catalogs(
-        Some(legacy),
-        &format!("{first}\n{generic}"),
-        Some(include_str!("../../rules/allowlist.toml")),
-        Some("[[rules]]\nid = 'custom-fixture'\nregex = 'FIELD:'\nkeywords = ['field:']\n"),
-        Confidence::Medium,
-    )
-    .unwrap();
-    assert_eq!(count, 5);
-    assert_eq!(detector.rules().len(), count + 1);
-    assert_eq!(detector.rule_count(), 4);
-    let hits = detector
-        .scan("fixture", b"FIELD:ab12fc39 SAMPLE:ab12fc39")
-        .unwrap();
-    assert_eq!(
-        hits.iter().map(|h| h.rule_id).collect::<Vec<_>>(),
-        [
-            "different",
-            "sample.field",
-            "generic-api-key",
-            "custom-fixture"
-        ]
-    );
-    assert_eq!(hits[1].replaces, ["github-app-token"]);
-    let generic_hit = &hits[2];
-    let allowed = detector
-        .scan("project/Cargo.lock", b"FIELD:ab12fc39 SAMPLE:ab12fc39")
-        .unwrap();
-    assert_eq!(
-        allowed.iter().map(|h| h.rule_id).collect::<Vec<_>>(),
-        ["different", "custom-fixture"]
-    );
-    assert_eq!(
-        (generic_hit.secret_end_offset - generic_hit.secret_start_offset),
-        8
-    );
-}
-
-#[test]
 fn allowlists_can_test_the_path_match_line_and_secret() {
     let text = format!(
         r"{RULE}
@@ -429,27 +339,6 @@ stopwords = ['CAFEBABE']
     };
     assert_eq!(lines("samples/test.cfg"), [4]);
     assert_eq!(lines("outside/test.cfg"), [1, 4]);
-}
-
-#[test]
-fn bundled_allowlist_is_scoped_to_named_rules() {
-    let second = RULE.replace("local-config", "other-local");
-    let text = format!(
-        r"
-[[allowlists]]
-paths = ['^samples/']
-targetRules = ['local-config']
-{RULE}
-{second}"
-    );
-    let detector = Detector::compile(&text, Origin::Transitional, Confidence::Medium).unwrap();
-    let hits = detector
-        .scan("samples/test.cfg", b"FIELD:ab12fc39")
-        .unwrap();
-    assert_eq!(
-        hits.iter().map(|hit| hit.rule_id).collect::<Vec<_>>(),
-        ["other-local"]
-    );
 }
 
 #[test]
@@ -509,7 +398,6 @@ fn oversized_and_pathological_rules_are_rejected_and_named() {
 #[test]
 fn every_own_rule_finishes_a_one_mebibyte_stress_input_within_budget() {
     let (detector, _) = Detector::from_catalogs(
-        None,
         include_str!(concat!(env!("OUT_DIR"), "/own-rules.toml")),
         Some(super::OWN_ALLOWLIST),
         None,

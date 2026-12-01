@@ -28,7 +28,6 @@ impl Confidence {
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(super) enum Origin {
     Custom,
-    Transitional,
     Bundled,
 }
 
@@ -178,15 +177,7 @@ pub(crate) struct Rule {
 
 pub(super) struct RulePattern {
     source: String,
-    ascii_first: bool,
     compiled: OnceLock<Result<Regex>>,
-}
-
-impl RulePattern {
-    #[cfg(test)]
-    pub(super) fn is_compiled(&self) -> bool {
-        self.compiled.get().is_some()
-    }
 }
 
 impl Rule {
@@ -197,12 +188,7 @@ impl Rule {
                 pattern
                     .compiled
                     .get_or_init(|| {
-                        let compiled = if pattern.ascii_first {
-                            compile_pattern(&pattern.source, "regex", false)
-                                .or_else(|_| compile_pattern(&pattern.source, "regex", true))?
-                        } else {
-                            compile_pattern(&pattern.source, "regex", true)?
-                        };
+                        let compiled = compile_pattern(&pattern.source, "regex", true)?;
                         ensure!(
                             self.secret_group < compiled.captures_len(),
                             "secretGroup is not a capture group"
@@ -398,7 +384,6 @@ impl RuleSpec {
             Some("medium") => Confidence::Medium,
             Some("high") => Confidence::High,
             None if origin != Origin::Bundled => Confidence::High,
-            _ if origin == Origin::Transitional => Confidence::Medium,
             _ => bail!("invalid or missing confidence"),
         };
         ensure!(
@@ -436,7 +421,6 @@ impl RuleSpec {
             },
             pattern: self.regex.map(|source| RulePattern {
                 source,
-                ascii_first: origin == Origin::Transitional && !self.keywords.is_empty(),
                 compiled: OnceLock::new(),
             }),
             path,
@@ -446,10 +430,8 @@ impl RuleSpec {
             confidence,
             allowlists,
         };
-        // User rules must fail before scanning. The keywordless set also needs compiled patterns.
-        if origin != Origin::Transitional || rule.keywords.is_empty() {
-            rule.regex()?;
-        }
+        // Rules must fail before scanning.
+        rule.regex()?;
         Ok(rule)
     }
 }
@@ -491,7 +473,7 @@ pub(super) fn load(text: &str, origin: Origin) -> Result<(Vec<Rule>, Vec<Allowli
 #[cfg(test)]
 pub(super) fn check_examples(text: &str, global: Option<&str>) -> Result<()> {
     use std::collections::BTreeSet;
-    let (detector, _) = super::Detector::from_catalogs(None, text, global, None, Confidence::Low)?;
+    let (detector, _) = super::Detector::from_catalogs(text, global, None, Confidence::Low)?;
     let catalog: RuleFile =
         toml::from_str(text).map_err(|_| anyhow::anyhow!("invalid rule TOML"))?;
     for rule in catalog.rules {
