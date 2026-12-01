@@ -38,8 +38,20 @@ fn assert_patterns(compiled: Option<&str>, raw: Option<&str>, field: &str) {
 fn assert_catalog_structure(detector: &Detector) {
     let source: Value = toml::from_str(BUNDLED_RULES).unwrap();
     let rules = list(&source, "rules");
+    let released = super::rules::ReleasedIds::load().unwrap();
     assert_eq!(detector.rules().len(), rules.len());
     for (rule, spec) in detector.rules().iter().zip(rules) {
+        assert!(
+            released.providers.contains_key(&rule.id),
+            "missing released ID {:?}",
+            rule.id
+        );
+        assert_eq!(
+            released.verification.get(&rule.id).map(String::as_str),
+            crate::verify::provider_for_rule(&rule.id),
+            "route changed for {:?}",
+            rule.id
+        );
         assert_eq!(Some(rule.id.as_str()), text(spec, "id"));
         assert_eq!(rule.description, text(spec, "description").unwrap_or(""));
         assert_eq!(
@@ -81,7 +93,7 @@ fn assert_catalog_structure(detector: &Detector) {
         );
         assert_allowlists(&rule.allowlists, spec);
     }
-    assert_allowlists(&detector.allowlists, &source);
+    assert_allowlists(&detector.allowlists[Origin::Transitional as usize], &source);
 }
 
 fn assert_allowlists(compiled: &[super::Allowlist], spec: &Value) {

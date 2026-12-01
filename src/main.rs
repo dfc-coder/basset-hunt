@@ -328,7 +328,8 @@ impl<W: Write> Audit<W> {
                 continue;
             }
             if let Some(baseline) = &self.baseline_filter {
-                if baseline.contains(hit.rule_id, loc.path, entry, line, column)? {
+                let ids = std::iter::once(hit.rule_id).chain(hit.replaces.iter().map(String::as_str));
+                if baseline.contains_any(ids, loc.path, entry, line, column)? {
                     self.baselined += 1;
                     continue;
                 }

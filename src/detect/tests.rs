@@ -212,9 +212,7 @@ path = '\.cfg$'
     assert!(Detector::compile(text, Origin::Transitional, Confidence::Low).is_ok());
 }
 
-#[test]
-fn bundled_metadata_rejects_unverifiable_examples() {
-    let valid = r"
+const BUNDLED_FIXTURE: &str = r"
 [[rules]]
 id = 'sample.field'
 provider = 'sample'
@@ -224,6 +222,7 @@ secretGroup = 1
 confidence = 'high'
 keywords = ['field:']
 source = 'https://example.invalid/docs/configuration'
+informed_by = ['sample-reference']
 
 [[rules.positives]]
 before = 'FIELD:'
@@ -237,7 +236,17 @@ text = ['FIELD:', 'Z']
 [[rules.negatives]]
 text = ['FIELD:', '[unset]']
 ";
+
+#[test]
+fn bundled_metadata_rejects_unverifiable_examples() {
+    let valid = BUNDLED_FIXTURE;
     Detector::compile(valid, Origin::Bundled, Confidence::Medium).unwrap();
+    let reused = valid.replace("sample.field", "generic-api-key");
+    let error = Detector::compile(&reused, Origin::Bundled, Confidence::Medium)
+        .err()
+        .unwrap();
+    assert!(format!("{error:#}").contains("generic-api-key"));
+    assert!(format!("{error:#}").contains("released ID belongs"));
     for (text, expected) in [
         (
             valid.replace(
@@ -245,6 +254,10 @@ text = ['FIELD:', '[unset]']
                 "http://example.invalid",
             ),
             "source",
+        ),
+        (
+            valid.replace("informed_by = ['sample-reference']", ""),
+            "informed_by",
         ),
         (
             valid.replace("[[rules.positives]]", "[[rules.other]]"),
@@ -262,6 +275,20 @@ text = ['FIELD:', '[unset]']
         (valid.replace("'field:'", "'absent'"), "keyword"),
         (valid.replace("'field:'", "'fi'"), "keyword"),
         (valid.replace("confidence = 'high'", ""), "confidence"),
+        (
+            valid.replace(
+                "provider = 'sample'",
+                "provider = 'sample'\nreplaces = ['github-pat', 'github-app-token']",
+            ),
+            "verifiability",
+        ),
+        (
+            valid.replace(
+                "provider = 'sample'",
+                "provider = 'sample'\nreplaces = ['no-such-released-id']",
+            ),
+            "unknown released ID",
+        ),
         (format!("{valid}\n{valid}"), "duplicate"),
     ] {
         let err = Detector::compile(&text, Origin::Bundled, Confidence::Medium)
@@ -273,6 +300,105 @@ text = ['FIELD:', '[unset]']
             "{error}"
         );
     }
+}
+
+#[test]
+fn bundled_examples_require_exact_spans_and_declared_overlaps() {
+    use super::rules::check_examples;
+
+    check_examples(BUNDLED_FIXTURE, None).unwrap();
+    let overlap = format!(
+        "{BUNDLED_FIXTURE}\n{}",
+        BUNDLED_FIXTURE.replace("sample.field", "sample.overlap")
+    );
+    for (catalog, expected) in [
+        (
+            BUNDLED_FIXTURE.replace("[0-9a-f]+", "[a-f]+"),
+            "secret span",
+        ),
+        (
+            BUNDLED_FIXTURE.replace("secretGroup = 1", "secretGroup = 0"),
+            "secret span",
+        ),
+        (BUNDLED_FIXTURE.replace("'Z'", "'ab12', 'fc39'"), "negative"),
+        (overlap, "sample.overlap"),
+    ] {
+        let error = check_examples(&catalog, None).unwrap_err().to_string();
+        assert!(
+            error.contains("sample.field") && error.contains(expected),
+            "{error}"
+        );
+        assert!(!error.contains("ab12fc39"));
+    }
+    check_examples(
+        include_str!(concat!(env!("OUT_DIR"), "/own-rules.toml")),
+        Some(super::OWN_ALLOWLIST),
+    )
+    .unwrap();
+}
+
+#[test]
+#[cfg(feature = "transitional")]
+fn replaced_legacy_rules_are_listed_but_not_run() {
+    let legacy = r"
+[[rules]]
+id = 'github-app-token'
+regex = 'FIELD:[0-9a-f]+'
+keywords = ['field:']
+[[rules]]
+id = 'generic-api-key'
+regex = 'SAMPLE:[0-9a-f]+'
+keywords = ['sample:']
+[[rules]]
+id = 'different'
+regex = 'FIELD:'
+keywords = ['field:']
+";
+    let first = BUNDLED_FIXTURE.replace(
+        "provider = 'sample'",
+        "provider = 'sample'\nreplaces = ['github-app-token']",
+    );
+    let generic = BUNDLED_FIXTURE
+        .replace("sample.field", "generic-api-key")
+        .replace("'sample'", "'generic-api-key'")
+        .replace("FIELD:", "SAMPLE:")
+        .replace("field:", "sample:");
+    let (detector, count) = Detector::from_catalogs(
+        Some(legacy),
+        &format!("{first}\n{generic}"),
+        Some(include_str!("../../rules/allowlist.toml")),
+        Some("[[rules]]\nid = 'custom-fixture'\nregex = 'FIELD:'\nkeywords = ['field:']\n"),
+        Confidence::Medium,
+    )
+    .unwrap();
+    assert_eq!(count, 5);
+    assert_eq!(detector.rules().len(), count + 1);
+    assert_eq!(detector.rule_count(), 4);
+    let hits = detector
+        .scan("fixture", b"FIELD:ab12fc39 SAMPLE:ab12fc39")
+        .unwrap();
+    assert_eq!(
+        hits.iter().map(|h| h.rule_id).collect::<Vec<_>>(),
+        [
+            "different",
+            "sample.field",
+            "generic-api-key",
+            "custom-fixture"
+        ]
+    );
+    assert_eq!(hits[1].replaces, ["github-app-token"]);
+    let generic_hit = &hits[2];
+    let allowed = detector
+        .scan("project/Cargo.lock", b"FIELD:ab12fc39 SAMPLE:ab12fc39")
+        .unwrap();
+    assert_eq!(
+        allowed.iter().map(|h| h.rule_id).collect::<Vec<_>>(),
+        ["different", "custom-fixture"]
+    );
+    assert_eq!(
+        (generic_hit.secret_end_offset - generic_hit.secret_start_offset),
+        8
+    );
 }
 
 #[test]
@@ -367,4 +493,45 @@ keywords = ['block']
         &input[hit.secret_start_offset..hit.secret_end_offset],
         b"first\r\nsecond"
     );
+}
+
+#[test]
+fn oversized_and_pathological_rules_are_rejected_and_named() {
+    let oversized = BUNDLED_FIXTURE.replace("FIELD:([0-9a-f]+)", r"\w{10000000}");
+    let error = Detector::compile(&oversized, Origin::Bundled, Confidence::Medium)
+        .err()
+        .unwrap();
+    let message = format!("{error:#}");
+    assert!(message.contains("sample.field"), "{message}");
+    assert!(!message.contains(r"\w{10000000}"), "{message}");
+}
+
+#[test]
+fn every_own_rule_finishes_a_one_mebibyte_stress_input_within_budget() {
+    let (detector, _) = Detector::from_catalogs(
+        None,
+        include_str!(concat!(env!("OUT_DIR"), "/own-rules.toml")),
+        Some(super::OWN_ALLOWLIST),
+        None,
+        Confidence::Low,
+    )
+    .unwrap();
+    let stress = [
+        vec![b'a'; 1 << 20],
+        [b"FIELD:".as_slice(), &vec![b'9'; (1 << 20) - 6]].concat(),
+    ];
+    for rule in detector.rules() {
+        let Some(pattern) = rule.regex().unwrap() else {
+            continue;
+        };
+        for input in &stress {
+            let start = std::time::Instant::now();
+            let _ = pattern.captures_iter(input).count();
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(10),
+                "rule {:?} exceeded its budget",
+                rule.id
+            );
+        }
+    }
 }

@@ -47,7 +47,7 @@ jobs:
       - name: Smoke test
         shell: bash
         run: |
-          target/release/basset${{ matrix.exe }} rules | python3 -c "import json,sys; n=json.load(sys.stdin)['compiled_rules']; assert n >= 800, n"
+          target/release/basset${{ matrix.exe }} rules | python3 -c "import json,sys; n=json.load(sys.stdin)['catalog_rules']; assert n >= 800, n"
       - name: Package with checksum
         shell: bash
         env:

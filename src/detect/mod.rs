@@ -17,12 +17,15 @@ use regex::bytes::{RegexSet, RegexSetBuilder};
 use position::positions;
 pub(crate) use rules::Confidence;
 use rules::Origin;
+
+const OWN_ALLOWLIST: &str = include_str!("../../rules/allowlist.toml");
 use rules::{Allowlist, Condition, Rule, Target};
 
 #[derive(Debug, PartialEq)]
 pub(crate) struct Finding<'a> {
     pub(crate) rule_id: &'a str,
     pub(crate) rule_description: &'a str,
+    pub(crate) replaces: &'a [String],
     pub(crate) secret_start_offset: usize,
     pub(crate) secret_end_offset: usize,
     pub(crate) line: usize,
@@ -35,7 +38,7 @@ pub(crate) struct Finding<'a> {
 
 pub(crate) struct Detector {
     rules: Vec<Rule>,
-    allowlists: Vec<Allowlist>,
+    allowlists: [Vec<Allowlist>; 3],
     keywords: Option<AhoCorasick>,
     keyword_rules: Vec<Vec<usize>>,
     fallback: RegexSet,
@@ -50,21 +53,50 @@ impl Detector {
         threshold: Confidence,
     ) -> Result<(Self, usize)> {
         #[cfg(feature = "transitional")]
-        let (text, origin, minimum) = (
-            secrets_scanner::rules::BUNDLED_RULES,
-            Origin::Transitional,
-            800,
-        );
+        let (legacy, minimum) = (Some(secrets_scanner::rules::BUNDLED_RULES), 800);
         #[cfg(not(feature = "transitional"))]
-        let (text, origin, minimum) = (
-            include_str!(concat!(env!("OUT_DIR"), "/own-rules.toml")),
-            Origin::Bundled,
-            1,
-        );
-        let (mut bundled, allowlists) =
-            rules::load(text, origin).context("invalid bundled detector catalog")?;
-        let count = bundled.len();
+        let (legacy, minimum) = (None, 1);
+        let own = include_str!(concat!(env!("OUT_DIR"), "/own-rules.toml"));
+        let (detector, count) =
+            Self::from_catalogs(legacy, own, Some(OWN_ALLOWLIST), custom, threshold)?;
         ensure!(count >= minimum, "catalog contains only {count} rules");
+        Ok((detector, count))
+    }
+
+    fn from_catalogs(
+        legacy: Option<&str>,
+        own: &str,
+        own_global: Option<&str>,
+        custom: Option<&str>,
+        threshold: Confidence,
+    ) -> Result<(Self, usize)> {
+        let (mut bundled, legacy_allowlists) = legacy
+            .map(|text| rules::load(text, Origin::Transitional))
+            .transpose()
+            .context("invalid transitional catalog")?
+            .unwrap_or_default();
+        let (own, mut own_allowlists) =
+            rules::load(own, Origin::Bundled).context("invalid bundled detector catalog")?;
+        if let Some(text) = own_global {
+            let (extra_rules, global) =
+                rules::load(text, Origin::Bundled).context("invalid bundled allowlist")?;
+            ensure!(
+                extra_rules.is_empty(),
+                "bundled allowlist must not contain rules"
+            );
+            own_allowlists.extend(global);
+        }
+        let disabled: HashSet<_> = own
+            .iter()
+            .flat_map(|rule| {
+                std::iter::once(rule.id.as_str()).chain(rule.replaces.iter().map(String::as_str))
+            })
+            .collect();
+        for rule in &mut bundled {
+            rule.enabled = !disabled.contains(rule.id.as_str());
+        }
+        bundled.extend(own);
+        let count = bundled.len();
         if let Some(text) = custom {
             let (extra, _) = rules::load(text, Origin::Custom).context("invalid custom rules")?;
             let ids: HashSet<_> = bundled.iter().map(|rule| rule.id.as_str()).collect();
@@ -73,18 +105,21 @@ impl Detector {
             }
             bundled.extend(extra);
         }
+        let allowlists = [Vec::new(), legacy_allowlists, own_allowlists];
         Ok((Self::from_rules(bundled, allowlists, threshold)?, count))
     }
 
     #[cfg(test)]
     fn compile(text: &str, origin: Origin, threshold: Confidence) -> Result<Self> {
-        let (rules, allowlists) = rules::load(text, origin)?;
+        let (rules, global) = rules::load(text, origin)?;
+        let mut allowlists: [Vec<Allowlist>; 3] = Default::default();
+        allowlists[origin as usize] = global;
         Self::from_rules(rules, allowlists, threshold)
     }
 
     fn from_rules(
         rules: Vec<Rule>,
-        allowlists: Vec<Allowlist>,
+        allowlists: [Vec<Allowlist>; 3],
         threshold: Confidence,
     ) -> Result<Self> {
         let mut patterns = Vec::new();
@@ -95,7 +130,7 @@ impl Detector {
         let mut path_rules = Vec::new();
         let mut keyed_rules = Vec::new();
         for (i, rule) in rules.iter().enumerate() {
-            if rule.confidence < threshold {
+            if !rule.enabled || rule.confidence < threshold {
                 continue;
             }
             if rule.pattern.is_none() {
@@ -197,7 +232,7 @@ impl Detector {
             let mut allowlists: Vec<_> = rule
                 .allowlists
                 .iter()
-                .chain(&self.allowlists)
+                .chain(&self.allowlists[rule.origin as usize])
                 .map(|list| (list, None))
                 .collect();
             let mut allowed = |whole, secret, start| {
@@ -240,6 +275,7 @@ impl Detector {
                 Finding {
                     rule_id: &rule.id,
                     rule_description: &rule.description,
+                    replaces: &rule.replaces,
                     secret_start_offset: secret.start,
                     secret_end_offset: secret.end,
                     line: start.line,

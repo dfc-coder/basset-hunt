@@ -104,19 +104,24 @@ impl Filter {
         Ok(Self { entries })
     }
 
-    pub(crate) fn contains(
+    pub(crate) fn contains_any<'a>(
         &self,
-        rule: &str,
+        rules: impl IntoIterator<Item = &'a str>,
         path: &str,
         entry: Option<&str>,
         line: usize,
         column: usize,
     ) -> Result<bool> {
-        let entry = Entry {
-            rule: rule.to_owned(),
-            location_fingerprint: location_fingerprint(rule, path, entry, line, column)?,
-        };
-        Ok(self.entries.contains(&entry))
+        for rule in rules {
+            let candidate = Entry {
+                rule: rule.to_owned(),
+                location_fingerprint: location_fingerprint(rule, path, entry, line, column)?,
+            };
+            if self.entries.contains(&candidate) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 }
 
@@ -144,6 +149,26 @@ impl Writer {
         let bytes = serde_json::to_vec_pretty(&document)?;
         write_atomically(path, &bytes)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn former_rule_only_matches_at_the_original_location() {
+    let mut writer = Writer::default();
+    writer.add("old-rule", "config.ini", None, 5, 7).unwrap();
+    let filter = Filter {
+        entries: writer.entries,
+    };
+    assert!(
+        filter
+            .contains_any(["new.rule", "old-rule"], "config.ini", None, 5, 7)
+            .unwrap()
+    );
+    assert!(
+        !filter
+            .contains_any(["new.rule", "old-rule"], "config.ini", None, 5, 8)
+            .unwrap()
+    );
 }
 
 fn write_atomically(path: &Path, bytes: &[u8]) -> Result<()> {

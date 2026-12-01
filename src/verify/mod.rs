@@ -61,6 +61,26 @@ struct Route {
     verifier: Box<dyn Verifier>,
 }
 
+type RouteDefinition = (&'static str, fn(&str) -> bool, fn(&Rc<Http>) -> Box<dyn Verifier>);
+
+// The matcher used for catalog validation is the same one that controls network routing.
+const LIVE_ROUTES: &[RouteDefinition] = &[
+    ("github", providers::github_pat, |http| Box::new(providers::github(http, "https://api.github.com"))),
+    ("gitlab", providers::gitlab_pat, |http| Box::new(providers::gitlab(http, "https://gitlab.com"))),
+    ("slack", providers::slack_token, |http| Box::new(providers::slack(http, "https://slack.com"))),
+    ("stripe", providers::stripe_key, |http| Box::new(providers::stripe(http, "https://api.stripe.com"))),
+    ("openai", providers::openai_key, |http| Box::new(providers::openai(http, "https://api.openai.com"))),
+    ("anthropic", providers::anthropic_key, |http| Box::new(providers::anthropic(http, "https://api.anthropic.com"))),
+    ("google", providers::google_key, |http| Box::new(providers::google(http, "https://generativelanguage.googleapis.com"))),
+    ("npm", providers::npm_token, |http| Box::new(providers::npm(http, "https://registry.npmjs.org"))),
+    ("azure", providers::azure_devops_pat, |http| Box::new(providers::azure_devops(http, "https://app.vssps.visualstudio.com"))),
+    ("aws", aws::aws_access_token, |http| Box::new(aws::sts(http, "https://sts.amazonaws.com"))),
+];
+
+pub(crate) fn provider_for_rule(rule: &str) -> Option<&'static str> {
+    LIVE_ROUTES.iter().find(|(_, matches, _)| matches(rule)).map(|(name, _, _)| *name)
+}
+
 /// Routes findings to their provider's verifier and remembers answers for this run.
 pub(crate) struct Engine {
     routes: Vec<Route>,
@@ -72,58 +92,11 @@ impl Engine {
     /// The live verifiers, each pinned to its provider's official HTTPS host.
     pub(crate) fn new() -> Self {
         let http = Rc::new(Http::new());
-        Self::with_routes(vec![
-            Route {
-                provider: "github",
-                matches: providers::github_pat,
-                verifier: Box::new(providers::github(&http, "https://api.github.com")),
-            },
-            Route {
-                provider: "gitlab",
-                matches: providers::gitlab_pat,
-                verifier: Box::new(providers::gitlab(&http, "https://gitlab.com")),
-            },
-            Route {
-                provider: "slack",
-                matches: providers::slack_token,
-                verifier: Box::new(providers::slack(&http, "https://slack.com")),
-            },
-            Route {
-                provider: "stripe",
-                matches: providers::stripe_key,
-                verifier: Box::new(providers::stripe(&http, "https://api.stripe.com")),
-            },
-            Route {
-                provider: "openai",
-                matches: providers::openai_key,
-                verifier: Box::new(providers::openai(&http, "https://api.openai.com")),
-            },
-            Route {
-                provider: "anthropic",
-                matches: providers::anthropic_key,
-                verifier: Box::new(providers::anthropic(&http, "https://api.anthropic.com")),
-            },
-            Route {
-                provider: "google",
-                matches: providers::google_key,
-                verifier: Box::new(providers::google(&http, "https://generativelanguage.googleapis.com")),
-            },
-            Route {
-                provider: "npm",
-                matches: providers::npm_token,
-                verifier: Box::new(providers::npm(&http, "https://registry.npmjs.org")),
-            },
-            Route {
-                provider: "azure",
-                matches: providers::azure_devops_pat,
-                verifier: Box::new(providers::azure_devops(&http, "https://app.vssps.visualstudio.com")),
-            },
-            Route {
-                provider: "aws",
-                matches: aws::aws_access_token,
-                verifier: Box::new(aws::sts(&http, "https://sts.amazonaws.com")),
-            },
-        ])
+        Self::with_routes(LIVE_ROUTES.iter().map(|&(provider, matches, build)| Route {
+            provider,
+            matches,
+            verifier: build(&http),
+        }).collect())
     }
 
     fn with_routes(routes: Vec<Route>) -> Self {

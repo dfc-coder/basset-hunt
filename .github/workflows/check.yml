@@ -31,12 +31,16 @@ jobs:
       - run: python3 tests/test_eval_sources.py
       - run: python3 tests/test_families.py
       - run: python3 bench/families.py
+      - run: python3 tests/test_provenance.py
+      - run: python3 bench/provenance.py
       - run: python3 tests/test_eval_labels.py
       - run: python3 tests/test_eval.py
       - run: python3 tests/test_eval_vectors.py
       - run: python3 bench/eval_vectors.py
-      - name: Evaluation fixtures hold no secret in one piece
-        run: target/release/basset fs bench/eval --format jsonl
+      - name: Rule and evaluation fixtures hold no secret in one piece
+        run: |
+          target/release/basset fs rules --format jsonl
+          target/release/basset fs bench/eval --format jsonl
       - run: python3 bench/eval_sources.py
       - run: python3 tests/test_action.py
       - run: python3 tests/e2e.py target/release/basset

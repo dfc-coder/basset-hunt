@@ -1,7 +1,10 @@
 use anyhow::{Context, Result, bail, ensure};
 use regex::bytes::{Regex, RegexBuilder};
 use serde::Deserialize;
-use std::{collections::HashSet, sync::OnceLock};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::OnceLock,
+};
 
 pub(super) const PATTERN_SIZE_LIMIT: usize = 100 * 1024 * 1024;
 
@@ -74,6 +77,8 @@ struct RuleSpec {
     source: Option<String>,
     replaces: Vec<String>,
     checksum: Option<String>,
+    #[serde(rename = "informed_by")]
+    informed_by: Vec<String>,
     positives: Vec<Positive>,
     negatives: Vec<Negative>,
 }
@@ -84,11 +89,27 @@ struct Positive {
     secret: Vec<String>,
     after: String,
     fires: Vec<String>,
+    #[cfg(test)]
+    #[serde(default)]
+    path: String,
+}
+
+impl Positive {
+    fn bytes(&self) -> Vec<u8> {
+        std::iter::once(&self.before)
+            .chain(&self.secret)
+            .chain(std::iter::once(&self.after))
+            .flat_map(|part| part.bytes())
+            .collect()
+    }
 }
 
 #[derive(Deserialize)]
 struct Negative {
     text: Vec<String>,
+    #[cfg(test)]
+    #[serde(default)]
+    path: String,
 }
 
 #[derive(Default, Deserialize)]
@@ -99,9 +120,53 @@ struct RuleFile {
     allowlists: Option<Vec<AllowlistSpec>>,
 }
 
+#[derive(Deserialize)]
+pub(super) struct ReleasedIds {
+    schema: u32,
+    pub(super) providers: HashMap<String, String>,
+    pub(super) verification: HashMap<String, String>,
+}
+
+impl ReleasedIds {
+    pub(super) fn load() -> Result<Self> {
+        let ids: Self = toml::from_str(include_str!("../../rules/released-ids.toml"))
+            .map_err(|_| anyhow::anyhow!("invalid released ID registry"))?;
+        ensure!(ids.schema == 1, "invalid released ID registry schema");
+        Ok(ids)
+    }
+
+    fn validate(&self, spec: &RuleSpec) -> Result<()> {
+        let route = crate::verify::provider_for_rule(&spec.id);
+        if let Some(provider) = self.providers.get(&spec.id) {
+            ensure!(
+                spec.provider.as_ref() == Some(provider),
+                "released ID belongs to provider {provider:?}"
+            );
+            ensure!(
+                route == self.verification.get(&spec.id).map(String::as_str),
+                "released ID changed verifiability or verification provider"
+            );
+        }
+        for former in &spec.replaces {
+            ensure!(
+                self.providers.contains_key(former),
+                "unknown released ID {former:?} in replaces"
+            );
+            ensure!(
+                route == self.verification.get(former).map(String::as_str),
+                "replaces {former:?} with different verifiability or verification provider"
+            );
+        }
+        Ok(())
+    }
+}
+
 pub(crate) struct Rule {
     pub(crate) id: String,
     pub(crate) description: String,
+    pub(super) origin: Origin,
+    pub(super) enabled: bool,
+    pub(super) replaces: Vec<String>,
     pub(super) pattern: Option<RulePattern>,
     pub(super) path: Option<Regex>,
     pub(super) keywords: Vec<String>,
@@ -284,6 +349,10 @@ impl RuleSpec {
             "expected at least two nonempty negative examples"
         );
         ensure!(
+            !self.informed_by.is_empty() && self.informed_by.iter().all(|id| !id.trim().is_empty()),
+            "expected informed_by naming the reference rules read"
+        );
+        ensure!(
             self.checksum
                 .as_ref()
                 .is_none_or(|value| !value.trim().is_empty()),
@@ -309,12 +378,7 @@ impl RuleSpec {
             .map_err(|_| anyhow::anyhow!("invalid keyword index"))?;
         let mut seen = HashSet::new();
         for example in &self.positives {
-            let bytes = [
-                example.before.as_bytes(),
-                example.secret.concat().as_bytes(),
-                example.after.as_bytes(),
-            ]
-            .concat();
+            let bytes = example.bytes();
             seen.extend(
                 keywords
                     .find_overlapping_iter(&bytes)
@@ -328,7 +392,7 @@ impl RuleSpec {
         Ok(())
     }
 
-    fn compile(self, origin: Origin) -> Result<Rule> {
+    fn compile(self, origin: Origin, released: Option<&ReleasedIds>) -> Result<Rule> {
         let confidence = match self.confidence.as_deref() {
             Some("low") => Confidence::Low,
             Some("medium") => Confidence::Medium,
@@ -341,8 +405,9 @@ impl RuleSpec {
             self.keywords.iter().all(|keyword| !keyword.is_empty()),
             "empty keyword"
         );
-        if origin == Origin::Bundled {
+        if let Some(released) = released {
             self.validate_bundled()?;
+            released.validate(&self)?;
         }
         let path = self
             .path
@@ -362,6 +427,13 @@ impl RuleSpec {
         let rule = Rule {
             id: self.id,
             description: self.description,
+            origin,
+            enabled: true,
+            replaces: if origin == Origin::Bundled {
+                self.replaces
+            } else {
+                Vec::new()
+            },
             pattern: self.regex.map(|source| RulePattern {
                 source,
                 ascii_first: origin == Origin::Transitional && !self.keywords.is_empty(),
@@ -388,6 +460,9 @@ pub(super) fn load(text: &str, origin: Origin) -> Result<(Vec<Rule>, Vec<Allowli
         origin != Origin::Custom || (file.allowlist.is_none() && file.allowlists.is_none()),
         "custom files cannot declare global allowlists"
     );
+    let released = (origin == Origin::Bundled && !file.rules.is_empty())
+        .then(ReleasedIds::load)
+        .transpose()?;
     let mut ids = HashSet::new();
     let mut rules = Vec::new();
     for spec in file.rules {
@@ -399,7 +474,7 @@ pub(super) fn load(text: &str, origin: Origin) -> Result<(Vec<Rule>, Vec<Allowli
         );
         let id = spec.id.clone();
         rules.push(
-            spec.compile(origin)
+            spec.compile(origin, released.as_ref())
                 .with_context(|| format!("rule {id:?}"))?,
         );
     }
@@ -411,4 +486,48 @@ pub(super) fn load(text: &str, origin: Origin) -> Result<(Vec<Rule>, Vec<Allowli
         .collect::<Result<_>>()
         .context("global allowlists")?;
     Ok((rules, allowlists))
+}
+
+#[cfg(test)]
+pub(super) fn check_examples(text: &str, global: Option<&str>) -> Result<()> {
+    use std::collections::BTreeSet;
+    let (detector, _) = super::Detector::from_catalogs(None, text, global, None, Confidence::Low)?;
+    let catalog: RuleFile =
+        toml::from_str(text).map_err(|_| anyhow::anyhow!("invalid rule TOML"))?;
+    for rule in catalog.rules {
+        for (index, example) in rule.positives.iter().enumerate() {
+            let bytes = example.bytes();
+            let hits = detector.scan(&example.path, &bytes)?;
+            let start = example.before.len();
+            let end = bytes.len() - example.after.len();
+            ensure!(
+                hits.iter().any(|hit| hit.rule_id == rule.id
+                    && (hit.secret_start_offset, hit.secret_end_offset) == (start, end)),
+                "rule {:?} positive {} did not report the exact secret span",
+                rule.id,
+                index + 1
+            );
+            let actual: BTreeSet<_> = hits.iter().map(|hit| hit.rule_id).collect();
+            let expected: BTreeSet<_> = example.fires.iter().map(String::as_str).collect();
+            ensure!(
+                actual == expected,
+                "rule {:?} positive {} expected rules {expected:?}, fired {actual:?}",
+                rule.id,
+                index + 1
+            );
+        }
+        for (index, example) in rule.negatives.iter().enumerate() {
+            let bytes = example.text.concat();
+            ensure!(
+                !detector
+                    .scan(&example.path, bytes.as_bytes())?
+                    .iter()
+                    .any(|hit| hit.rule_id == rule.id),
+                "rule {:?} matched negative {}",
+                rule.id,
+                index + 1
+            );
+        }
+    }
+    Ok(())
 }
