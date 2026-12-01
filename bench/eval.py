@@ -6,11 +6,28 @@ document and counts as detected when a finding starts between the beginning of i
 of its secret. Basset reports only where a finding starts, so this is the strictest attribution the
 output allows. Vectors written by this project (`internal-regression`) are counted and never scored.
 """
+import argparse
+import collections
 import json
+import os
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
+import eval_labels
 import eval_vectors
+import families as family_manifest
+import noise
+
+SCHEMA = 1
+LIMITS = (
+    "Vectors written by providers test format recognition, not realism: a provider's example value may be one "
+    "a scanner should ignore.",
+    "Noise counts are alerts on public repositories, not confirmed credentials.",
+    "Precision covers the labeled findings only; a finding without a label counts as a false positive.",
+    "Vectors this project wrote are internal regression checks and never count toward acceptance.",
+)
 
 OK_EXIT_CODES = (0, 1)  # 1 means findings were reported; 2 means the scan was incomplete.
 
@@ -61,3 +78,94 @@ def recall(binary, vectors_by_family):
             scoring[family] = {"vectors": row["vectors"], "detected": row["detected"],
                                "recall": round(row["detected"] / row["vectors"], 4), "missed": row["missed"]}
     return {"scoring": scoring, "internal_regression": internal}
+
+
+def run(binary, *args, cwd=None):
+    done = subprocess.run([binary, *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8")
+    if done.returncode not in OK_EXIT_CODES:
+        sys.exit(f"{binary} {args[0]} exited {done.returncode}")
+    return done.stdout
+
+
+def rule_ids(binary):
+    return [json.loads(line)["id"] for line in run(binary, "rules", "--list").splitlines() if line.strip()]
+
+
+def long_tail(previous, current):
+    """Rules the previous release had that the current catalog lacks. Information only; it never gates."""
+    return {"previous_rules": len(set(previous)), "lost": sorted(set(previous) - set(current))}
+
+
+def scan_findings(binary, repository, work):
+    """Findings of the binary on a repository, as dicts with the rule, path and line only."""
+    argv = ("fs", ".") if repository["mode"] == "fs" else ("git", str(work))
+    found = []
+    for raw in run(binary, *argv, cwd=work).splitlines():
+        record = json.loads(raw)
+        if "location" in record:
+            found.append({"rule": record["detector"], "path": os.path.normpath(record["location"]["path"]),
+                          "line": record["line"]})
+    return found
+
+
+def build_report(binary, repositories, vectors, family_list, labels, seed, previous=None, introduced=frozenset()):
+    """Measure the binary; any source that cannot be fetched or scanned stops the run without a report."""
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        del os.environ[name]
+    version = run(binary, "--version").split()[-1]
+    report = {"schema": SCHEMA,
+              "binary": {"version": version, "rules": json.loads(run(binary, "rules"))},
+              "families": {"statuses": dict(collections.Counter(f["status"] for f in family_list)),
+                           **recall(binary, vectors)},
+              "noise": {}, "limits": list(LIMITS)}
+    scope = []
+    with tempfile.TemporaryDirectory(prefix="basset-eval-") as tmp:
+        root = Path(tmp).resolve()
+        for name, repository in repositories.items():
+            work = noise.materialize(name, repository, root)
+            found = scan_findings(binary, repository, work)
+            report["noise"][name] = {"commit": repository["commit"], "mode": repository["mode"],
+                                     "locations": len({(f["path"], f["line"]) for f in found}),
+                                     "findings": len(found)}
+            scope += [{"repo": name, **f} for f in found]
+    sampled = eval_labels.sample(scope, seed, introduced)
+    report["precision"] = {**eval_labels.precision(sampled, labels), "findings": len(scope),
+                           "sampled": len(sampled), "seed": seed}
+    report["long_tail"] = long_tail(rule_ids(previous), rule_ids(binary)) if previous else None
+    return report
+
+
+def evaluate(binary, out, repositories, vectors, family_list, labels, seed, **options):
+    """Write the report atomically, and only when every source was measured."""
+    report = build_report(binary, repositories, vectors, family_list, labels, seed, **options)
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    temporary = out.with_name(out.name + ".tmp")
+    temporary.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    os.replace(temporary, out)
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path, help="report file to write")
+    parser.add_argument("--binary", default="target/release/basset")
+    parser.add_argument("--previous", help="binary of the previous release, for the long-tail comparison")
+    parser.add_argument("--labels", type=Path, help="manual labels file (see eval_labels.py)")
+    parser.add_argument("--seed", type=int, default=1)
+    args = parser.parse_args()
+    try:
+        labels = eval_labels.load(args.labels) if args.labels else {}
+        vectors = eval_vectors.load_all()
+        family_list = family_manifest.load()
+    except (eval_labels.LabelError, eval_vectors.VectorError, family_manifest.FamilyError) as error:
+        sys.exit(str(error))
+    resolve = lambda path: str(Path(path).resolve()) if os.sep in path else path
+    report = evaluate(resolve(args.binary), args.out, noise.REPOSITORIES, vectors, family_list, labels, args.seed,
+                      previous=resolve(args.previous) if args.previous else None)
+    scored = report["families"]["scoring"]
+    print(f"{len(scored)} families scored, precision {report['precision']['precision']}, report in {args.out}")
+
+
+if __name__ == "__main__":
+    main()
