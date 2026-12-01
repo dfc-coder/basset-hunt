@@ -199,7 +199,7 @@ status = "pending"
 id = "rubygems"
 name = "RubyGems"
 group = "code-ci-packages"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "crates-io"
