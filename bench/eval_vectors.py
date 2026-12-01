@@ -5,6 +5,7 @@ A vector is an example credential, or a documented configuration snippet, that a
 the URL of that documentation. The secret is stored as fragments so no committed file holds it in one piece,
 and its position follows from construction: it starts where `before` ends.
 """
+import argparse
 import datetime
 import json
 import sys
@@ -102,13 +103,38 @@ def assemble(vector):
     return text, start, start + len(secret.encode("utf-8"))
 
 
-def main():
+def summary(loaded):
+    """Count vectors that can score and vectors this project wrote itself, which never score."""
+    vectors = [vector for family in loaded.values() for vector in family]
+    internal = sum(vector["origin"] == "internal-regression" for vector in vectors)
+    return {"scoring": len(vectors) - internal, "internal-regression": internal}
+
+
+def missing_vectors(family_list, loaded):
+    """Families that claim coverage but have no provider-documented vector, in manifest order."""
+    return [family["id"] for family in family_list
+            if family["status"] in ("covered", "context-only")
+            and not any(vector["origin"] == "provider-documented" for vector in loaded.get(family["id"], []))]
+
+
+def main(argv=None):
+    """Return None when the vectors are valid and complete, else the message to exit with."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", nargs="?", default=DIRECTORY, type=Path)
+    parser.add_argument("--families", default=family_manifest.MANIFEST, type=Path)
+    args = parser.parse_args(argv)
     try:
-        loaded = load_all(Path(sys.argv[1]) if len(sys.argv) > 1 else DIRECTORY)
+        family_list = family_manifest.load(args.families)
+        loaded = load_all(args.directory, family_list)
     except (VectorError, family_manifest.FamilyError) as error:
-        sys.exit(str(error))
-    print(f"{sum(map(len, loaded.values()))} vectors in {len(loaded)} families")
+        return str(error)
+    counts = summary(loaded)
+    print(f"{counts['scoring']} scoring vectors, {counts['internal-regression']} internal-regression "
+          f"(never scored), in {len(loaded)} families")
+    missing = missing_vectors(family_list, loaded)
+    if missing:
+        return "families without a provider-documented vector: " + ", ".join(missing)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

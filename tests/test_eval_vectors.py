@@ -110,5 +110,31 @@ class VectorTests(unittest.TestCase):
             self.assertEqual(eval_vectors.load_all(Path(tmp), FAMILIES), {})
 
 
+class ReportTests(unittest.TestCase):
+    def test_summary_lists_internal_regression_apart_from_scoring_vectors(self):
+        loaded = {"acme": [vector(), vector(id="acme-internal", origin="internal-regression", source="internal")]}
+        self.assertEqual(eval_vectors.summary(loaded), {"scoring": 1, "internal-regression": 1})
+
+    def test_internal_regression_alone_does_not_satisfy_a_covered_family(self):
+        loaded = {"acme": [vector(id="acme-internal", origin="internal-regression", source="internal")]}
+        self.assertEqual(eval_vectors.missing_vectors(FAMILIES, loaded), ["acme"])
+
+    def test_covered_and_context_only_families_need_a_documented_vector(self):
+        families = FAMILIES + [{"id": "ctx", "name": "Ctx", "group": "cloud", "status": "context-only"}]
+        self.assertEqual(eval_vectors.missing_vectors(families, {}), ["acme", "ctx"])
+        self.assertEqual(eval_vectors.missing_vectors(families, {"acme": [vector()], "ctx": [vector()]}), [])
+
+    def test_pending_and_omitted_families_need_no_vector(self):
+        self.assertEqual(eval_vectors.missing_vectors(FAMILIES[1:], {}), [])
+
+    def test_the_command_fails_and_names_the_family_without_a_vector(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest = Path(tmp) / "families.toml"
+            manifest.write_text('schema = 1\n[[families]]\nid = "acme"\nname = "Acme"\n'
+                                'group = "cloud"\nstatus = "covered"\n')
+            code = eval_vectors.main([str(Path(tmp) / "vectors"), "--families", str(manifest)])
+        self.assertIn("acme", str(code))
+
+
 if __name__ == "__main__":
     unittest.main()

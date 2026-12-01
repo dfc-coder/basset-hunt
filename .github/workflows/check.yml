@@ -29,6 +29,10 @@ jobs:
       - run: python3 tests/test_eval_sources.py
       - run: python3 tests/test_families.py
       - run: python3 bench/families.py
+      - run: python3 tests/test_eval_vectors.py
+      - run: python3 bench/eval_vectors.py
+      - name: Evaluation fixtures hold no secret in one piece
+        run: target/release/basset fs bench/eval
       - run: python3 bench/eval_sources.py
       - run: python3 tests/test_action.py
       - run: python3 tests/e2e.py target/release/basset
