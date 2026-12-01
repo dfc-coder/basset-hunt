@@ -439,9 +439,77 @@ def text_format() -> None:
         assert len(wheres) == 2 and "sample.env:1" in wheres[0] and "sample.env:2" in wheres[1], run.stdout
 
 
+def coverage_header() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        clean = root / "clean"
+        clean.mkdir()
+        (clean / "notes.txt").write_text("nothing here\n")
+        run = subprocess.run([BIN, "fs", str(clean), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert run.returncode == 0, run.stderr
+        assert run.stdout.startswith("Coverage: COMPLETE · 1 document analyzed\n"), run.stdout
+        assert "No credentials found." in run.stdout, run.stdout
+
+        mixed = root / "mixed"
+        mixed.mkdir()
+        (mixed / "small.env").write_text(f"TOKEN={TOKEN}\n")
+        (mixed / "big.txt").write_text("x" * 100)
+        run = subprocess.run(
+            [BIN, "fs", str(mixed), "--format", "text", "--max-bytes", "64"],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert run.returncode == 2, run.stderr
+        assert run.stdout.startswith(
+            "Coverage: INCOMPLETE · 1 document analyzed\n  1  file exceeds --max-bytes\n"
+        ), run.stdout
+        assert "small.env:1" in run.stdout, run.stdout
+        assert TOKEN not in run.stdout + run.stderr
+
+        base = root / "baseline.json"
+        small = mixed / "small.env"
+        subprocess.run([BIN, "fs", str(small), "--write-baseline", str(base)], text=True,
+                       capture_output=True, env=ENV, check=True)
+        run = subprocess.run(
+            [BIN, "fs", str(small), "--format", "text", "--baseline", str(base)],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert run.returncode == 0, run.stderr
+        assert run.stdout.startswith("Coverage: COMPLETE") and "1 occurrence hidden by --baseline" in run.stdout, run.stdout
+
+        many = root / "many"
+        many.mkdir()
+        for file_index in range(21):
+            lines = [
+                f"TOKEN_{file_index}_{i}=gh" + "p_" + "".join(
+                    secrets.choice(string.ascii_letters + string.digits) for _ in range(36)
+                )
+                for i in range(500)
+            ]
+            (many / f"part-{file_index:02}.env").write_text("\n".join(lines) + "\n")
+        run = subprocess.run([BIN, "fs", str(many), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert run.returncode == 2, run.stderr
+        assert run.stdout.startswith("Coverage: INCOMPLETE") and "  1  report truncated" in run.stdout, run.stdout[:300]
+        assert "10500 occurrences in 10000+ credentials" in run.stdout, run.stdout[:300]
+
+        if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() != 0:
+            locked = root / "locked"
+            locked.mkdir()
+            (locked / "unreadable.env").write_text(f"TOKEN={TOKEN}\n")
+            (locked / "unreadable.env").chmod(0)
+            try:
+                run = subprocess.run([BIN, "fs", str(locked), "--format", "text"], text=True,
+                                     capture_output=True, env=ENV)
+            finally:
+                (locked / "unreadable.env").chmod(0o644)
+            assert run.returncode == 2, run.stderr
+            assert run.stdout.startswith("Coverage: INCOMPLETE") and "  1  scan stopped early" in run.stdout, run.stdout
+            assert TOKEN not in run.stdout + run.stderr
+
+
 def main() -> None:
     format_option()
     text_format()
+    coverage_header()
     view_dispatch()
     startup_budget()
     binary_throughput()

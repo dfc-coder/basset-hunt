@@ -5,7 +5,7 @@
 
 mod host;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 
 use host::HostClass;
@@ -153,13 +153,11 @@ impl Collector {
     }
 
     /// Every occurrence added, including those that did not fit in a new entry.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the coverage header, task 2.2"))]
     pub(crate) fn occurrences(&self) -> u64 {
         self.occurrences
     }
 
     /// True when new credentials were dropped because `MAX_ENTRIES` was reached.
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the coverage header, task 2.2"))]
     pub(crate) fn truncated(&self) -> bool {
         self.truncated
     }
@@ -232,6 +230,33 @@ pub(crate) fn escape(text: &str) -> String {
 
 fn is_bidi_control(c: char) -> bool {
     matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
+/// The lines that open the text report: coverage first, then what was found.
+pub(crate) fn header(
+    documents: u64,
+    skipped: &BTreeMap<&'static str, u64>,
+    baselined: u64,
+    collector: &Collector,
+) -> String {
+    let complete = skipped.is_empty();
+    let status = if complete { "COMPLETE" } else { "INCOMPLETE" };
+    let mut lines = vec![format!("Coverage: {status} · {} analyzed", quantity(documents, false, "document"))];
+    lines.extend(skipped.iter().map(|(reason, count)| format!("  {count}  {reason}")));
+    let credentials = collector.entries().len();
+    lines.push(match (credentials, complete) {
+        (0, true) => "No credentials found.".to_owned(),
+        (0, false) => "No credentials found in the analyzed part; not a clean result.".to_owned(),
+        _ => format!(
+            "{} in {}",
+            quantity(collector.occurrences(), false, "occurrence"),
+            quantity(credentials as u64, collector.truncated(), "credential"),
+        ),
+    });
+    if baselined > 0 {
+        lines.push(format!("{} hidden by --baseline", quantity(baselined, false, "occurrence")));
+    }
+    lines.join("\n")
 }
 
 /// One entry as plain text. `index` is the number shown to the reader, starting at 1.

@@ -12,7 +12,7 @@ mod sarif;
 mod verify;
 mod view;
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::io::{self, BufWriter, Read, Write};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -173,6 +173,8 @@ pub struct Audit<W> {
     candidates: u64,
     emitted: u64,
     incomplete: u64,
+    /// Skipped inputs and aborts, counted by fixed reason so untrusted names never become keys.
+    skipped: BTreeMap<&'static str, u64>,
 }
 
 fn overlaps_added_lines(
@@ -235,10 +237,10 @@ impl<W: Write> Audit<W> {
                     return self.scan_archive(loc, &data, nested, depth + 1, budget);
                 }
                 // Not opened, so a secret inside it would go unseen: never report that as clean.
-                self.skip(loc, &format!("archive nesting limit at {entry}"))?;
+                self.skip_detail(loc, "archive nesting limit", &format!("archive nesting limit at {entry}"))?;
             }
             if data.len() as u64 > limit {
-                return self.skip(loc, &format!("archive entry {entry} exceeds --max-bytes"));
+                return self.skip_detail(loc, "archive entry exceeds --max-bytes", &format!("archive entry {entry} exceeds --max-bytes"));
             }
             self.documents += 1;
             self.entry = Some(entry);
@@ -247,7 +249,7 @@ impl<W: Write> Audit<W> {
             result
         })?;
         if let Some(reason) = stop {
-            self.skip(loc, &format!("{reason} in {}", if prefix.is_empty() { loc.path } else { prefix }))?;
+            self.skip_detail(loc, reason, &format!("{reason} in {}", if prefix.is_empty() { loc.path } else { prefix }))?;
         }
         Ok(())
     }
@@ -404,9 +406,15 @@ impl<W: Write> Audit<W> {
         Ok(())
     }
 
-    fn skip(&mut self, loc: &Location<'_>, reason: &str) -> Result<()> {
+    fn skip(&mut self, loc: &Location<'_>, reason: &'static str) -> Result<()> {
+        self.skip_detail(loc, reason, reason)
+    }
+
+    /// `detail` may name scanned content, so it goes only to stderr; counts use `reason`.
+    fn skip_detail(&mut self, loc: &Location<'_>, reason: &'static str, detail: &str) -> Result<()> {
         self.incomplete += 1;
-        writeln!(io::stderr().lock(), "{}", json!({"skipped": loc, "reason": reason}))?;
+        *self.skipped.entry(reason).or_default() += 1;
+        writeln!(io::stderr().lock(), "{}", json!({"skipped": loc, "reason": detail}))?;
         Ok(())
     }
 }
@@ -604,7 +612,7 @@ fn run() -> Result<u8> {
         sarif: sarif_output.then(sarif::Writer::default),
         report: (cli.format == OutputFormat::Text).then(report::Collector::new),
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
-        baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0,
+        baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(),
     };
     let result = match cli.command {
         Source::Fs { path } => inputs::files(&path, &mut audit),
@@ -616,16 +624,25 @@ fn run() -> Result<u8> {
         Source::Staged { repo } => git::scan(&repo, true, &mut audit),
         _ => unreachable!("handled before scanning"),
     };
-    if result.is_err() && audit.sarif.is_some() { audit.incomplete += 1; }
+    if result.is_err() {
+        audit.incomplete += 1;
+        *audit.skipped.entry("scan stopped early").or_default() += 1;
+    }
     if let Some(sarif) = audit.sarif.take() {
         sarif.write(&mut audit.out, audit.incomplete == 0)?;
     }
     if let Some(collector) = audit.report.take() {
+        if collector.truncated() {
+            audit.incomplete += 1;
+            *audit.skipped.entry("report truncated").or_default() += 1;
+        }
         let entries: Vec<String> = collector.entries().iter().enumerate()
             .map(|(index, entry)| report::render_entry(index + 1, entry))
             .collect();
+        let header = report::header(audit.documents, &audit.skipped, audit.baselined, &collector);
+        writeln!(audit.out, "{header}")?;
         if !entries.is_empty() {
-            writeln!(audit.out, "{}", entries.join("\n\n"))?;
+            writeln!(audit.out, "\n{}", entries.join("\n\n"))?;
         }
     }
     audit.out.flush()?;
