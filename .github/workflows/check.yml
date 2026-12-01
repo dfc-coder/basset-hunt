@@ -42,7 +42,7 @@ jobs:
           target/release/basset git-range . --base "$BASE_SHA" --head "$HEAD_SHA" --format sarif --baseline "$BASELINE" > basset.sarif
       - name: Scan pushed history
         if: github.event_name == 'push'
-        run: target/release/basset git . --baseline bench/history-secrets.baseline.json
+        run: target/release/basset git . --baseline bench/history-secrets.baseline.json --format jsonl
       - name: Preserve pull request SARIF
         if: always() && github.event_name == 'pull_request' && hashFiles('basset.sarif') != ''
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

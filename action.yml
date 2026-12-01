@@ -60,7 +60,7 @@ runs:
           # Exit 1 (findings) or 2 (incomplete analysis) fails the job; the SARIF is kept either way.
           basset git-range "$SCAN_PATH" --base "$BASE" --head "$HEAD" --format sarif "${args[@]}" > "$SARIF_FILE"
         else
-          basset git "$SCAN_PATH" "${args[@]}"
+          basset git "$SCAN_PATH" --format jsonl "${args[@]}"
         fi
     - name: Keep SARIF
       if: always() && inputs.upload-artifact == 'true' && hashFiles(inputs.sarif-file) != ''

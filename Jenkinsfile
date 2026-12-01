@@ -4,7 +4,7 @@ pipeline {
         stage('Credential exposure') {
             steps {
                 // The agent provides a trusted, preinstalled basset binary and full clone.
-                sh 'basset git .'
+                sh 'basset git . --format jsonl'
             }
         }
     }

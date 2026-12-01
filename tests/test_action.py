@@ -1,6 +1,7 @@
 """Tests for scripts/install.py: nothing is unpacked or run unless the checksum matches."""
 import hashlib
 import io
+import re
 import subprocess
 import sys
 import tarfile
@@ -135,6 +136,23 @@ class Install(unittest.TestCase):
         )
         self.assertNotEqual(run.returncode, 0)
         self.assertIn("unsupported platform", run.stderr)
+
+
+class AutomationPinsFormat(unittest.TestCase):
+    """Automation must not depend on `--format auto`, whose result changes with the terminal."""
+
+    ROOT = Path(__file__).resolve().parents[1]
+    FILES = ("action.yml", ".github/workflows/check.yml", "Jenkinsfile")
+    SCAN = re.compile(r"\bbasset\s+(?:git-range|git|fs|stdin|staged)\b[^\n]*")
+
+    def test_every_scan_command_names_its_format(self) -> None:
+        calls = []
+        for name in self.FILES:
+            text = (self.ROOT / name).read_text()
+            calls += [(name, match.group(0)) for match in self.SCAN.finditer(text)]
+        self.assertGreaterEqual(len(calls), 4, calls)
+        unpinned = [f"{name}: {call}" for name, call in calls if "--format" not in call]
+        self.assertEqual(unpinned, [])
 
 
 if __name__ == "__main__":
