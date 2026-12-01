@@ -218,6 +218,13 @@ impl Collector {
     }
 
     /// Settles every entry once the tree was read, or `readable` is false when it could not be.
+    /// For a Git scan that stopped before reading the tree: presence is unknown, never absent.
+    pub(crate) fn leave_presence_unknown(&mut self) {
+        for entry in &mut self.entries {
+            entry.in_head.get_or_insert(Presence::Unknown);
+        }
+    }
+
     pub(crate) fn finish_presence(&mut self, readable: bool) {
         for entry in &mut self.entries {
             entry.in_head = Some(match entry.in_head {
@@ -820,6 +827,17 @@ mod tests {
         let entry = &collector.entries()[0];
         let latest = entry.latest_copy().expect("latest copy");
         assert_eq!(latest.revision.as_deref(), Some("file-commit"));
+    }
+
+    #[test]
+    fn an_unfinished_git_scan_leaves_presence_unknown() {
+        let mut collector = Collector::new();
+        collector.add(SECRET, &at("a.env", 1, Some("r1")));
+        collector.add(b"value-done-aaaaaaaa", &at("b.env", 1, Some("r1")));
+        collector.entries[1].in_head = Some(Presence::Absent);
+        collector.leave_presence_unknown();
+        let found: Vec<_> = collector.entries().iter().map(|entry| entry.in_head).collect();
+        assert_eq!(found, [Some(Presence::Unknown), Some(Presence::Absent)]);
     }
 
     #[test]

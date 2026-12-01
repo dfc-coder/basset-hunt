@@ -648,6 +648,7 @@ fn run() -> Result<u8> {
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
         baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(), not_read: BTreeMap::new(),
     };
+    let git_history = matches!(cli.command, Source::Git { .. } | Source::GitRange { .. });
     let result = match cli.command {
         Source::Fs { path } => inputs::files(&path, &mut audit),
         Source::Stdin { name } => inputs::stream(io::stdin().lock(),
@@ -661,6 +662,9 @@ fn run() -> Result<u8> {
     if result.is_err() {
         audit.incomplete += 1;
         audit.skipped.entry("scan stopped early").or_default().count += 1;
+    }
+    if let Some(collector) = audit.report.as_mut().filter(|_| git_history) {
+        collector.leave_presence_unknown();
     }
     if let Some(sarif) = audit.sarif.take() {
         sarif.write(&mut audit.out, audit.incomplete == 0)?;
