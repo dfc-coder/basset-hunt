@@ -5,11 +5,18 @@ Every source records where it comes from (a repository at a pinned commit, or a 
 pinned SHA-256), its origin class, its license and the day it was retrieved. A manifest that leaves any of
 that out does not load, so nothing is scored from material without provenance.
 """
+import argparse
 import datetime
+import hashlib
 import json
+import os
 import re
 import sys
+import urllib.parse
+import urllib.request
 from pathlib import Path
+
+import noise
 
 MANIFEST = Path(__file__).resolve().parent / "eval" / "sources.json"
 SCHEMA = 1
@@ -17,6 +24,7 @@ KINDS = ("repository", "binary", "document")
 ORIGINS = ("provider-documented", "third-party-repository", "manual-label", "internal-regression")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
+MAX_BYTES = 512 << 20
 
 
 class ManifestError(ValueError):
@@ -56,8 +64,8 @@ def validate(source, noise_repositories):
         for field in ("url", "commit"):
             if field in source:
                 raise ManifestError(f"{name}: {field} is duplicated, the noise corpus already pins it")
-        resolved.update(url=noise_repositories[source["noise"]]["url"],
-                        commit=noise_repositories[source["noise"]]["commit"])
+        cited = noise_repositories[source["noise"]]
+        resolved.update(url=cited["url"], commit=cited["commit"], mode=cited["mode"])
     else:
         pinned(source, name, "commit" if source["kind"] == "repository" else "sha256",
                COMMIT if source["kind"] == "repository" else DIGEST)
@@ -68,7 +76,6 @@ def validate(source, noise_repositories):
 def load(path=MANIFEST, noise_repositories=None):
     """Read and validate the manifest; the noise corpus supplies the pins its sources cite by name."""
     if noise_repositories is None:
-        import noise
         noise_repositories = noise.REPOSITORIES
     try:
         document = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -86,16 +93,62 @@ def load(path=MANIFEST, noise_repositories=None):
     return sources
 
 
+def fetch_repository(source, root):
+    """Check the repository out at its pinned commit; noise.materialize stops the run on any mismatch."""
+    return noise.materialize(source["id"], {"mode": "fs", **source}, root)
+
+
+def fetch_file(source, root):
+    """Download a binary or document and keep it only when its SHA-256 equals the pin."""
+    if urllib.parse.urlparse(source["url"]).scheme not in ("https", "file"):
+        sys.exit(f"{source['id']}: only https and file URLs are fetched")
+    destination = root / source["id"].replace("/", "__")
+    partial = destination.with_name(destination.name + ".part")
+    digest, size = hashlib.sha256(), 0
+    try:
+        with urllib.request.urlopen(source["url"], timeout=60) as response, open(partial, "wb") as out:
+            for chunk in iter(lambda: response.read(1 << 20), b""):
+                size += len(chunk)
+                if size > MAX_BYTES:
+                    sys.exit(f"{source['id']}: larger than {MAX_BYTES} bytes")
+                digest.update(chunk)
+                out.write(chunk)
+        if digest.hexdigest() != source["sha256"]:
+            sys.exit(f"{source['id']}: sha256 {digest.hexdigest()} is not the pinned {source['sha256']}")
+        os.replace(partial, destination)
+    finally:
+        partial.unlink(missing_ok=True)
+    return destination
+
+
+def fetch(source, root):
+    """Fetch one source at its pin and return its path; any failure exits non-zero."""
+    return (fetch_repository if source["kind"] == "repository" else fetch_file)(source, root)
+
+
+def fetch_all(sources, root):
+    """Fetch every source; the first failure stops the run, so no partial set is ever reported."""
+    return {source["id"]: fetch(source, root) for source in sources}
+
+
 def counts_for_acceptance(source):
     """Cases this project wrote itself are regression checks and never count toward acceptance."""
     return source["origin"] != "internal-regression"
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", nargs="?", default=MANIFEST, type=Path)
+    parser.add_argument("--fetch", type=Path, metavar="DIR",
+                        help="also fetch every source into DIR (created when missing) and verify its pin")
+    args = parser.parse_args()
     try:
-        sources = load(sys.argv[1] if len(sys.argv) > 1 else MANIFEST)
+        sources = load(args.manifest)
     except ManifestError as error:
         sys.exit(str(error))
+    if args.fetch:
+        args.fetch.mkdir(parents=True, exist_ok=True)
+        fetch_all(sources, args.fetch.resolve())
     print(f"{len(sources)} evaluation sources, {sum(map(counts_for_acceptance, sources))} count for acceptance")
 
 

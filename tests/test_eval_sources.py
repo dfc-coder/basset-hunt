@@ -1,9 +1,12 @@
 """The evaluation source manifest must record where every case comes from, or refuse to load."""
+import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 BENCH = Path(__file__).resolve().parents[1] / "bench"
 sys.path.insert(0, str(BENCH))
@@ -83,6 +86,70 @@ class ManifestTests(unittest.TestCase):
         (external,) = load(repository())
         self.assertFalse(eval_sources.counts_for_acceptance(internal))
         self.assertTrue(eval_sources.counts_for_acceptance(external))
+
+
+class FetchTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(self.tmp, ignore_errors=True))
+        remote = self.tmp / "remote"
+        remote.mkdir()
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-C", str(remote)]
+        subprocess.run(["git", "init", "-q", str(remote)], check=True)
+        (remote / "a.txt").write_text("a")
+        subprocess.run([*git, "add", "a.txt"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "init"], check=True)
+        self.sha = subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True,
+                                  check=True).stdout.strip()
+        self.url = remote.as_uri()
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+
+    def source(self, **changes):
+        return {**repository(noise=None), "url": self.url, "commit": self.sha, **changes}
+
+    def test_repository_is_checked_out_at_its_pinned_commit(self):
+        path = eval_sources.fetch(self.source(), self.work)
+        head = subprocess.run(["git", "-C", str(path), "rev-parse", "HEAD"], capture_output=True, text=True)
+        self.assertEqual(head.stdout.strip(), self.sha)
+
+    def test_missing_pinned_commit_exits_non_zero(self):
+        with self.assertRaises(SystemExit) as caught:
+            eval_sources.fetch(self.source(commit="c" * 40), self.work)
+        self.assertNotEqual(caught.exception.code, 0)
+
+    def test_head_that_differs_from_the_pin_exits_non_zero(self):
+        real_git = eval_sources.noise.git
+
+        def git(work, *args):
+            return "d" * 40 if args[0] == "rev-parse" else real_git(work, *args)
+
+        with mock.patch.object(eval_sources.noise, "git", git), self.assertRaises(SystemExit) as caught:
+            eval_sources.fetch(self.source(), self.work)
+        self.assertIn("pinned", str(caught.exception.code))
+
+    def test_binary_with_the_pinned_digest_is_kept(self):
+        payload = self.tmp / "tool"
+        payload.write_bytes(b"binary")
+        source = binary(url=payload.as_uri(), sha256=hashlib.sha256(b"binary").hexdigest())
+        self.assertEqual(eval_sources.fetch(source, self.work).read_bytes(), b"binary")
+
+    def test_binary_with_another_digest_exits_and_leaves_nothing(self):
+        payload = self.tmp / "tool"
+        payload.write_bytes(b"binary")
+        with self.assertRaises(SystemExit) as caught:
+            eval_sources.fetch(binary(url=payload.as_uri(), sha256="0" * 64), self.work)
+        self.assertIn("sha256", str(caught.exception.code))
+        self.assertEqual(list(self.work.iterdir()), [])
+
+    def test_only_https_and_file_urls_are_fetched(self):
+        with self.assertRaises(SystemExit):
+            eval_sources.fetch(binary(url="http://example.invalid/tool"), self.work)
+
+    def test_one_failure_stops_the_whole_fetch(self):
+        sources = [self.source(id="good/one"), self.source(id="bad/two", commit="c" * 40)]
+        with self.assertRaises(SystemExit):
+            eval_sources.fetch_all(sources, self.work)
 
 
 if __name__ == "__main__":
