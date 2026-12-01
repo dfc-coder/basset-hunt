@@ -564,6 +564,34 @@ def git_presence_and_dates() -> None:
         assert not any(label in plain for label in ("In HEAD", "First seen", "Latest copy")), plain
 
 
+def git_range_presence() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        init_repo(repo)
+        base = commit_file(repo, "base.txt", "base")
+        (repo / "f.env").write_text(f"TOKEN={TOKEN}\nother=1\n")
+        git(repo, "add", "--", "f.env")
+        git(repo, "commit", "-qm", "add f")
+        added = git(repo, "rev-parse", "HEAD")
+        (repo / "f.env").write_text(f"TOKEN={TOKEN}\nother=2\n")
+        git(repo, "commit", "-qam", "edit f")
+        edited = git(repo, "rev-parse", "HEAD")
+        git(repo, "rm", "-q", "--", "f.env")
+        git(repo, "commit", "-qm", "drop f")
+
+        def presence(head: str) -> str:
+            run = subprocess.run([BIN, "git-range", str(repo), "--base", base, "--head", head, "--format", "text"],
+                                 text=True, capture_output=True, env=ENV)
+            assert run.returncode == 1, run.stderr
+            assert TOKEN not in run.stdout + run.stderr
+            return re.search(r"In HEAD +(\S+)\n", run.stdout).group(1)
+
+        # The tree of --head decides, not the current HEAD, which no longer has the file.
+        assert presence(added) == "yes"
+        # A later edit changes the blob without adding the secret again: not provable as absent.
+        assert presence(edited) == "unknown"
+
+
 def auto_format() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         sample = Path(tmp) / "sample.env"
@@ -695,6 +723,7 @@ def main() -> None:
     coverage_header()
     report_locations()
     git_presence_and_dates()
+    git_range_presence()
     auto_format()
     view_dispatch()
     startup_budget()

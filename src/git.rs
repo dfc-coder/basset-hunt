@@ -167,13 +167,14 @@ pub fn scan<W: Write>(repo: &Path, staged: bool, audit: &mut Audit<W>) -> Result
     })?;
     history.changes(false)?;
     metadata::scan(repo, &label, &["--all"], &mut *history.audit)?;
-    annotate_report(repo, "HEAD", history.audit);
+    annotate_report(repo, "HEAD", true, history.audit);
     Ok(())
 }
 
 /// What the text report adds for Git scans: presence in `rev` and the dates of the commits it names.
-fn annotate_report<W: Write>(repo: &Path, rev: &str, audit: &mut Audit<W>) {
-    mark_presence(repo, rev, audit);
+/// `whole_blobs` says the scan read every blob whole, so a version missing from `rev` is gone.
+fn annotate_report<W: Write>(repo: &Path, rev: &str, whole_blobs: bool, audit: &mut Audit<W>) {
+    mark_presence(repo, rev, whole_blobs, audit);
     let Some(collector) = audit.report.as_mut() else { return };
     let commits = collector.dated_commits();
     // Without dates the report still names the commits.
@@ -208,7 +209,7 @@ fn commit_dates(repo: &Path, commits: Vec<String>) -> Result<HashMap<String, Str
 /// For the text report: marks which credentials still have a file version in the tree of `rev`
 /// and counts the submodules that tree holds but the scan cannot read. A tree that cannot be
 /// read leaves presence `unknown` and never changes the exit code.
-fn mark_presence<W: Write>(repo: &Path, rev: &str, audit: &mut Audit<W>) {
+fn mark_presence<W: Write>(repo: &Path, rev: &str, whole_blobs: bool, audit: &mut Audit<W>) {
     let Some(collector) = audit.report.as_mut() else { return };
     collector.index_versions();
     let mut submodules = 0u64;
@@ -226,7 +227,7 @@ fn mark_presence<W: Write>(repo: &Path, rev: &str, audit: &mut Audit<W>) {
         }
         Ok(())
     });
-    collector.finish_presence(read.is_ok());
+    collector.finish_presence(read.is_ok() && whole_blobs);
     if read.is_ok() {
         audit.note_not_read("submodule", submodules);
     }

@@ -539,7 +539,8 @@ pub(crate) fn scan<W: std::io::Write>(
             }
         }
     }
-    super::annotate_report(&repo, &head, audit);
+    // A range reads only added lines, so a changed file in `head` may still hold the secret.
+    super::annotate_report(&repo, &head, false, audit);
     Ok(())
 }
 
