@@ -442,6 +442,7 @@ def text_format() -> None:
         for secret in (TOKEN, other):
             assert_no_fragment(run.stdout + run.stderr, secret)
         assert not run.stdout.lstrip().startswith("{"), "text format must not print JSON"
+        assert "verification not requested (add --verify)" in run.stdout, run.stdout
         wheres = [line for line in run.stdout.splitlines() if line.startswith("   Where")]
         assert len(wheres) == 2 and "sample.env:1" in wheres[0] and "sample.env:2" in wheres[1], run.stdout
 
