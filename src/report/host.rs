@@ -35,9 +35,17 @@ pub(crate) fn classify(credential: &[u8]) -> Option<HostClass> {
     if !is_scheme(scheme) {
         return None;
     }
-    let authority = &rest[..rest.find(['/', '?', '#']).unwrap_or(rest.len())];
+    let ends = |text: &str| text.find(['/', '?', '#']).unwrap_or(text.len());
     // The last `@` wins: an unescaped `@` can only belong to the password.
-    let (userinfo, hostport) = authority.rsplit_once('@')?;
+    let (userinfo, hostport) = match rest[..ends(rest)].rsplit_once('@') {
+        Some(parts) => parts,
+        // A password with an unescaped `/`, `?` or `#` cuts the authority short. The detector
+        // that matched read it as part of the password, so the last `@` ends the userinfo.
+        None => {
+            let (userinfo, tail) = rest.rsplit_once('@')?;
+            (userinfo, &tail[..ends(tail)])
+        }
+    };
     let (_, password) = userinfo.split_once(':')?;
     if password.is_empty() {
         return None;
@@ -140,6 +148,9 @@ mod tests {
                 Some(PublicName),
             ),
             ("postgres://u:p@host.example.com/db?x=@y", Some(PublicName)),
+            ("postgres://u:pa/ss@db:5432", Some(SingleLabelName)),
+            ("postgres://u:pa?ss@db:5432", Some(SingleLabelName)),
+            ("postgres://u:pa#ss@127.0.0.1:5432", Some(Loopback)),
             ("postgres://u@localhost:5432", None),
             ("postgres://localhost:5432/db", None),
             ("not a url", None),
