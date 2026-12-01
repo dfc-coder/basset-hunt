@@ -579,8 +579,44 @@ def text_rejects_verification() -> None:
             listener.close()
 
 
+def baseline_in_text() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        sample = root / "sample.env"
+        sample.write_text(f"TOKEN={TOKEN}\n")
+        clean = root / "clean.txt"
+        clean.write_text("nothing\n")
+        target = root / "baseline.json"
+
+        def write(source: Path, *extra: str) -> subprocess.CompletedProcess:
+            return subprocess.run(
+                [BIN, "fs", str(source), "--format", "text", "--write-baseline", str(target), *extra],
+                text=True, capture_output=True, env=ENV,
+            )
+
+        run = write(sample)
+        assert run.returncode == 0, run.stderr
+        assert run.stdout.startswith("Coverage: COMPLETE"), run.stdout
+        assert f"Baseline written: 1 occurrence to {target}" in run.stdout, run.stdout
+        assert "No credentials found" not in run.stdout and TOKEN not in run.stdout + run.stderr
+        assert target.stat().st_size > 0
+        target.unlink()
+
+        run = write(clean)
+        assert run.returncode == 0 and f"Baseline written: 0 occurrences to {target}" in run.stdout, run.stdout
+        target.unlink()
+
+        (root / "big.txt").write_text("x" * 100)
+        run = write(root, "--max-bytes", "64")
+        assert run.returncode == 2, run.stderr
+        assert run.stdout.startswith("Coverage: INCOMPLETE"), run.stdout
+        assert "Baseline not written: the scan is incomplete." in run.stdout, run.stdout
+        assert "Baseline written" not in run.stdout and not target.exists(), "an incomplete scan must not write"
+
+
 def main() -> None:
     format_option()
+    baseline_in_text()
     text_rejects_verification()
     text_format()
     coverage_header()

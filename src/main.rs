@@ -647,13 +647,32 @@ fn run() -> Result<u8> {
             audit.incomplete += 1;
             *audit.skipped.entry("report truncated").or_default() += 1;
         }
-        let entries: Vec<String> = collector.entries().iter().enumerate()
-            .map(|(index, entry)| report::render_entry(index + 1, entry))
-            .collect();
-        let header = report::header(audit.documents, &audit.skipped, audit.baselined, &collector);
-        writeln!(audit.out, "{header}")?;
-        if !entries.is_empty() {
-            writeln!(audit.out, "\n{}", entries.join("\n\n"))?;
+        if audit.baseline_writer.is_some() {
+            // A baseline run lists nothing, so say what it recorded instead of "No credentials found."
+            let complete = result.is_ok() && audit.incomplete == 0;
+            let written = match audit.baseline_writer.take() {
+                Some((path, baseline)) if complete => {
+                    baseline.write(&path)?;
+                    Some((path.to_string_lossy().into_owned(), audit.candidates))
+                }
+                // Left in place: the incomplete-scan check below refuses it with exit 2.
+                other => {
+                    audit.baseline_writer = other;
+                    None
+                }
+            };
+            let written = written.as_ref().map(|(path, count)| (path.as_str(), *count));
+            let header = report::baseline_header(audit.documents, &audit.skipped, written);
+            writeln!(audit.out, "{header}")?;
+        } else {
+            let entries: Vec<String> = collector.entries().iter().enumerate()
+                .map(|(index, entry)| report::render_entry(index + 1, entry))
+                .collect();
+            let header = report::header(audit.documents, &audit.skipped, audit.baselined, &collector);
+            writeln!(audit.out, "{header}")?;
+            if !entries.is_empty() {
+                writeln!(audit.out, "\n{}", entries.join("\n\n"))?;
+            }
         }
     }
     audit.out.flush()?;

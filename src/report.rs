@@ -232,6 +232,30 @@ fn is_bidi_control(c: char) -> bool {
     matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
+fn coverage(documents: u64, skipped: &BTreeMap<&'static str, u64>) -> Vec<String> {
+    let status = if skipped.is_empty() { "COMPLETE" } else { "INCOMPLETE" };
+    let mut lines = vec![format!("Coverage: {status} · {} analyzed", quantity(documents, false, "document"))];
+    lines.extend(skipped.iter().map(|(reason, count)| format!("  {count}  {reason}")));
+    lines
+}
+
+/// Opens the text output of a run that records a baseline instead of listing findings.
+/// `written` is the file and occurrence count, or `None` when the scan was incomplete.
+pub(crate) fn baseline_header(
+    documents: u64,
+    skipped: &BTreeMap<&'static str, u64>,
+    written: Option<(&str, u64)>,
+) -> String {
+    let mut lines = coverage(documents, skipped);
+    lines.push(match written {
+        Some((path, count)) => {
+            format!("Baseline written: {} to {}", quantity(count, false, "occurrence"), escape(path))
+        }
+        None => "Baseline not written: the scan is incomplete.".to_owned(),
+    });
+    lines.join("\n")
+}
+
 /// The lines that open the text report: coverage first, then what was found.
 pub(crate) fn header(
     documents: u64,
@@ -240,9 +264,7 @@ pub(crate) fn header(
     collector: &Collector,
 ) -> String {
     let complete = skipped.is_empty();
-    let status = if complete { "COMPLETE" } else { "INCOMPLETE" };
-    let mut lines = vec![format!("Coverage: {status} · {} analyzed", quantity(documents, false, "document"))];
-    lines.extend(skipped.iter().map(|(reason, count)| format!("  {count}  {reason}")));
+    let mut lines = coverage(documents, skipped);
     let credentials = collector.entries().len();
     lines.push(match (credentials, complete) {
         (0, true) => "No credentials found.".to_owned(),
