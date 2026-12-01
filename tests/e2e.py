@@ -614,8 +614,55 @@ def baseline_in_text() -> None:
         assert "Baseline written" not in run.stdout and not target.exists(), "an incomplete scan must not write"
 
 
+def coverage_scope() -> None:
+    summary = scan("rules")[0]
+    catalog, compiled = summary["catalog_rules"], summary["compiled_rules"]
+    assert compiled < catalog, summary
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        tree = root / "tree"
+        (tree / "vendor" / ".git").mkdir(parents=True)
+        (tree / "vendor" / ".git" / "config").write_text(f"TOKEN={TOKEN}\n")
+        (tree / "plain.txt").write_text("nothing\n")
+        (root / "outside").mkdir()
+        (root / "outside" / "real.env").write_text(f"TOKEN={TOKEN}\n")
+        not_read = ["1 .git item"]
+        try:
+            os.symlink(root / "outside" / "real.env", tree / "link.env")
+            os.mkfifo(tree / "pipe")
+            not_read += ["1 special file", "1 symbolic link"]
+        except (OSError, AttributeError):  # Windows: no mkfifo, symlinks need privileges
+            pass
+        run = subprocess.run([BIN, "fs", str(tree), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert run.returncode == 0, run.stderr
+        lines = run.stdout.splitlines()
+        assert lines[0] == "Coverage: COMPLETE · 1 document analyzed", run.stdout
+        assert lines[1] == "Not read: " + " · ".join(sorted(not_read)), run.stdout
+        note = "(confidence medium or higher; --confidence low runs all)"
+        assert lines[2] == f"Rules: {compiled} of {catalog} run {note}", run.stdout
+        assert lines[3] == "No credentials found." and TOKEN not in run.stdout, run.stdout
+
+        low = subprocess.run(
+            [BIN, "fs", str(tree), "--format", "text", "--confidence", "low"],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert f"\nRules: {catalog} run\n" in low.stdout, low.stdout
+
+        (root / "empty").mkdir()
+        repo = root / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q")
+        for args in (["fs", str(root / "empty")], ["git", str(repo)]):
+            run = subprocess.run([BIN, *args, "--format", "text"], text=True, capture_output=True, env=ENV)
+            assert run.returncode == 0, (args, run.stderr)
+            assert "Nothing to scan: no documents were found." in run.stdout, run.stdout
+            assert "No credentials found" not in run.stdout, run.stdout
+
+
 def main() -> None:
     format_option()
+    coverage_scope()
     baseline_in_text()
     text_rejects_verification()
     text_format()

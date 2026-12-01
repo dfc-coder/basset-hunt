@@ -175,6 +175,8 @@ pub struct Audit<W> {
     incomplete: u64,
     /// Skipped inputs and aborts, counted by fixed reason so untrusted names never become keys.
     skipped: BTreeMap<&'static str, u64>,
+    /// Inputs deliberately not opened (symbolic links, `.git` items), by singular noun.
+    not_read: BTreeMap<&'static str, u64>,
 }
 
 fn overlaps_added_lines(
@@ -406,6 +408,13 @@ impl<W: Write> Audit<W> {
         Ok(())
     }
 
+    /// Records inputs left unopened on purpose. Unlike `skip`, this does not make the scan incomplete.
+    fn note_not_read(&mut self, what: &'static str, count: u64) {
+        if count > 0 {
+            *self.not_read.entry(what).or_default() += count;
+        }
+    }
+
     fn skip(&mut self, loc: &Location<'_>, reason: &'static str) -> Result<()> {
         self.skip_detail(loc, reason, reason)
     }
@@ -623,7 +632,7 @@ fn run() -> Result<u8> {
         sarif: sarif_output.then(sarif::Writer::default),
         report: text_output.then(report::Collector::new),
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
-        baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(),
+        baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(), not_read: BTreeMap::new(),
     };
     let result = match cli.command {
         Source::Fs { path } => inputs::files(&path, &mut audit),
@@ -647,6 +656,17 @@ fn run() -> Result<u8> {
             audit.incomplete += 1;
             *audit.skipped.entry("report truncated").or_default() += 1;
         }
+        let scope = report::Scope {
+            not_read: std::mem::take(&mut audit.not_read),
+            rules_run: count,
+            catalog_rules,
+            custom_rules: cli.rules.is_some(),
+            confidence: match cli.confidence {
+                ConfidenceLevel::Low => None,
+                ConfidenceLevel::Medium => Some("medium"),
+                ConfidenceLevel::High => Some("high"),
+            },
+        };
         if audit.baseline_writer.is_some() {
             // A baseline run lists nothing, so say what it recorded instead of "No credentials found."
             let complete = result.is_ok() && audit.incomplete == 0;
@@ -662,13 +682,14 @@ fn run() -> Result<u8> {
                 }
             };
             let written = written.as_ref().map(|(path, count)| (path.as_str(), *count));
-            let header = report::baseline_header(audit.documents, &audit.skipped, written);
+            let header = report::baseline_header(audit.documents, &audit.skipped, &scope, written);
             writeln!(audit.out, "{header}")?;
         } else {
             let entries: Vec<String> = collector.entries().iter().enumerate()
                 .map(|(index, entry)| report::render_entry(index + 1, entry))
                 .collect();
-            let header = report::header(audit.documents, &audit.skipped, audit.baselined, &collector);
+            let header =
+                report::header(audit.documents, &audit.skipped, &scope, audit.baselined, &collector);
             writeln!(audit.out, "{header}")?;
             if !entries.is_empty() {
                 writeln!(audit.out, "\n{}", entries.join("\n\n"))?;

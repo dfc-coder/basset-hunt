@@ -232,10 +232,48 @@ fn is_bidi_control(c: char) -> bool {
     matches!(c, '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
 
-fn coverage(documents: u64, skipped: &BTreeMap<&'static str, u64>) -> Vec<String> {
+/// What a run looked at and left out by design. None of it makes a scan incomplete.
+pub(crate) struct Scope {
+    /// Inputs that were not opened, by singular noun (`symbolic link`).
+    pub(crate) not_read: BTreeMap<&'static str, u64>,
+    pub(crate) rules_run: usize,
+    pub(crate) catalog_rules: usize,
+    pub(crate) custom_rules: bool,
+    /// The minimum confidence when it hides catalog rules (`medium`, `high`); `None` for `low`.
+    pub(crate) confidence: Option<&'static str>,
+}
+
+impl Scope {
+    fn lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        if !self.not_read.is_empty() {
+            let items: Vec<String> =
+                self.not_read.iter().map(|(noun, count)| quantity(*count, false, noun)).collect();
+            lines.push(format!("Not read: {}", items.join(" · ")));
+        }
+        let mut notes = Vec::new();
+        if self.custom_rules {
+            notes.push("includes custom rules".to_owned());
+        }
+        if let Some(level) = self.confidence {
+            notes.push(format!("confidence {level} or higher; --confidence low runs all"));
+        }
+        let of_catalog = if !self.custom_rules && self.rules_run != self.catalog_rules {
+            format!(" of {}", self.catalog_rules)
+        } else {
+            String::new()
+        };
+        let notes = if notes.is_empty() { String::new() } else { format!(" ({})", notes.join("; ")) };
+        lines.push(format!("Rules: {}{of_catalog} run{notes}", self.rules_run));
+        lines
+    }
+}
+
+fn coverage(documents: u64, skipped: &BTreeMap<&'static str, u64>, scope: &Scope) -> Vec<String> {
     let status = if skipped.is_empty() { "COMPLETE" } else { "INCOMPLETE" };
     let mut lines = vec![format!("Coverage: {status} · {} analyzed", quantity(documents, false, "document"))];
     lines.extend(skipped.iter().map(|(reason, count)| format!("  {count}  {reason}")));
+    lines.extend(scope.lines());
     lines
 }
 
@@ -244,9 +282,10 @@ fn coverage(documents: u64, skipped: &BTreeMap<&'static str, u64>) -> Vec<String
 pub(crate) fn baseline_header(
     documents: u64,
     skipped: &BTreeMap<&'static str, u64>,
+    scope: &Scope,
     written: Option<(&str, u64)>,
 ) -> String {
-    let mut lines = coverage(documents, skipped);
+    let mut lines = coverage(documents, skipped, scope);
     lines.push(match written {
         Some((path, count)) => {
             format!("Baseline written: {} to {}", quantity(count, false, "occurrence"), escape(path))
@@ -260,13 +299,15 @@ pub(crate) fn baseline_header(
 pub(crate) fn header(
     documents: u64,
     skipped: &BTreeMap<&'static str, u64>,
+    scope: &Scope,
     baselined: u64,
     collector: &Collector,
 ) -> String {
     let complete = skipped.is_empty();
-    let mut lines = coverage(documents, skipped);
+    let mut lines = coverage(documents, skipped, scope);
     let credentials = collector.entries().len();
     lines.push(match (credentials, complete) {
+        (0, true) if documents == 0 => "Nothing to scan: no documents were found.".to_owned(),
         (0, true) => "No credentials found.".to_owned(),
         (0, false) => "No credentials found in the analyzed part; not a clean result.".to_owned(),
         _ => format!(
