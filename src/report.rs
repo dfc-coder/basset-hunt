@@ -382,8 +382,10 @@ pub(crate) fn escape(text: &str) -> String {
 fn is_invisible(c: char) -> bool {
     matches!(
         c,
-        '\u{00AD}' | '\u{180E}' | '\u{200B}'..='\u{200D}' | '\u{2028}' | '\u{2029}'
-            | '\u{2060}'..='\u{2064}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}'
+        '\u{00AD}' | '\u{0600}'..='\u{0605}' | '\u{06DD}' | '\u{070F}' | '\u{08E2}'
+            | '\u{115F}' | '\u{1160}' | '\u{180E}' | '\u{200B}'..='\u{200D}' | '\u{2028}' | '\u{2029}'
+            | '\u{2060}'..='\u{2064}' | '\u{206A}'..='\u{206F}' | '\u{3164}' | '\u{FEFF}'
+            | '\u{FFA0}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}'
     )
 }
 
@@ -1005,13 +1007,18 @@ mod tests {
         let hidden = [
             '\u{2028}', '\u{2029}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{2064}',
             '\u{feff}', '\u{ad}', '\u{180e}', '\u{e0000}', '\u{e0041}', '\u{e007f}',
+            '\u{600}', '\u{605}', '\u{6dd}', '\u{70f}', '\u{8e2}', '\u{115f}', '\u{1160}',
+            '\u{206a}', '\u{206f}', '\u{3164}', '\u{ffa0}', '\u{fff9}', '\u{fffb}',
         ];
         for c in hidden {
             let shown = escape(&format!("a{c}b"));
             assert_eq!(shown, format!("a{}b", c.escape_unicode()), "U+{:04X}", c as u32);
         }
         // Neighbouring visible characters and ordinary scripts are untouched.
-        assert_eq!(escape("\u{2027}\u{202f}\u{2065}\u{e0080}日本語"), "\u{2027}\u{202f}\u{2065}\u{e0080}日本語");
+        assert_eq!(
+            escape("\u{2027}\u{202f}\u{2065}\u{e0080}\u{606}\u{fffc}日本語"),
+            "\u{2027}\u{202f}\u{2065}\u{e0080}\u{606}\u{fffc}日本語"
+        );
     }
 
     #[test]
