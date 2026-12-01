@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "family": "alibaba-cloud",
+  "vectors": [
+    {
+      "id": "alibaba-cloud-docs-accesskey-id-1",
+      "origin": "provider-documented",
+      "before": "AccessKey ID: ",
+      "secret": [
+        "LTAI5t",
+        "Exampl",
+        "eAcces",
+        "sKeyId"
+      ],
+      "after": "",
+      "source": "https://www.alibabacloud.com/help/en/sdk/developer-reference/get-started-with-alibaba-cloud-classic-sdk-for-go",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

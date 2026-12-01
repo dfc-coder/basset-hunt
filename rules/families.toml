@@ -84,7 +84,7 @@ status = "pending"
 id = "aws"
 name = "AWS"
 group = "cloud"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "gcp"
@@ -150,7 +150,7 @@ status = "pending"
 id = "alibaba-cloud"
 name = "Alibaba Cloud"
 group = "cloud"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "ibm-cloud"
