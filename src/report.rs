@@ -415,7 +415,7 @@ impl Skip {
     pub(crate) fn record(&mut self, example: impl FnOnce() -> String) {
         self.count += 1;
         if self.examples.len() < SKIP_EXAMPLES {
-            self.examples.push(example());
+            self.examples.push(clip(&example()));
         }
     }
 
@@ -928,6 +928,10 @@ mod tests {
         }
         assert_eq!(skip.count, 6);
         assert_eq!(skip.examples, ["a.env", "b.env", "c.env"]);
+
+        let mut long = Skip::default();
+        long.record(|| "d".repeat(2_000));
+        assert!(long.examples[0].len() <= MAX_TEXT && long.examples[0].ends_with('…'));
     }
 
     #[test]
