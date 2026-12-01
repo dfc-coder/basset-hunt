@@ -23,8 +23,8 @@ THRESHOLDS = {"default": (), "low": ("--confidence", "low")}
 
 
 def scan(mode, cwd, target, flags):
-    """Return (mode, hit, detector) for each finding that basset reports."""
-    run = subprocess.run([BIN, "fs" if mode == "fs" else "git", target, *flags],
+    """Return (mode, hit) independently of which rule ID reported it."""
+    run = subprocess.run([BIN, "fs" if mode == "fs" else "git", target, "--format", "jsonl", *flags],
                          cwd=cwd, capture_output=True, text=True)
     assert run.returncode in (0, 1), run.stderr
     findings = []
@@ -32,18 +32,13 @@ def scan(mode, cwd, target, flags):
         record = json.loads(line)
         location = record["location"]
         hit = bench_run.hit(location["path"], record["line"], location["revision"])
-        findings.append((mode, hit, record["detector"]))
+        findings.append((mode, hit))
     return findings
 
 
 def labeled_positives(cases, findings):
-    """Map each detected positive case ID to the detectors that matched it."""
-    labels = {}
-    for mode, hit, detector in findings:
-        for case in cases:
-            if case["secret"] and bench_run.matches(case, mode, hit):
-                labels.setdefault(case["id"], set()).add(detector)
-    return labels
+    return {case["id"] for case in cases if case["secret"]
+            and any(bench_run.matches(case, mode, hit) for mode, hit in findings)}
 
 
 def main():
@@ -62,9 +57,8 @@ def main():
         detected_by_threshold = {}
         for threshold, flags in THRESHOLDS.items():
             findings = scan("fs", tree, ".", flags) + scan("git", corpus / "repo", str(corpus / "repo"), flags)
-            detected = labeled_positives(cases, findings)
-            detected_by_threshold[threshold] = set(detected)
-            score = bench_run.score(cases, [(mode, hit) for mode, hit, _ in findings])
+            detected_by_threshold[threshold] = labeled_positives(cases, findings)
+            score = bench_run.score(cases, findings)
             assert detected_by_threshold[threshold] == positives, (
                 threshold, sorted(positives - detected_by_threshold[threshold])
             )

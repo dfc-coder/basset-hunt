@@ -16,6 +16,8 @@ jobs:
         run: ruby -ryaml -e 'ARGV.each { |f| YAML.load_file(f) }' action.yml .github/workflows/*.yml
       - run: cargo build --release --locked
       - run: cargo test --locked
+      - run: cargo build --locked --no-default-features
+      - run: cargo test --locked --no-default-features
       - name: Test vendored scanner engine
         run: |
           CARGO_TARGET_DIR=target/vendor-secrets-scanner-tests \
@@ -34,7 +36,7 @@ jobs:
       - run: python3 tests/test_eval_vectors.py
       - run: python3 bench/eval_vectors.py
       - name: Evaluation fixtures hold no secret in one piece
-        run: target/release/basset fs bench/eval
+        run: target/release/basset fs bench/eval --format jsonl
       - run: python3 bench/eval_sources.py
       - run: python3 tests/test_action.py
       - run: python3 tests/e2e.py target/release/basset
@@ -85,6 +87,13 @@ jobs:
       - run: cargo build --release --locked
       - run: cargo test --locked
       - run: python tests/e2e.py target/release/basset.exe
+  macos-detector:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cargo test --locked detect::tests::large_input_and_dense_matches_stay_within_the_local_budget
   benchmark:
     runs-on: ubuntu-latest
     steps:

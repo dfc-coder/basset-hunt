@@ -15,6 +15,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import tomllib
 import zipfile
 
 BIN = Path(sys.argv[1]).resolve()
@@ -24,6 +25,15 @@ INTERNAL_TOKEN = "acme_internal_" + "".join(
 )
 KEY = secrets.token_bytes(32)
 ENV = {**os.environ, "BASSET_HMAC_KEY": KEY.hex()}
+
+
+def detector_ids(legacy: str) -> set[str]:
+    rules = Path(__file__).resolve().parents[1] / "rules"
+    return {legacy} | {
+        rule["id"] for path in rules.glob("*.toml")
+        for rule in tomllib.loads(path.read_text(encoding="utf-8")).get("rules", [])
+        if legacy in rule.get("replaces", [])
+    }
 
 
 def scan(*args: str, data: str = "", code: int = 0) -> list[dict]:
@@ -349,7 +359,8 @@ def placeholder_safelist() -> None:
             assert code == 1 and len(matches) == 1 and summary["incomplete"] == 0, (label, code, summary)
 
         bundled = scan("stdin", data=f"DOC=https://example.com/path/{TOKEN}\nDOC=https://user:{TOKEN}@example.com/path\n", code=1)
-        assert {row["line"] for row in bundled if row["detector"] == "github-pat"} == {1, 2}, bundled
+        github_ids = detector_ids("github-pat")
+        assert {row["line"] for row in bundled if row["detector"] in github_ids} == {1, 2}, bundled
 
         baseline = root / "baseline.json"
         suppressed_only = subprocess.run(
@@ -811,6 +822,8 @@ def coverage_scope() -> None:
 
 
 def main() -> None:
+    # RUSAGE_CHILDREN is the peak of all children, so measure before any larger scans.
+    startup_budget()
     format_option()
     coverage_scope()
     baseline_in_text()
@@ -826,9 +839,10 @@ def main() -> None:
     host_class_in_text()
     auto_format()
     view_dispatch()
-    startup_budget()
     binary_throughput()
     summary = scan("rules")[0]
+    version = subprocess.check_output([BIN, "--version"], text=True, env=ENV).split()[-1]
+    assert summary["engine"] == f"basset/{version}", summary
     assert summary["catalog_rules"] >= 800, summary
     catalog = scan("rules", "--list")
     assert len(catalog) == summary["catalog_rules"]
@@ -841,7 +855,7 @@ def main() -> None:
     low_generic = "INTERNAL_API_KEY=AbCdEfGhJkLmNoPqRsTuVwXyZ1234567\n"
     scan("stdin", data=low_generic)
     low_generic_findings = scan("stdin", "--confidence", "low", data=low_generic, code=1)
-    assert [row["detector"] for row in low_generic_findings] == ["generic-api-key"]
+    assert {row["detector"] for row in low_generic_findings} == {"generic-api-key"}
     scan("stdin", "--confidence", "high", data=low_generic)
     bad_threshold = subprocess.run([BIN, "stdin", "--confidence", "all"], input=low_generic,
                                    text=True, capture_output=True, env=ENV)
@@ -1386,7 +1400,8 @@ def main() -> None:
         assert range_run.returncode == 1, (range_run.returncode, range_run.stderr)
         range_findings = [json.loads(line) for line in range_run.stdout.splitlines()]
         assert range_findings and all(r["location"]["path"] == key_path.name for r in range_findings)
-        assert any(r["detector"] == "private-key" and r["location"]["revision"] == key_commit
+        key_ids = detector_ids("private-key")
+        assert any(r["detector"] in key_ids and r["location"]["revision"] == key_commit
                    for r in range_findings)
         sarif_args = [*range_args, "--format", "sarif"]
         sarif_run = subprocess.run([BIN, *sarif_args], text=True, capture_output=True, env=ENV)
@@ -1399,8 +1414,7 @@ def main() -> None:
         assert sarif_doc["version"] == "2.1.0"
         sarif_run_data = sarif_doc["runs"][0]
         assert sarif_run_data["invocations"][0]["executionSuccessful"] is True
-        sarif_finding = sarif_run_data["results"][0]
-        assert sarif_finding["ruleId"] == "private-key"
+        sarif_finding = next(r for r in sarif_run_data["results"] if r["ruleId"] in key_ids)
         assert sarif_finding["properties"]["commit"] == key_commit
         physical = sarif_finding["locations"][0]["physicalLocation"]
         assert physical["artifactLocation"]["uri"] == "a%5Bb%5D.pem"
@@ -1409,13 +1423,17 @@ def main() -> None:
         second_run = subprocess.run([BIN, *sarif_args], text=True, capture_output=True, env=ENV)
         assert second_run.returncode == 1
         second_sarif = json.loads(second_run.stdout)
-        assert second_sarif["runs"][0]["results"][0]["partialFingerprints"] == sarif_fingerprint
+        second_finding = next(r for r in second_sarif["runs"][0]["results"]
+                              if r["ruleId"] == sarif_finding["ruleId"])
+        assert second_finding["partialFingerprints"] == sarif_fingerprint
         no_key_env = {key: value for key, value in ENV.items()
                       if key not in ("BASSET_HMAC_KEY", "CREDCHECK_HMAC_KEY")}
         no_key_run = subprocess.run([BIN, *sarif_args], text=True, capture_output=True, env=no_key_env)
         assert no_key_run.returncode == 1
         no_key_doc = json.loads(no_key_run.stdout)
-        assert no_key_doc["runs"][0]["results"][0]["partialFingerprints"] == sarif_fingerprint
+        no_key_finding = next(r for r in no_key_doc["runs"][0]["results"]
+                              if r["ruleId"] == sarif_finding["ruleId"])
+        assert no_key_finding["partialFingerprints"] == sarif_fingerprint
 
         unicode_secret = range_repo / "unicode.env"
         unicode_secret.write_text(f"é GITHUB_TOKEN={TOKEN} # gitleaks:allow\n")

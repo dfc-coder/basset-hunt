@@ -1,7 +1,8 @@
 FROM rust:1.100.0-trixie AS build
 WORKDIR /build
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.lock build.rs ./
 COPY src ./src
+COPY rules ./rules
 COPY vendor ./vendor
 RUN cargo build --release --locked
 

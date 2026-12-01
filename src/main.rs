@@ -1,6 +1,7 @@
 mod archive;
 mod baseline;
 mod decode;
+mod detect;
 mod evidence;
 mod git;
 #[cfg(test)]
@@ -21,8 +22,7 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, ensure};
 use clap::parser::ValueSource;
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
-use secrets_scanner::rules::validation::Confidence;
-use secrets_scanner::{ScanConfig, Scanner};
+use detect::{Confidence, Detector};
 use serde::Serialize;
 use serde_json::json;
 
@@ -148,7 +148,7 @@ struct FindingReport<'a> {
 }
 
 pub struct Audit<W> {
-    engine: Scanner,
+    engine: Detector,
     key: Option<evidence::Key>,
     inventory: evidence::Inventory,
     verified_only: bool,
@@ -278,12 +278,8 @@ impl<W: Write> Audit<W> {
         if segments.is_some_and(|segments| segments.is_empty()) {
             return Ok(());
         }
-        let scanned = self.engine.scan_bytes_detailed(loc.path, bytes);
-        if scanned.findings_truncated {
-            self.skip(loc, "detector finding cap")?;
-        }
         let mut unmapped_decoded_hit = false;
-        for hit in scanned.findings {
+        for hit in self.engine.scan(loc.path, bytes)? {
             if segments.is_some() && hit.secret_start_offset == hit.secret_end_offset {
                 continue;
             }
@@ -322,17 +318,17 @@ impl<W: Write> Audit<W> {
                     continue;
                 }
             }
-            if self.safelist_rule_ids.contains(&hit.rule_id) && safelist::is_placeholder(raw) {
+            if self.safelist_rule_ids.contains(hit.rule_id) && safelist::is_placeholder(raw) {
                 continue;
             }
             self.candidates += 1;
             let entry = self.entry.as_deref();
             if let Some((_, baseline)) = &mut self.baseline_writer {
-                baseline.add(&hit.rule_id, loc.path, entry, line, column)?;
+                baseline.add(hit.rule_id, loc.path, entry, line, column)?;
                 continue;
             }
             if let Some(baseline) = &self.baseline_filter {
-                if baseline.contains(&hit.rule_id, loc.path, entry, line, column)? {
+                if baseline.contains(hit.rule_id, loc.path, entry, line, column)? {
                     self.baselined += 1;
                     continue;
                 }
@@ -345,7 +341,7 @@ impl<W: Write> Audit<W> {
                     (status, Some(verify::Verification { status: "active", source: "inventory" }))
                 }
                 Some(engine) if !raw.is_empty() => {
-                    let live = engine.check(&hit.rule_id, &verify::Candidate { secret: raw, document: bytes });
+                    let live = engine.check(hit.rule_id, &verify::Candidate { secret: raw, document: bytes });
                     (verify::effective_status(status, live),
                      Some(verify::Verification { status: live.as_str(), source: "live" }))
                 }
@@ -365,8 +361,8 @@ impl<W: Write> Audit<W> {
             };
             if let Some(collector) = &mut self.report {
                 collector.add(raw, &report::Occurrence {
-                    rule_id: &hit.rule_id,
-                    description: &hit.rule_description,
+                    rule_id: hit.rule_id,
+                    description: hit.rule_description,
                     path: loc.path,
                     entry: self.entry.as_deref(),
                     line,
@@ -380,8 +376,8 @@ impl<W: Write> Audit<W> {
             } else if let Some(sarif) = &mut self.sarif {
                 let was_truncated = sarif.is_truncated();
                 let accepted = sarif.add(
-                    &hit.rule_id,
-                    &hit.rule_description,
+                    hit.rule_id,
+                    hit.rule_description,
                     sarif::FindingLocation {
                         path: loc.path,
                         line,
@@ -393,13 +389,12 @@ impl<W: Write> Audit<W> {
                 if !accepted && !was_truncated { self.incomplete += 1; }
                 self.emitted += u64::from(accepted);
             } else {
-                // Build a fresh report: the engine finding also contains source context.
                 let report = serde_json::to_value(FindingReport {
                     location: loc,
                     line,
                     column,
-                    detector: &hit.rule_id,
-                    classification: &hit.rule_description,
+                    detector: hit.rule_id,
+                    classification: hit.rule_description,
                     status,
                     fingerprint: digest.as_deref(),
                     inventory: record,
@@ -545,56 +540,19 @@ fn run() -> Result<u8> {
     } else {
         cli.confidence.into()
     };
-    let catalog_rules = match Scanner::bundled_rule_count() {
-        Ok(count) => count,
-        Err(_) => {
-            return preflight_failure(
-                anyhow::anyhow!("could not read bundled detector catalog"),
-                sarif_output,
-            );
-        }
+    let custom = match cli.rules.as_deref().map(read_rules_file).transpose() {
+        Ok(rules) => rules,
+        Err(error) => return preflight_failure(error, sarif_output),
     };
-    if catalog_rules < 800 {
-        return preflight_failure(
-            anyhow::anyhow!("catalog contains only {catalog_rules} rules"),
-            sarif_output,
-        );
-    }
-    let scanner = match cli.rules.as_deref() {
-        Some(path) => {
-            let custom_rules = match read_rules_file(path) {
-                Ok(rules) => rules,
-                Err(error) => return preflight_failure(error, sarif_output),
-            };
-            match Scanner::from_bundled_with_rules_and_confidence(&custom_rules, minimum) {
-                Ok(scanner) => scanner,
-                Err(error) => {
-                    return preflight_failure(
-                        anyhow::Error::new(error).context("invalid custom rules"),
-                        sarif_output,
-                    );
-                }
-            }
-        }
-        None => match Scanner::from_bundled_with_confidence(minimum) {
-            Ok(scanner) => scanner,
-            Err(_) => {
-                return preflight_failure(
-                    anyhow::anyhow!("could not compile bundled detector rules"),
-                    sarif_output,
-                );
-            }
-        },
+    let (engine, catalog_rules) = match Detector::from_bundled(custom.as_deref(), minimum) {
+        Ok(engine) => engine,
+        Err(error) => return preflight_failure(error, sarif_output),
     };
-    let engine = scanner.with_config(ScanConfig {
-        honor_allow_markers: false,
-        ..ScanConfig::default()
-    });
-    let count = engine.engine().rule_count();
+    let count = engine.rule_count();
     if let Source::Rules { list } = &cli.command {
         if *list {
             let mut out = BufWriter::new(io::stdout().lock());
-            for rule in engine.engine().rules() {
+            for rule in engine.rules() {
                 writeln!(
                     out,
                     "{}",
@@ -613,7 +571,7 @@ fn run() -> Result<u8> {
             json!({
                 "catalog_rules": catalog_rules,
                 "compiled_rules": count,
-                "engine": "secrets_scanner/0.2.3"
+                "engine": concat!("basset/", env!("CARGO_PKG_VERSION"))
             })
         );
         return Ok(0);
@@ -633,9 +591,8 @@ fn run() -> Result<u8> {
     };
     let now = match evidence::now() { Ok(now) => now, Err(error) => return preflight_failure(error, sarif_output) };
     let safelist_rule_ids: HashSet<String> = engine
-        .engine()
         .rules()
-        .into_iter()
+        .iter()
         .filter(|rule| rule.confidence != Confidence::High)
         .map(|rule| rule.id.clone())
         .collect();

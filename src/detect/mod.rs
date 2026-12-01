@@ -1,0 +1,339 @@
+#[cfg(all(test, feature = "transitional"))]
+mod differential;
+mod position;
+mod rules;
+#[cfg(test)]
+mod tests;
+
+use std::{
+    collections::{HashMap, HashSet},
+    ops::RangeInclusive,
+};
+
+use aho_corasick::{AhoCorasick, AhoCorasickBuilder, AhoCorasickKind};
+use anyhow::{Context, Result, ensure};
+use regex::bytes::{RegexSet, RegexSetBuilder};
+
+use position::positions;
+pub(crate) use rules::Confidence;
+use rules::Origin;
+use rules::{Allowlist, Condition, Rule, Target};
+
+#[derive(Debug, PartialEq)]
+pub(crate) struct Finding<'a> {
+    pub(crate) rule_id: &'a str,
+    pub(crate) rule_description: &'a str,
+    pub(crate) secret_start_offset: usize,
+    pub(crate) secret_end_offset: usize,
+    pub(crate) line: usize,
+    pub(crate) col: usize,
+    pub(crate) col_utf16: usize,
+    pub(crate) end_line: usize,
+    pub(crate) end_col: usize,
+    pub(crate) end_col_utf16: usize,
+}
+
+pub(crate) struct Detector {
+    rules: Vec<Rule>,
+    allowlists: Vec<Allowlist>,
+    keywords: Option<AhoCorasick>,
+    keyword_rules: Vec<Vec<usize>>,
+    fallback: RegexSet,
+    fallback_rules: Vec<usize>,
+    path_rules: Vec<usize>,
+    keyed_rules: Vec<usize>,
+}
+
+impl Detector {
+    pub(crate) fn from_bundled(
+        custom: Option<&str>,
+        threshold: Confidence,
+    ) -> Result<(Self, usize)> {
+        #[cfg(feature = "transitional")]
+        let (text, origin, minimum) = (
+            secrets_scanner::rules::BUNDLED_RULES,
+            Origin::Transitional,
+            800,
+        );
+        #[cfg(not(feature = "transitional"))]
+        let (text, origin, minimum) = (
+            include_str!(concat!(env!("OUT_DIR"), "/own-rules.toml")),
+            Origin::Bundled,
+            1,
+        );
+        let (mut bundled, allowlists) =
+            rules::load(text, origin).context("invalid bundled detector catalog")?;
+        let count = bundled.len();
+        ensure!(count >= minimum, "catalog contains only {count} rules");
+        if let Some(text) = custom {
+            let (extra, _) = rules::load(text, Origin::Custom).context("invalid custom rules")?;
+            let ids: HashSet<_> = bundled.iter().map(|rule| rule.id.as_str()).collect();
+            if let Some(rule) = extra.iter().find(|rule| ids.contains(rule.id.as_str())) {
+                anyhow::bail!("invalid custom rules: duplicate rule ID {:?}", rule.id);
+            }
+            bundled.extend(extra);
+        }
+        Ok((Self::from_rules(bundled, allowlists, threshold)?, count))
+    }
+
+    #[cfg(test)]
+    fn compile(text: &str, origin: Origin, threshold: Confidence) -> Result<Self> {
+        let (rules, allowlists) = rules::load(text, origin)?;
+        Self::from_rules(rules, allowlists, threshold)
+    }
+
+    fn from_rules(
+        rules: Vec<Rule>,
+        allowlists: Vec<Allowlist>,
+        threshold: Confidence,
+    ) -> Result<Self> {
+        let mut patterns = Vec::new();
+        let mut keyword_rules: Vec<Vec<usize>> = Vec::new();
+        let mut keyword_ids = HashMap::new();
+        let mut fallback = Vec::new();
+        let mut fallback_rules = Vec::new();
+        let mut path_rules = Vec::new();
+        let mut keyed_rules = Vec::new();
+        for (i, rule) in rules.iter().enumerate() {
+            if rule.confidence < threshold {
+                continue;
+            }
+            if rule.pattern.is_none() {
+                path_rules.push(i);
+                continue;
+            };
+            if rule.keywords.is_empty() {
+                if let Some(pattern) = rule.regex()? {
+                    fallback.push(pattern.as_str());
+                    fallback_rules.push(i);
+                }
+                continue;
+            }
+            keyed_rules.push(i);
+            for word in &rule.keywords {
+                let word = word.to_ascii_lowercase();
+                let p = *keyword_ids.entry(word.clone()).or_insert_with(|| {
+                    let next = patterns.len();
+                    patterns.push(word);
+                    keyword_rules.push(Vec::new());
+                    next
+                });
+                keyword_rules[p].push(i);
+            }
+        }
+        let keywords = (!patterns.is_empty())
+            .then(|| {
+                let mut builder = AhoCorasickBuilder::new();
+                builder.ascii_case_insensitive(true);
+                // The small catalog's DFA is faster; don't force its memory cost on large --rules files.
+                if patterns.iter().map(String::len).sum::<usize>() <= 16 * 1024 {
+                    builder.kind(Some(AhoCorasickKind::DFA));
+                }
+                builder.build(patterns)
+            })
+            .transpose()
+            .context("cannot build rule keyword index")?;
+        let fallback = RegexSetBuilder::new(fallback)
+            .size_limit(rules::PATTERN_SIZE_LIMIT)
+            .build()
+            .map_err(|_| anyhow::anyhow!("cannot build keywordless rule index"))?;
+        Ok(Self {
+            rules,
+            allowlists,
+            keywords,
+            keyword_rules,
+            fallback,
+            fallback_rules,
+            path_rules,
+            keyed_rules,
+        })
+    }
+
+    pub(crate) fn rule_count(&self) -> usize {
+        self.path_rules.len() + self.keyed_rules.len() + self.fallback_rules.len()
+    }
+
+    pub(crate) fn rules(&self) -> &[Rule] {
+        &self.rules
+    }
+
+    pub(crate) fn scan(&self, path: &str, bytes: &[u8]) -> Result<Vec<Finding<'_>>> {
+        let mut keyed_candidates = vec![false; self.rules.len()];
+        if let Some(keywords) = &self.keywords {
+            let mut seen = vec![false; self.keyword_rules.len()];
+            for hit in keywords.find_overlapping_iter(bytes) {
+                let p = hit.pattern().as_usize();
+                if !seen[p] {
+                    seen[p] = true;
+                    for &i in &self.keyword_rules[p] {
+                        keyed_candidates[i] = true;
+                    }
+                }
+            }
+        }
+        let fallback = self.fallback.matches(bytes);
+        let candidates = self
+            .path_rules
+            .iter()
+            .copied()
+            .chain(
+                self.keyed_rules
+                    .iter()
+                    .copied()
+                    .filter(|&i| keyed_candidates[i]),
+            )
+            .chain(fallback.iter().map(|i| self.fallback_rules[i]));
+        let path = path.as_bytes();
+        let mut hits = Vec::new();
+        for i in candidates {
+            let rule = &self.rules[i];
+            if rule
+                .path
+                .as_ref()
+                .is_some_and(|pattern| !pattern.is_match(path))
+            {
+                continue;
+            }
+            let mut allowlists: Vec<_> = rule
+                .allowlists
+                .iter()
+                .chain(&self.allowlists)
+                .map(|list| (list, None))
+                .collect();
+            let mut allowed = |whole, secret, start| {
+                allowlists.iter_mut().any(|(list, line_cache)| {
+                    list.allows(path, bytes, &rule.id, whole, secret, start, line_cache)
+                })
+            };
+            if let Some(pattern) = rule
+                .regex()
+                .with_context(|| format!("rule {:?}", rule.id))?
+            {
+                for captures in pattern.captures_iter(bytes) {
+                    let (Some(whole), Some(secret)) =
+                        (captures.get(0), captures.get(rule.secret_group))
+                    else {
+                        continue;
+                    };
+                    if rule.entropy > 0.0 && !passes_entropy(secret.as_bytes(), rule.entropy) {
+                        continue;
+                    }
+                    if !allowed(whole.as_bytes(), secret.as_bytes(), whole.start()) {
+                        hits.push((rule, whole.range(), secret.range()));
+                    }
+                }
+            } else if !allowed(b"", b"", 0) {
+                hits.push((rule, 0..0, 0..0));
+            }
+        }
+        let locations = positions(
+            bytes,
+            hits.iter().flat_map(|(_, span, _)| [span.start, span.end]),
+        );
+        Ok(hits
+            .into_iter()
+            .zip(locations.chunks_exact(2))
+            .map(|((rule, _, secret), location)| {
+                let [start, end] = location else {
+                    unreachable!()
+                };
+                Finding {
+                    rule_id: &rule.id,
+                    rule_description: &rule.description,
+                    secret_start_offset: secret.start,
+                    secret_end_offset: secret.end,
+                    line: start.line,
+                    col: start.col,
+                    col_utf16: start.col_utf16,
+                    end_line: end.line,
+                    end_col: end.col,
+                    end_col_utf16: end.col_utf16,
+                }
+            })
+            .collect())
+    }
+}
+
+impl Allowlist {
+    fn allows(
+        &self,
+        path: &[u8],
+        input: &[u8],
+        rule: &str,
+        whole: &[u8],
+        secret: &[u8],
+        start: usize,
+        line_cache: &mut Option<(RangeInclusive<usize>, bool)>,
+    ) -> bool {
+        if !self.rules.is_empty() && !self.rules.iter().any(|id| id == rule) {
+            return false;
+        }
+        let checks = [
+            (!self.paths.is_empty()).then(|| self.paths.iter().any(|regex| regex.is_match(path))),
+            (!self.regexes.is_empty()).then(|| {
+                let matches = |target| self.regexes.iter().any(|regex| regex.is_match(target));
+                match self.target {
+                    Target::Secret => matches(secret),
+                    Target::Match => matches(whole),
+                    Target::Line => {
+                        if let Some((range, result)) = line_cache.as_ref() {
+                            if range.contains(&start) {
+                                return *result;
+                            }
+                        }
+                        let line = line_at(input, start);
+                        let result = matches(&input[*line.start()..*line.end()]);
+                        *line_cache = Some((line, result));
+                        result
+                    }
+                }
+            }),
+            (!self.stopwords.is_empty()).then(|| {
+                self.stopwords.iter().any(|word| {
+                    !word.is_empty()
+                        && secret
+                            .windows(word.len())
+                            .any(|span| span.eq_ignore_ascii_case(word.as_bytes()))
+                })
+            }),
+        ];
+        match self.condition {
+            Condition::Or => checks.into_iter().flatten().any(|matched| matched),
+            Condition::And => {
+                checks.iter().any(Option::is_some)
+                    && checks.into_iter().flatten().all(|matched| matched)
+            }
+        }
+    }
+}
+
+fn line_at(input: &[u8], offset: usize) -> RangeInclusive<usize> {
+    let start = input[..offset]
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map_or(0, |i| i + 1);
+    let end = input[offset..]
+        .iter()
+        .position(|&byte| byte == b'\n')
+        .map_or(input.len(), |i| offset + i);
+    // A match at the newline still belongs to this line; the regex does not read the newline.
+    start..=end
+}
+
+fn passes_entropy(secret: &[u8], threshold: f64) -> bool {
+    if secret.len() < 8 {
+        return false;
+    }
+    let mut counts = [0usize; 256];
+    for &byte in secret {
+        counts[usize::from(byte)] += 1;
+    }
+    let entropy = counts
+        .into_iter()
+        .filter(|&count| count != 0)
+        .fold(0.0, |sum, count| {
+            let p = count as f64 / secret.len() as f64;
+            sum - p * p.log2()
+        });
+    entropy >= threshold
+}
