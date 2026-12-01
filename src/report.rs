@@ -279,10 +279,39 @@ impl Scope {
     }
 }
 
-fn coverage(documents: u64, skipped: &BTreeMap<&'static str, u64>, scope: &Scope) -> Vec<String> {
+/// Inputs skipped for one reason: how many, and the first few names to show.
+#[derive(Default)]
+pub(crate) struct Skip {
+    pub(crate) count: u64,
+    pub(crate) examples: Vec<String>,
+}
+
+const SKIP_EXAMPLES: usize = 3;
+
+impl Skip {
+    /// `example` runs only while there is room, so long names are built for at most three inputs.
+    pub(crate) fn record(&mut self, example: impl FnOnce() -> String) {
+        self.count += 1;
+        if self.examples.len() < SKIP_EXAMPLES {
+            self.examples.push(example());
+        }
+    }
+
+    fn examples_text(&self) -> String {
+        if self.examples.is_empty() {
+            return String::new();
+        }
+        let names: Vec<String> = self.examples.iter().map(|name| escape(name)).collect();
+        format!(" (e.g. {})", names.join(", "))
+    }
+}
+
+fn coverage(documents: u64, skipped: &BTreeMap<&'static str, Skip>, scope: &Scope) -> Vec<String> {
     let status = if skipped.is_empty() { "COMPLETE" } else { "INCOMPLETE" };
     let mut lines = vec![format!("Coverage: {status} · {} analyzed", quantity(documents, false, "document"))];
-    lines.extend(skipped.iter().map(|(reason, count)| format!("  {count}  {reason}")));
+    lines.extend(skipped.iter().map(|(reason, skip)| {
+        format!("  {}  {reason}{}", skip.count, skip.examples_text())
+    }));
     lines.extend(scope.lines());
     lines
 }
@@ -291,7 +320,7 @@ fn coverage(documents: u64, skipped: &BTreeMap<&'static str, u64>, scope: &Scope
 /// `written` is the file and occurrence count, or `None` when the scan was incomplete.
 pub(crate) fn baseline_header(
     documents: u64,
-    skipped: &BTreeMap<&'static str, u64>,
+    skipped: &BTreeMap<&'static str, Skip>,
     scope: &Scope,
     written: Option<(&str, u64)>,
 ) -> String {
@@ -308,7 +337,7 @@ pub(crate) fn baseline_header(
 /// The lines that open the text report: coverage first, then what was found.
 pub(crate) fn header(
     documents: u64,
-    skipped: &BTreeMap<&'static str, u64>,
+    skipped: &BTreeMap<&'static str, Skip>,
     scope: &Scope,
     baselined: u64,
     collector: &Collector,
@@ -609,5 +638,35 @@ mod tests {
         }
         // Neighbouring visible characters and ordinary scripts are untouched.
         assert_eq!(escape("\u{2027}\u{202f}\u{2065}\u{e0080}日本語"), "\u{2027}\u{202f}\u{2065}\u{e0080}日本語");
+    }
+
+    #[test]
+    fn skipped_inputs_keep_three_examples_and_the_total() {
+        let mut skip = Skip::default();
+        for name in ["a.env", "b.env", "c.env", "d.env", "e.env", "f.env"] {
+            skip.record(|| name.to_owned());
+        }
+        assert_eq!(skip.count, 6);
+        assert_eq!(skip.examples, ["a.env", "b.env", "c.env"]);
+    }
+
+    #[test]
+    fn header_lists_skipped_examples_escaped() {
+        let mut skip = Skip::default();
+        skip.record(|| "b\u{1b}[2J.env".to_owned());
+        skip.record(|| "c.env".to_owned());
+        let skipped = BTreeMap::from([("file exceeds --max-bytes", skip)]);
+        let scope = Scope {
+            not_read: BTreeMap::new(),
+            rules_run: 1,
+            catalog_rules: 1,
+            custom_rules: false,
+            confidence: Some("high"),
+        };
+        let text = header(6, &skipped, &scope, 0, &Collector::new());
+        assert!(
+            text.contains("  2  file exceeds --max-bytes (e.g. b\\u{1b}[2J.env, c.env)\n"),
+            "{text}"
+        );
     }
 }

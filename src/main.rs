@@ -174,7 +174,7 @@ pub struct Audit<W> {
     emitted: u64,
     incomplete: u64,
     /// Skipped inputs and aborts, counted by fixed reason so untrusted names never become keys.
-    skipped: BTreeMap<&'static str, u64>,
+    skipped: BTreeMap<&'static str, report::Skip>,
     /// Inputs deliberately not opened (symbolic links, `.git` items), by singular noun.
     not_read: BTreeMap<&'static str, u64>,
 }
@@ -420,11 +420,22 @@ impl<W: Write> Audit<W> {
     }
 
     /// `detail` may name scanned content, so it goes only to stderr; counts use `reason`.
+    /// The text report names up to three inputs in its header instead, so its stderr stays quiet.
     fn skip_detail(&mut self, loc: &Location<'_>, reason: &'static str, detail: &str) -> Result<()> {
         self.incomplete += 1;
-        *self.skipped.entry(reason).or_default() += 1;
-        writeln!(io::stderr().lock(), "{}", json!({"skipped": loc, "reason": detail}))?;
+        self.skipped.entry(reason).or_default().record(|| example(loc));
+        if self.report.is_none() {
+            writeln!(io::stderr().lock(), "{}", json!({"skipped": loc, "reason": detail}))?;
+        }
         Ok(())
+    }
+}
+
+/// How a skipped input is named in the text header: its path, and its commit when it has one.
+fn example(loc: &Location<'_>) -> String {
+    match loc.revision {
+        Some(revision) => format!("{}  ({})", loc.path, revision.chars().take(7).collect::<String>()),
+        None => loc.path.to_owned(),
     }
 }
 
@@ -646,7 +657,7 @@ fn run() -> Result<u8> {
     };
     if result.is_err() {
         audit.incomplete += 1;
-        *audit.skipped.entry("scan stopped early").or_default() += 1;
+        audit.skipped.entry("scan stopped early").or_default().count += 1;
     }
     if let Some(sarif) = audit.sarif.take() {
         sarif.write(&mut audit.out, audit.incomplete == 0)?;
@@ -654,7 +665,7 @@ fn run() -> Result<u8> {
     if let Some(collector) = audit.report.take() {
         if collector.truncated() {
             audit.incomplete += 1;
-            *audit.skipped.entry("report truncated").or_default() += 1;
+            audit.skipped.entry("report truncated").or_default().count += 1;
         }
         let scope = report::Scope {
             not_read: std::mem::take(&mut audit.not_read),

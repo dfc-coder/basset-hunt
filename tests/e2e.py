@@ -460,10 +460,24 @@ def coverage_header() -> None:
         )
         assert run.returncode == 2, run.stderr
         assert run.stdout.startswith(
-            "Coverage: INCOMPLETE · 1 document analyzed\n  1  file exceeds --max-bytes\n"
+            "Coverage: INCOMPLETE · 1 document analyzed\n  1  file exceeds --max-bytes (e.g. "
         ), run.stdout
         assert "small.env:1" in run.stdout, run.stdout
         assert TOKEN not in run.stdout + run.stderr
+
+        skipped_dir = root / "skipped"
+        skipped_dir.mkdir()
+        for index in range(6):
+            (skipped_dir / f"big-{index}.txt").write_text("x" * 100)
+        run = subprocess.run(
+            [BIN, "fs", str(skipped_dir), "--format", "text", "--max-bytes", "64"],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert run.returncode == 2, run.stderr
+        assert run.stdout.startswith("Coverage: INCOMPLETE · 0 documents analyzed\n  6  file exceeds --max-bytes (e.g. "), run.stdout
+        examples = run.stdout.split("(e.g. ", 1)[1].split(")", 1)[0].split(", ")
+        assert len(examples) == 3 and all(Path(name).name.startswith("big-") for name in examples), run.stdout
+        assert '"skipped"' not in run.stderr, run.stderr
 
         base = root / "baseline.json"
         small = mixed / "small.env"
