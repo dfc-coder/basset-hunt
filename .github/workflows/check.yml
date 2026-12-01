@@ -53,12 +53,15 @@ jobs:
           retention-days: 14
   container:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        engine: [docker, podman]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: docker build -t basset:local .
-      - run: docker run --rm --network=none basset:local rules
+      - run: ${{ matrix.engine }} build -f Containerfile -t basset:local .
+      - run: ${{ matrix.engine }} run --rm --network=none basset:local rules
   windows:
     runs-on: windows-latest
     env:
