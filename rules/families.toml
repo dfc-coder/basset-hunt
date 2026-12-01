@@ -540,13 +540,13 @@ status = "pending"
 id = "grafana"
 name = "Grafana"
 group = "observability-saas"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "pagerduty"
 name = "PagerDuty"
 group = "observability-saas"
-status = "pending"
+status = "context-only"
 
 [[families]]
 id = "launchdarkly"
@@ -606,10 +606,10 @@ status = "pending"
 id = "doppler"
 name = "Doppler"
 group = "observability-saas"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "onepassword"
 name = "1Password"
 group = "observability-saas"
-status = "pending"
+status = "covered"
