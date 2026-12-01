@@ -618,6 +618,23 @@ def git_abort_presence() -> None:
         assert TOKEN not in run.stdout + run.stderr
 
 
+def git_skipped_presence() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        init_repo(repo)
+        (repo / "a.env").write_text(f"TOKEN={TOKEN}\n")
+        git(repo, "add", "--", "a.env")
+        git(repo, "commit", "-qm", "small")
+        # HEAD still holds the token, but this larger version is skipped and never recorded.
+        (repo / "a.env").write_text(f"TOKEN={TOKEN}\n" + "x" * 300 + "\n")
+        git(repo, "commit", "-qam", "large")
+        run = subprocess.run([BIN, "git", str(repo), "--format", "text", "--max-bytes", "64"],
+                             text=True, capture_output=True, env=ENV)
+        assert run.returncode == 2, run.stderr
+        assert "Coverage: INCOMPLETE" in run.stdout, run.stdout
+        assert re.search(r"In HEAD +unknown\n", run.stdout), run.stdout
+
+
 def auto_format() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         sample = Path(tmp) / "sample.env"
@@ -751,6 +768,7 @@ def main() -> None:
     git_presence_and_dates()
     git_range_presence()
     git_abort_presence()
+    git_skipped_presence()
     auto_format()
     view_dispatch()
     startup_budget()

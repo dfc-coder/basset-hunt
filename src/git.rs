@@ -172,8 +172,10 @@ pub fn scan<W: Write>(repo: &Path, staged: bool, audit: &mut Audit<W>) -> Result
 }
 
 /// What the text report adds for Git scans: presence in `rev` and the dates of the commits it names.
-/// `whole_blobs` says the scan read every blob whole, so a version missing from `rev` is gone.
+/// `whole_blobs` says the scan read every blob whole. A version missing from `rev` is only gone
+/// when nothing was skipped or baselined: a skipped or baselined copy in `rev` was never recorded.
 fn annotate_report<W: Write>(repo: &Path, rev: &str, whole_blobs: bool, audit: &mut Audit<W>) {
+    let whole_blobs = whole_blobs && audit.incomplete == 0 && audit.baselined == 0;
     mark_presence(repo, rev, whole_blobs, audit);
     let Some(collector) = audit.report.as_mut() else { return };
     let commits = collector.dated_commits();
