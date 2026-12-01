@@ -25,6 +25,8 @@ pub(crate) struct Occurrence<'a> {
     pub(crate) line: usize,
     pub(crate) revision: Option<&'a str>,
     pub(crate) blob: Option<&'a str>,
+    /// How the credential was decoded (`base64`), or `None` when it was in plain text.
+    pub(crate) encoding: Option<&'a str>,
 }
 
 #[derive(Debug)]
@@ -33,6 +35,7 @@ pub(crate) struct Location {
     pub(crate) entry: Option<String>,
     pub(crate) line: usize,
     pub(crate) revision: Option<String>,
+    pub(crate) encoding: Option<String>,
 }
 
 /// Bounds what is retained for display. Counting uses the full text, so clipped names still differ.
@@ -55,6 +58,7 @@ impl Location {
             entry: occurrence.entry.map(clip),
             line: occurrence.line,
             revision: occurrence.revision.map(str::to_owned),
+            encoding: occurrence.encoding.map(clip),
         }
     }
 }
@@ -426,6 +430,9 @@ fn location_text(location: &Location) -> String {
         let short: String = escape(revision).chars().take(7).collect();
         text.push_str(&format!("  ({short})"));
     }
+    if let Some(encoding) = &location.encoding {
+        text.push_str(&format!("  via {}", escape(encoding)));
+    }
     text
 }
 
@@ -444,6 +451,7 @@ mod tests {
             line,
             revision,
             blob: revision,
+            encoding: None,
         }
     }
 
@@ -578,6 +586,7 @@ mod tests {
             line,
             revision: Some(revision),
             blob: Some(revision),
+            encoding: None,
         }
     }
 
@@ -621,6 +630,19 @@ mod tests {
     }
 
     #[test]
+    fn encoded_locations_say_how_they_were_found() {
+        let mut collector = Collector::new();
+        let mut encoded = at("a.env", 1, None);
+        encoded.encoding = Some("base64");
+        collector.add(SECRET, &encoded);
+        collector.add(SECRET, &at("b.env", 2, None));
+        let shown = render_entry(1, &collector.entries()[0]);
+        assert_eq!(shown.matches("via base64").count(), 1, "{shown}");
+        assert!(shown.ends_with("a.env:1  via base64"), "{shown}");
+        assert!(!shown.contains("b.env:2  via"), "{shown}");
+    }
+
+    #[test]
     fn hostile_names_stay_on_one_line_and_print_as_escapes() {
         let path = "a\u{1b}[2J\n9  FAKE\u{202e}gnp\u{7f}.env";
         let mut collector = Collector::new();
@@ -634,6 +656,7 @@ mod tests {
                 line: 1,
                 revision: None,
                 blob: None,
+                encoding: None,
             },
         );
         let shown = render_entry(1, &collector.entries()[0]);
