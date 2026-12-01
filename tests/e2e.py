@@ -636,6 +636,31 @@ def git_skipped_presence() -> None:
         assert re.search(r"In HEAD +unknown\n", run.stdout), run.stdout
 
 
+def verification_in_text() -> None:
+    other = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    with tempfile.TemporaryDirectory() as tmp:
+        inv = Path(tmp) / "inventory.json"
+        digest = hmac.new(KEY, TOKEN.encode(), hashlib.sha256).hexdigest()
+        inv.write_text(json.dumps([dict(fingerprint=digest, state="active", checked_at=int(time.time()),
+                                        owner="payments", permissions=["read"], rotation_runbook="rotate")]))
+        sample = f"OTHER={other}\nTOKEN={TOKEN}\n"
+        run = subprocess.run([BIN, "stdin", "--format", "text", "--inventory", str(inv)],
+                             input=sample, text=True, capture_output=True, env=ENV)
+        assert run.returncode == 1, run.stderr
+        assert "verification not requested" not in run.stdout, run.stdout
+        # The active credential comes first even though it sits on the second line.
+        states = re.findall(r"Verification +(.+)\n", run.stdout)
+        assert states == ["active (inventory)", "not verified"], run.stdout
+        assert re.search(r"Where +stdin\.txt:2\n", run.stdout), run.stdout
+        for secret in (TOKEN, other):
+            assert_no_fragment(run.stdout + run.stderr, secret)
+    # A family without a verifier makes no request and says so.
+    webhook = "https://hooks.slack.com/services/T01234567/B01234567/" + "a1B2c3D4e5F6g7H8i9J0k1L2"
+    run = subprocess.run([BIN, "stdin", "--format", "text", "--verify"], input=f"hook={webhook}\n",
+                         text=True, capture_output=True, env=ENV)
+    assert run.returncode == 1 and re.search(r"Verification +unsupported \(live\)\n", run.stdout), run.stdout
+
+
 def auto_format() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         sample = Path(tmp) / "sample.env"
@@ -770,6 +795,7 @@ def main() -> None:
     git_range_presence()
     git_abort_presence()
     git_skipped_presence()
+    verification_in_text()
     auto_format()
     view_dispatch()
     startup_budget()
