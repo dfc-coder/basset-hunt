@@ -1,0 +1,122 @@
+# Own rules: GitHub tokens. Token formats: see the GitHub blog post cited in each source.
+
+[[rules]]
+id = "github.pat"
+provider = "github"
+description = "GitHub personal access token (ghp_)"
+source = "https://github.blog/engineering/platform-security/behind-githubs-new-authentication-token-formats/"
+informed_by = ["github-pat", "spdb-github-2"]
+confidence = "high"
+replaces = ["github-pat"]
+regex = "\\bghp_[0-9A-Za-z]{36}\\b"
+keywords = ["ghp_"]
+
+[[rules.positives]]
+before = "GITHUB_TOKEN="
+secret = ["ghp_", "GAmNqonFza4105MGim2fCOdBm6yJxoT2ZRnt"]
+after = ""
+fires = ["github.pat"]
+
+[[rules.negatives]]
+text = ["ghp_", "SHORT"]
+
+[[rules.negatives]]
+text = ["ghx_", "md1Qi3xMcp0T3aDSo9ZPt1RyYQ0rkdZHXIhH"]
+
+[[rules]]
+id = "github.oauth-token"
+provider = "github"
+description = "GitHub OAuth access token (gho_)"
+source = "https://github.blog/engineering/platform-security/behind-githubs-new-authentication-token-formats/"
+informed_by = ["github-oauth"]
+confidence = "high"
+replaces = ["github-oauth"]
+regex = "\\bgho_[0-9A-Za-z]{36}\\b"
+keywords = ["gho_"]
+
+[[rules.positives]]
+before = "oauth_token: "
+secret = ["gho_", "tBrNFZKFVHFj6sxnjcH9RPBPg9lolyoQjakx"]
+after = ""
+fires = ["github.oauth-token"]
+
+[[rules.negatives]]
+text = ["gho_", "SHORT"]
+
+[[rules.negatives]]
+text = ["ghp_", "7jdV17LY68jiKkyfc20frctjwUhDIOj5IToh"]
+
+[[rules]]
+id = "github.app-token"
+provider = "github"
+description = "GitHub app installation or user-to-server token (ghs_, ghu_)"
+source = "https://github.blog/engineering/platform-security/behind-githubs-new-authentication-token-formats/"
+informed_by = ["github-app-token", "kingfisher.github.5"]
+confidence = "high"
+replaces = ["github-app-token", "kingfisher.github.5"]
+regex = "\\bgh[us]_[0-9A-Za-z]{36}\\b"
+keywords = ["ghu_", "ghs_"]
+
+[[rules.positives]]
+before = "APP_TOKEN="
+secret = ["ghu_", "yhW08jFyTD2Hcmyp8k70fWHD0EhT4bKvBjEn"]
+after = ""
+fires = ["github.app-token"]
+
+[[rules.positives]]
+before = "APP_TOKEN="
+secret = ["ghs_", "4mQ2IvGSwrs4Sxj6N4lcO95qVgbeEOvyTucx"]
+after = ""
+fires = ["github.app-token"]
+
+[[rules.negatives]]
+text = ["ghu_", "SHORT"]
+
+[[rules.negatives]]
+text = ["ghx_", "ycHeRTOjYqyCVCoipMlEhwiSKTOgqhIljjye"]
+
+[[rules]]
+id = "github.refresh-token"
+provider = "github"
+description = "GitHub refresh token (ghr_)"
+source = "https://github.blog/engineering/platform-security/behind-githubs-new-authentication-token-formats/"
+informed_by = ["github-refresh-token", "kingfisher.github.6"]
+confidence = "high"
+replaces = ["github-refresh-token", "kingfisher.github.6"]
+regex = "\\bghr_[0-9A-Za-z]{36}\\b"
+keywords = ["ghr_"]
+
+[[rules.positives]]
+before = "refresh_token="
+secret = ["ghr_", "a42EIQ7lQQdIyvOso5cUr9r9rhZXoqlTxjEW"]
+after = ""
+fires = ["github.refresh-token"]
+
+[[rules.negatives]]
+text = ["ghr_", "SHORT"]
+
+[[rules.negatives]]
+text = ["ghp_", "HDe2xctNM86XejeXgPJFgkRg01e7IfZXr5sL"]
+
+[[rules]]
+id = "github.fine-grained-pat"
+provider = "github"
+description = "GitHub fine-grained personal access token (github_pat_)"
+source = "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens"
+informed_by = ["github-fine-grained-pat", "kingfisher.github.1"]
+confidence = "high"
+replaces = ["github-fine-grained-pat"]
+regex = "\\bgithub_pat_[0-9A-Za-z_]{60,100}\\b"
+keywords = ["github_pat_"]
+
+[[rules.positives]]
+before = "GH_TOKEN="
+secret = ["github_pat_", "GOlsAASwszXw9z2hOS_wZHL0a4hbJ8eu6IvZm1QUsNVhzNbxFL8AIYKZPV5ZJhlsaY8kJ5DJaUtEBsLkAq"]
+after = ""
+fires = ["github.fine-grained-pat"]
+
+[[rules.negatives]]
+text = ["github_pat_", "SHORT"]
+
+[[rules.negatives]]
+text = ["github-pat-", "ZshkMAplOXiUj5VUfMUXiaHbj6ILjrhLoQS3KSWtG128h4D4QF0MoDvPEiOp2MPSJekAxYOrRK8mD6ot0r"]

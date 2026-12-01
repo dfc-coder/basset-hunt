@@ -1,0 +1,58 @@
+# Own rules: Stripe keys. Publishable keys (pk_) are public and not reported.
+
+[[rules]]
+id = "stripe.secret-key"
+provider = "stripe"
+description = "Stripe secret API key (sk_live_, sk_test_)"
+source = "https://docs.stripe.com/keys"
+informed_by = ["spdb-stripe-secret-key", "stripe-access-token"]
+confidence = "high"
+replaces = ["stripe-access-token"]
+regex = "\\bsk_(?:live|test)_[0-9A-Za-z]{24,99}\\b"
+keywords = ["sk_live_", "sk_test_"]
+
+[[rules.positives]]
+before = "STRIPE_KEY="
+secret = ["sk_live_", "opaBbyJAlNlM7Vcz63DiK0xb"]
+after = ""
+fires = ["stripe.secret-key"]
+
+[[rules.positives]]
+before = "STRIPE_KEY="
+secret = ["sk_test_", "rKZtEXpV8PJqBw7pDPsroHZKVgokYK"]
+after = ""
+fires = ["stripe.secret-key"]
+
+[[rules.negatives]]
+text = ["pk_live_", "Dslgb1upp2OCopzuZyBSJde7"]
+
+[[rules.negatives]]
+text = ["sk_live_", "SHORT"]
+
+[[rules]]
+id = "stripe.restricted-key"
+provider = "stripe"
+description = "Stripe restricted API key (rk_live_, rk_test_)"
+source = "https://docs.stripe.com/keys"
+informed_by = ["spdb-stripe-restricted-api-key"]
+confidence = "high"
+regex = "\\brk_(?:live|test)_[0-9A-Za-z]{24,99}\\b"
+keywords = ["rk_live_", "rk_test_"]
+
+[[rules.positives]]
+before = "STRIPE_RK="
+secret = ["rk_live_", "KV2630ExYkADD9cRbbaZypRR"]
+after = ""
+fires = ["stripe.restricted-key"]
+
+[[rules.positives]]
+before = "STRIPE_RK="
+secret = ["rk_test_", "ZSim6LL2UupJYcKVIv3ShNHdpQ10kF"]
+after = ""
+fires = ["stripe.restricted-key"]
+
+[[rules.negatives]]
+text = ["sk_live_", "crM9sw6bq5BqhX2QJ5XfGXU8"]
+
+[[rules.negatives]]
+text = ["rk_live_", "SHORT"]

@@ -1,0 +1,52 @@
+# Own rules: Slack tokens. App tokens are detected but not verified.
+
+[[rules]]
+id = "slack.bot-user-token"
+provider = "slack"
+description = "Slack bot or user token (xoxb-, xoxp-)"
+source = "https://api.slack.com/authentication/token-types"
+informed_by = ["slack-bot-token", "spdb-slack"]
+confidence = "high"
+replaces = ["slack-bot-token", "slack-user-token"]
+regex = "\\bxox[bp]-[0-9]+(?:-[0-9]+){1,3}-[0-9A-Za-z]{20,40}\\b"
+keywords = ["xoxb-", "xoxp-"]
+
+[[rules.positives]]
+before = "SLACK_TOKEN="
+secret = ["xoxb-", "887416992060-336521587130-Nx45LKHeFtAOtmm1HVN8ZFPf"]
+after = ""
+fires = ["slack.bot-user-token"]
+
+[[rules.positives]]
+before = "SLACK_TOKEN="
+secret = ["xoxp-", "770804612045-407875085808-BydiqP6UPbou9CY2sP3CYHU4"]
+after = ""
+fires = ["slack.bot-user-token"]
+
+[[rules.negatives]]
+text = ["xoxb-", "123-456-abc"]
+
+[[rules.negatives]]
+text = ["xoxa-", "113938665647-783792532577-ZlwPPdilbzWLS9fJjIdJShZe"]
+
+[[rules]]
+id = "slack.app-token"
+provider = "slack"
+description = "Slack app-level token (xapp-)"
+source = "https://api.slack.com/authentication/token-types"
+informed_by = ["kingfisher.slack.1"]
+confidence = "medium"
+regex = "\\bxapp-[0-9]-[0-9A-Za-z]{8,16}-[0-9]{8,16}-[0-9a-f]{40,80}\\b"
+keywords = ["xapp-"]
+
+[[rules.positives]]
+before = "SLACK_APP_TOKEN="
+secret = ["xapp-1-", "A1B2C3D4E5-7691123418351-99ad0547331b57a3a4eafecaf2ae433953810927c3a1602a6a8b599f595e7ae0"]
+after = ""
+fires = ["slack.app-token"]
+
+[[rules.negatives]]
+text = ["xapp-", "SHORT"]
+
+[[rules.negatives]]
+text = ["xoxb-", "560840289440-UsEYjZ5KavaGyuUXaHUKmeeq"]

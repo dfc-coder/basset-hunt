@@ -1,0 +1,167 @@
+# Own rules: private keys and passwords in URLs and connection strings.
+# Each rule names the reference rules read in informed_by; see bench/provenance.py.
+
+[[rules]]
+id = "generic.private-key"
+provider = "private-key"
+description = "PEM block of a private key (PKCS#8, RSA, EC, DSA, OpenSSH, PGP)"
+source = "https://www.rfc-editor.org/rfc/rfc7468"
+informed_by = ["private-key"]
+confidence = "high"
+replaces = ["private-key"]
+regex = "-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----[\\s\\S]{64,}?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----"
+keywords = ["private key"]
+
+[[rules.positives]]
+before = ""
+secret = ["-----BEGIN PRI", "VATE KEY-----\no9HfaIoH29Ob93C0f6uj5yTUalnuejmuuQaSAB3W5Xu7tU1BWFkwcUVqXQtHd8vi", "vhPWHL1NGWrYtNY0VkUjp6ar5uR0EVZAlXgxLHLgXXM5lXUr\n-----END PRI", "VATE KEY-----"]
+after = ""
+fires = ["generic.private-key"]
+
+[[rules.negatives]]
+text = ["-----BEGIN CERTIFICATE-----\n", "M3vV3jWflllSbOgWXCWALfg2HbB2q4uzFG6WG3ys3bnuheUZBlpsmwInYa4vcZag", "\n-----END CERTIFICATE-----"]
+
+[[rules.negatives]]
+text = ["Store the PRIVATE KEY path ", "outside the repository"]
+
+[[rules]]
+id = "database.postgres-uri"
+provider = "postgres-connection"
+description = "Password inside a PostgreSQL connection URI"
+source = "https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING"
+informed_by = ["kingfisher.postgres.1"]
+confidence = "high"
+replaces = ["kingfisher.postgres.1"]
+regex = "\\bpostgres(?:ql)?://[^\\s:/@]+:([^\\s@/]+)@[^\\s'\\\"]+"
+secretGroup = 1
+keywords = ["postgres"]
+
+[[rules.positives]]
+before = "DATABASE_URL=postgres://app_user:"
+secret = ["ivhlK6b", "PCETanc"]
+after = "@db.internal.invalid:5432/orders"
+fires = ["database.postgres-uri", "url.credentials"]
+
+[[rules.negatives]]
+text = ["postgres://", "db.internal.invalid:5432/orders"]
+
+[[rules.negatives]]
+text = ["DATABASE_URL=postgres://localhost/", "orders"]
+
+[[rules]]
+id = "database.mongodb-uri"
+provider = "mongodb-connection"
+description = "Password inside a MongoDB connection string"
+source = "https://www.mongodb.com/docs/manual/reference/connection-string/"
+informed_by = ["kingfisher.mongodb.1"]
+confidence = "high"
+replaces = ["kingfisher.mongodb.1", "mongodb-atlas-db-uri-with-credentials"]
+regex = "\\bmongodb(?:\\+srv)?://[^\\s:/@]+:([^\\s@/]+)@[^\\s'\\\"]+"
+secretGroup = 1
+keywords = ["mongodb"]
+
+[[rules.positives]]
+before = "MONGO_URL=mongodb+srv://svc:"
+secret = ["siRfgRXN", "FTSh1S0c"]
+after = "@cluster0.internal.invalid/app"
+fires = ["database.mongodb-uri", "url.credentials"]
+
+[[rules.negatives]]
+text = ["mongodb://", "localhost:27017/app"]
+
+[[rules.negatives]]
+text = ["mongodb+srv://", "cluster0.internal.invalid/app"]
+
+[[rules]]
+id = "database.mysql-uri"
+provider = "mysql-connection"
+description = "Password inside a MySQL connection URI"
+source = "https://dev.mysql.com/doc/refman/8.4/en/connecting-using-uri-or-key-value-pairs.html"
+informed_by = ["kingfisher.mysql.1"]
+confidence = "high"
+replaces = ["kingfisher.mysql.1"]
+regex = "\\bmysqlx?://[^\\s:/@]+:([^\\s@/]+)@[^\\s'\\\"]+"
+secretGroup = 1
+keywords = ["mysql"]
+
+[[rules.positives]]
+before = "DB_URL=mysql://root:"
+secret = ["HvsxeKT1", "XsADjXRY"]
+after = "@db.internal.invalid/shop"
+fires = ["database.mysql-uri", "url.credentials"]
+
+[[rules.negatives]]
+text = ["mysql://", "localhost/shop"]
+
+[[rules.negatives]]
+text = ["DB_URL=mysql://app@", "localhost"]
+
+[[rules]]
+id = "database.redis-uri"
+provider = "redis-connection"
+description = "Password inside a Redis connection URI"
+source = "https://www.iana.org/assignments/uri-schemes/prov/redis"
+informed_by = ["kingfisher.redis.1"]
+confidence = "high"
+replaces = ["kingfisher.redis.1"]
+regex = "\\brediss?://[^\\s:/@]*:([^\\s@/]+)@[^\\s'\\\"]+"
+secretGroup = 1
+keywords = ["redis"]
+
+[[rules.positives]]
+before = "REDIS_URL=rediss://:"
+secret = ["YnGxEZ5", "6xaVMo3"]
+after = "@cache.internal.invalid:6380/0"
+fires = ["database.redis-uri"]
+
+[[rules.negatives]]
+text = ["redis://", "localhost:6379/0"]
+
+[[rules.negatives]]
+text = ["REDIS_URL=redis://", "cache.internal.invalid"]
+
+[[rules]]
+id = "database.amqp-uri"
+provider = "amqp-connection"
+description = "Password inside an AMQP (RabbitMQ) URI"
+source = "https://www.rabbitmq.com/docs/uri-spec"
+informed_by = ["spdb-uri"]
+confidence = "high"
+regex = "\\bamqps?://[^\\s:/@]+:([^\\s@/]+)@[^\\s'\\\"]+"
+secretGroup = 1
+keywords = ["amqp"]
+
+[[rules.positives]]
+before = "AMQP_URL=amqp://app:"
+secret = ["NyDtygf", "AY5b8oF"]
+after = "@mq.internal.invalid:5672/%2F"
+fires = ["database.amqp-uri", "url.credentials"]
+
+[[rules.negatives]]
+text = ["amqp://", "queue.internal.invalid/"]
+
+[[rules.negatives]]
+text = ["AMQP_URL=amqp://", "localhost:5672/"]
+
+[[rules]]
+id = "url.credentials"
+provider = "url-credentials"
+description = "Password in the userinfo part of a URL with any scheme"
+source = "https://www.rfc-editor.org/rfc/rfc3986#section-3.2.1"
+informed_by = ["spdb-uri", "kingfisher.uri.1"]
+confidence = "medium"
+regex = "\\b[a-z][a-z0-9+.-]{1,15}://[^\\s:/@]+:([^\\s@/]{3,})@[^\\s'\\\"]+"
+secretGroup = 1
+keywords = ["://"]
+
+[[rules.positives]]
+before = "git clone https://builder:"
+secret = ["45xPIN", "rVyWcX"]
+after = "@git.internal.invalid/repo.git"
+fires = ["url.credentials"]
+
+[[rules.negatives]]
+text = ["https://", "docs.internal.invalid/guide"]
+
+[[rules.negatives]]
+text = ["https://user@", "internal.invalid/"]
