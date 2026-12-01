@@ -33,13 +33,12 @@ informed_by = ["kingfisher.postgres.1"]
 confidence = "high"
 replaces = ["kingfisher.postgres.1"]
 regex = "\\bpostgres(?:ql)?://[^\\s:/@]+:([^\\s@/]+)@[^\\s'\\\"]+"
-secretGroup = 1
 keywords = ["postgres"]
 
 [[rules.positives]]
-before = "DATABASE_URL=postgres://app_user:"
-secret = ["ivhlK6b", "PCETanc"]
-after = "@db.internal.invalid:5432/orders"
+before = "DATABASE_URL="
+secret = ["postgres://app_user:", "ivhlK6b", "PCETanc", "@db.internal.invalid:5432/orders"]
+after = ""
 fires = ["database.postgres-uri", "url.credentials"]
 
 [[rules.negatives]]
@@ -57,13 +56,12 @@ informed_by = ["kingfisher.mongodb.1"]
 confidence = "high"
 replaces = ["kingfisher.mongodb.1", "mongodb-atlas-db-uri-with-credentials"]
 regex = "\\bmongodb(?:\\+srv)?://[^\\s:/@]+:([^\\s@/]+)@[^\\s'\\\"]+"
-secretGroup = 1
 keywords = ["mongodb"]
 
 [[rules.positives]]
-before = "MONGO_URL=mongodb+srv://svc:"
-secret = ["siRfgRXN", "FTSh1S0c"]
-after = "@cluster0.internal.invalid/app"
+before = "MONGO_URL="
+secret = ["mongodb+srv://svc:", "siRfgRXN", "FTSh1S0c", "@cluster0.internal.invalid/app"]
+after = ""
 fires = ["database.mongodb-uri", "url.credentials"]
 
 [[rules.negatives]]
@@ -81,13 +79,12 @@ informed_by = ["kingfisher.mysql.1"]
 confidence = "high"
 replaces = ["kingfisher.mysql.1"]
 regex = "\\bmysqlx?://[^\\s:/@]+:([^\\s@/]+)@[^\\s'\\\"]+"
-secretGroup = 1
 keywords = ["mysql"]
 
 [[rules.positives]]
-before = "DB_URL=mysql://root:"
-secret = ["HvsxeKT1", "XsADjXRY"]
-after = "@db.internal.invalid/shop"
+before = "DB_URL="
+secret = ["mysql://root:", "HvsxeKT1", "XsADjXRY", "@db.internal.invalid/shop"]
+after = ""
 fires = ["database.mysql-uri", "url.credentials"]
 
 [[rules.negatives]]
@@ -105,13 +102,12 @@ informed_by = ["kingfisher.redis.1"]
 confidence = "high"
 replaces = ["kingfisher.redis.1"]
 regex = "\\brediss?://[^\\s:/@]*:([^\\s@/]+)@[^\\s'\\\"]+"
-secretGroup = 1
 keywords = ["redis"]
 
 [[rules.positives]]
-before = "REDIS_URL=rediss://:"
-secret = ["YnGxEZ5", "6xaVMo3"]
-after = "@cache.internal.invalid:6380/0"
+before = "REDIS_URL="
+secret = ["rediss://:", "YnGxEZ5", "6xaVMo3", "@cache.internal.invalid:6380/0"]
+after = ""
 fires = ["database.redis-uri"]
 
 [[rules.negatives]]
@@ -128,13 +124,12 @@ source = "https://www.rabbitmq.com/docs/uri-spec"
 informed_by = ["spdb-uri"]
 confidence = "high"
 regex = "\\bamqps?://[^\\s:/@]+:([^\\s@/]+)@[^\\s'\\\"]+"
-secretGroup = 1
 keywords = ["amqp"]
 
 [[rules.positives]]
-before = "AMQP_URL=amqp://app:"
-secret = ["NyDtygf", "AY5b8oF"]
-after = "@mq.internal.invalid:5672/%2F"
+before = "AMQP_URL="
+secret = ["amqp://app:", "NyDtygf", "AY5b8oF", "@mq.internal.invalid:5672/%2F"]
+after = ""
 fires = ["database.amqp-uri", "url.credentials"]
 
 [[rules.negatives]]
@@ -151,13 +146,12 @@ source = "https://www.rfc-editor.org/rfc/rfc3986#section-3.2.1"
 informed_by = ["spdb-uri", "kingfisher.uri.1"]
 confidence = "medium"
 regex = "\\b[a-z][a-z0-9+.-]{1,15}://[^\\s:/@]+:([^\\s@/]{3,})@[^\\s'\\\"]+"
-secretGroup = 1
 keywords = ["://"]
 
 [[rules.positives]]
-before = "git clone https://builder:"
-secret = ["45xPIN", "rVyWcX"]
-after = "@git.internal.invalid/repo.git"
+before = "git clone "
+secret = ["https://builder:", "45xPIN", "rVyWcX", "@git.internal.invalid/repo.git"]
+after = ""
 fires = ["url.credentials"]
 
 [[rules.negatives]]
