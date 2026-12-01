@@ -400,19 +400,19 @@ status = "pending"
 id = "slack"
 name = "Slack"
 group = "messaging"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "discord"
 name = "Discord"
 group = "messaging"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "telegram"
 name = "Telegram"
 group = "messaging"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "twilio"
@@ -442,7 +442,7 @@ status = "pending"
 id = "postmark"
 name = "Postmark"
 group = "messaging"
-status = "pending"
+status = "context-only"
 
 [[families]]
 id = "brevo"

@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "family": "slack",
+  "vectors": [
+    {
+      "id": "slack-docs-user-token-long-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "xoxp-1",
+        "11-222",
+        "-333-d",
+        "6bc768",
+        "406e5c",
+        "2e6958",
+        "cfc399",
+        "b43800",
+        "4"
+      ],
+      "after": "",
+      "source": "https://api.slack.com/authentication/token-types",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}
