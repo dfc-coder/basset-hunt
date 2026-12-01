@@ -75,7 +75,6 @@ struct RuleSpec {
     provider: Option<String>,
     source: Option<String>,
     replaces: Vec<String>,
-    checksum: Option<String>,
     #[serde(rename = "informed_by")]
     informed_by: Vec<String>,
     positives: Vec<Positive>,
@@ -337,12 +336,6 @@ impl RuleSpec {
         ensure!(
             !self.informed_by.is_empty() && self.informed_by.iter().all(|id| !id.trim().is_empty()),
             "expected informed_by naming the reference rules read"
-        );
-        ensure!(
-            self.checksum
-                .as_ref()
-                .is_none_or(|value| !value.trim().is_empty()),
-            "empty checksum"
         );
         let mut replaced = HashSet::new();
         ensure!(
