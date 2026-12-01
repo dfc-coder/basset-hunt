@@ -2,27 +2,123 @@
 
 <p align="center"><img src="docs/animated_basset_hunt_pulse_trail.gif" alt="Basset Hunt: un basset hound olfateando una llave enterrada" width="100%"></p>
 
-Basset Hunt is an open-source Rust CLI that detects exposed credentials in files, staged changes, and Git history, reports where they appear, and checks their status against a trusted inventory. Findings are JSON Lines with a detector ID, credential classification, path and line. Git findings include a repository, commit and blob. Optional owner inventory adds credential status, permissions and a rotation runbook.
+Basset Hunt (`basset`) is an open-source, offline command-line scanner that finds exposed credentials in files, staged changes and Git history.
 
-## Install
+## Mission
 
-Pick one. Every release ships a SHA-256 file per archive; verify it before running anything.
+Help teams find a leaked credential before an attacker does, and tell them exactly where it is.
 
-**Binary** (Linux, macOS and Windows, on x86_64 and arm64 except Windows):
+- Every finding names the detector, the credential type, the path and the line. It never prints the secret itself.
+- It reads files, staged changes, pull-request ranges and full Git history, including commit messages and Base64, hex or archive-wrapped content.
+- It runs locally and never touches the network unless you pass `--verify`.
+- It says when it could not read everything (exit 2), instead of reporting a clean scan it did not finish.
+
+## Vision
+
+A leaked credential should be found in the pull request that introduces it, and be easy to tell apart from a harmless match.
+
+- **Now:** fast, accurate detection with 800+ rules, plus a check of whether each credential is still active, either live with the provider (`--verify`) or against your own inventory.
+- **Next:** more providers for live verification and more sources to scan, such as GitHub and S3. See the [roadmap](docs/plan-de-actualizacion.md) (Español).
+
+## How to use
+
+### 1. Install
+
+Pick one.
+
+**Binary** (Linux, macOS, Windows). Check the SHA-256 before running it:
 
 ```bash
 VERSION=v1.0.2
-TARGET=x86_64-unknown-linux-gnu   # also aarch64-unknown-linux-gnu, x86_64-apple-darwin, aarch64-apple-darwin
+TARGET=x86_64-unknown-linux-gnu   # or aarch64-unknown-linux-gnu, x86_64-apple-darwin, aarch64-apple-darwin
 NAME=basset-${VERSION#v}-$TARGET
 curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz
 curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz.sha256
-sha256sum -c $NAME.tar.gz.sha256   # on macOS: shasum -a 256 -c $NAME.tar.gz.sha256
+sha256sum -c $NAME.tar.gz.sha256   # macOS: shasum -a 256 -c $NAME.tar.gz.sha256
 tar xzf $NAME.tar.gz && ./$NAME/basset rules
 ```
 
-On Windows download `basset-<version>-x86_64-pc-windows-msvc.zip` and its `.sha256` the same way and compare with `Get-FileHash -Algorithm SHA256`.
+On Windows, download `basset-<version>-x86_64-pc-windows-msvc.zip` and its `.sha256`, then compare with `Get-FileHash -Algorithm SHA256`.
 
-**GitHub Action** (scans the pull request range, or the full history on a push, and keeps the SARIF as an artifact):
+**From source** (stable Rust with Cargo, Git 2.36+ for Git modes):
+
+```bash
+cargo install --path . --locked
+```
+
+**Container** (any OCI engine: Podman, Docker, Buildah). The recipe is `Containerfile`; it runs read-only, with no network, as a non-root user:
+
+```bash
+ENGINE=podman   # or docker
+$ENGINE build -f Containerfile -t basset:local .
+$ENGINE run --rm --network=none --read-only --user "$(id -u):$(id -g)" \
+  -v "$PWD:/data:ro" basset:local git /data
+```
+
+With rootless Podman add `--userns=keep-id`. On SELinux hosts (Fedora, RHEL) add `--security-opt label=disable`.
+
+### 2. Scan
+
+```bash
+basset fs ./service                                             # files and folders
+basset staged ./service                                         # changes in the Git index
+basset git ./service                                            # full Git history
+basset git-range ./service --base origin/main --head HEAD       # only what a pull request adds
+printf '%s\n' 'text to check' | basset stdin --name sample.env  # stdin
+```
+
+`git` and `git-range` need a full local clone, not a shallow one.
+
+### 3. Read the result
+
+In a terminal, `basset` prints an audit report: one entry per distinct credential, with the coverage of the scan first.
+
+```text
+Coverage: COMPLETE · 12 documents analyzed
+Rules: 968 of 988 run (confidence medium or higher; --confidence low runs all)
+3 occurrences in 1 credential · verification not requested (add --verify)
+
+1  kingfisher.postgres.1  Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)
+   Verification  not verified
+   In HEAD       yes
+   Host          loopback
+   Seen          3 occurrences · 1 file · 3 commits
+   First seen    3996d72  2026-11-02
+   Latest copy   43be18f  2026-11-27
+   Where         compose.yaml:10  (43be18f)
+                 compose.yaml:7  (3504edc)
+                 compose.yaml:4  (3996d72)
+```
+
+When stdout is redirected or piped (`basset git . > out.jsonl`), it prints JSON Lines instead: one finding per line, diagnostics on stderr. Choose explicitly with `--format text` or `--format jsonl`; scripts that parse the output should pass `--format jsonl`.
+
+The report never prints the secret. How entries are grouped and what each line means is in the [reference](docs/reference.md#output-formats-and-the-audit-report).
+
+| Exit | Meaning |
+|---|---|
+| 0 | No findings |
+| 1 | One or more findings |
+| 2 | Input, configuration or coverage error. Output can be partial |
+
+Exit 2 wins over exit 1: if a scan found secrets but could not read everything, it exits 2 and still prints what it found.
+
+### 4. Common options
+
+| Option | What it does |
+|---|---|
+| `--confidence low\|medium\|high` | Lowest rule confidence to run (default `medium`) |
+| `--format auto\|jsonl\|text\|sarif` | Output format. `auto` (default) is `text` in a terminal and `jsonl` otherwise; `sarif` is only for `git-range` |
+| `--verify` | Ask the provider whether each credential is still active. **Sends the value to that provider only**. Do not use it on pull requests from forks |
+| `--inventory FILE` | Check findings against your trusted credential inventory |
+| `--results=verified` | Report only credentials confirmed active |
+| `--baseline FILE` / `--write-baseline FILE` | Accept findings you already reviewed |
+| `--rules FILE` | Add your own detection rules (TOML) |
+
+Run `basset --help` for the full list.
+
+### 5. Run it in CI
+
+**GitHub Action** (scans the pull request, or the full history on push):
 
 ```yaml
 on: [pull_request]
@@ -37,13 +133,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: dfc-coder/basset-hunt@v1.0.2
-        with:
-          baseline: .basset-baseline.json   # optional
 ```
 
-The Action downloads the release named by `version` (it defaults to the Action's own release), verifies its SHA-256 and fails without running anything if it does not match. The job fails on findings (exit 1) and on incomplete analysis (exit 2). It needs only a read-only token, so it also works on pull requests from forks. A pull request scan writes SARIF to `basset.sarif`; a push scan prints JSON Lines. Inputs: `version`, `path`, `base`, `head`, `baseline`, `sarif-file`, `upload-artifact`, `artifact-name`.
+The job fails on findings (exit 1) and on incomplete analysis (exit 2). It needs only a read-only token.
 
-**pre-commit** (blocks a commit that stages a credential; the finding is shown without its value):
+**pre-commit** (blocks a commit that stages a credential; needs Rust installed):
 
 ```yaml
 repos:
@@ -53,265 +147,7 @@ repos:
       - id: basset
 ```
 
-pre-commit builds the hook with Cargo the first time, so Rust must be installed.
-
-**From source:** see Quick start.
-
-## Quick start
-
-Use stable Rust with Cargo (edition 2024), and Git 2.36 or newer for Git modes. The first build downloads crates. Scanning runs locally.
-
-```bash
-cargo build --release --locked
-cargo install --path . --locked
-basset rules
-basset rules --list
-basset fs ./service
-basset git ./service
-basset git-range ./service --base origin/main --head HEAD
-basset staged ./service
-printf '%s\n' 'ordinary configuration' | basset stdin --name deployment.env
-```
-
-Git history mode requires a full local clone. It scans regular-file versions reachable from all local refs, including fetched branches, tags and detached HEAD. It reads raw blobs and scans each distinct (path, blob) once, including files later deleted. The revision is one commit containing that version, not necessarily the original introduction. Staged mode reads the changed index blobs even when the working copy differs. Submodules need their own scan. Git LFS pointer files contain only pointers; scan the materialized LFS assets separately.
-
-`basset git-range` requires locally available base and head commits in a non-shallow repository. It fails incomplete on shallow history rather than treating a truncated history boundary as a root commit. It scans added lines in every commit reachable from head but not base, using full blob context to detect multiline secrets. A file a commit creates is scanned whole, so images, binaries and archives added in the range are inspected like in `basset git`. A binary file that a commit only modifies has no line map: it is reported as incomplete (exit 2) rather than skipped silently. Merge commits, including octopus merges, are scanned with a combined diff (`git diff-tree --cc`): only lines absent from every parent are reported, so a secret written while resolving a conflict is found while content merely imported from another branch is not. Such findings point to the merge commit and to the line in the merge result. Use `basset git` for a separate full-history audit. Range output defaults to JSONL; `--format sarif` emits SARIF 2.1.0 with generic messages and location-only fingerprints, never matched values or inventory fingerprints. Result URIs are repository-relative; `%SRCROOT%` records the checkout's `file://` base URI, so protect SARIF artifacts if the local checkout path is sensitive. Partial SARIF retains available findings and marks the invocation unsuccessful.
-
-## Detection and triage
-
-The pinned `secrets_scanner` 0.2.3 library supplies the embedded rule catalog, keyword matching, entropy checks and allowlists. Multiple rules can detect variants of the same credential type. See the [upstream catalog and licensing notes](https://docs.rs/crate/secrets_scanner/0.2.3/source/README.md).
-
-Rules have static confidence levels: `high`, `medium` or `low`. Scans run `medium` and `high` rules by default; use `--confidence low` to include every rule, or `--confidence high` to run only high-confidence rules. The broad `generic-api-key` rule is `low`, so it is disabled by default and can add noisy matches when enabled.
-
-`basset rules` reports `catalog_rules` (the full bundled catalog) and `compiled_rules` (rules active at the selected threshold). The startup minimum of 800 rules applies to the full catalog, not to the selected threshold. `basset rules --list` prints the full catalog with each rule's confidence, regardless of `--confidence`.
-
-### Automatic placeholder filtering
-
-For `medium` and `low` rules, Basset silently drops captured values that look like placeholders: variable references or interpolations (`$VAR`, `${VAR}`, `$(...)`, `#{...}`, `{{...}}`, `%NAME%`, `@NAME@`, `<...>`); uppercase environment-variable names with `_` and no digits; whole marker words such as `password`, `sample` or `placeholder` in values up to 32 characters with no digits; a value made of one character repeated; and credentials captured as a full URL on reserved documentation hosts (`example.com`, `example.org`, `example.net` and their subdomains, or hosts under `.example`, `.test` or `.invalid`).
-
-This can discard a real but weak, short value such as `password`. It never filters `high`-confidence findings—for example, a GitHub token remains reportable even inside a URL on `example.com`. The URL check only applies when a rule captures the whole URL; Basset does not inspect surrounding text. There is no option to disable placeholder filtering. A matching `medium` rule that captures `my-smtp-password` is filtered, while a `high`-confidence token is not.
-
-```bash
-basset fs ./service --confidence low
-basset rules --confidence high
-basset rules --list
-```
-
-Inline comments such as `gitleaks:allow` and `secrets-scanner:allow` never suppress Basset findings in any scan mode. Treat scanned content as untrusted; use the trusted inventory and the normal results filters for triage.
-
-### Adding custom detection rules
-
-Pass `--rules FILE` to add a TOML ruleset to the bundled catalog. The file is limited to 8 MiB; custom regexes, identifiers, capture groups and filters are validated before scanning. Empty or duplicate IDs—including collisions with bundled IDs—fail with exit 2. Invalid-rule diagnostics name the rule but do not echo its regex. The bundled catalog remains lazily compiled, while custom rules are checked before use.
-
-```bash
-basset git ./service --rules /secure/internal-rules.toml
-```
-
-Use the upstream `secrets_scanner` TOML rule format, with one or more `[[rules]]` entries. Global allowlists are rejected because an additive file must not suppress bundled findings; per-rule allowlists affect only their custom detector.
-
-Stdout carries one JSON object per finding. Stderr carries coverage diagnostics. Match text and source lines are excluded. Paths, source names, owner labels and runbook references are included verbatim as JSON strings and should be suitable for the intended report audience. Put tokens and signed URLs in content, never in location or inventory metadata.
-
-| Exit | Meaning |
-|---|---|
-| 0 | Scan completed with zero findings matching the selected filter |
-| 1 | One or more findings matched the filter |
-| 2 | Input, configuration or coverage error. Earlier output can be partial |
-
-Exit 2 takes precedence over exit 1: a scan that finds secrets but could not fully read its input exits 2, never 1. Findings already found are still printed, and the stderr summary reports `reported`. A pipeline that treats 2 as an infrastructure failure must still read stdout.
-
-### Commit metadata
-
-`basset git` and `basset git-range` also scan what is not in any file: the commit message, git notes (from every `refs/notes/*`), and the author and committer name and email. Each field is scanned as its own document. A finding names the commit and the field (`message`, `notes`, `author` or `committer`), with `location.path` set to `<commit>:<field>` and `line` counted inside that field; it never includes the field's text. `git-range` only covers commits in the range. A commit whose metadata exceeds `--max-bytes` is reported as incomplete (exit 2).
-
-```bash
-basset git ./service
-basset git-range ./service --base origin/main --head HEAD --format sarif
-```
-
-In SARIF, a metadata finding has a `logicalLocations` entry (`name` is the field, `fullyQualifiedName` is `<commit>:<field>`) and no `physicalLocation`; the line is in `properties.line`. Tools that only show results anchored to a file, GitHub code scanning among them, may not display these results, so keep the SARIF artifact too.
-
-### Encoded content and archives
-
-Basset also scans content hidden behind one or more encodings and inside archives, always in memory: nothing is ever extracted to disk, so an entry named `../../etc/passwd` is only a label in the finding.
-
-```bash
-basset fs ./image.tar                         # docker save, tar, tar.gz, zip, gzip
-basset fs ./service --max-decode-depth 0      # skip Base64, hex and percent decoding
-basset fs ./service --max-archive-depth 1     # open archives but not archives inside them
-basset stdin --max-archive-depth 0 < image.tgz
-```
-
-- **Decoding:** Base64 (standard and URL-safe), hexadecimal and percent-encoding, nested up to `--max-decode-depth` layers (default 5, `0` disables). Stopping at that depth while the last layer still holds an encoded segment makes the scan incomplete (exit 2). Findings carry an `encoding` field such as `base64>hex` and point to the outermost encoded segment.
-- **Archives:** zip, tar and gzip are detected by their content, not their extension, and may be nested up to `--max-archive-depth` levels (default 3, `0` disables). Findings carry `archive_entry`, for example `0a1b2c/layer.tar!app/config`. Directories, links and special files are skipped; a corrupt or unreadable archive makes the run incomplete.
-- **Limits, shared by one top-level file and everything inside it:** 64 MiB of expanded bytes, 10,000 archive entries, and 8 MiB of decoded bytes (`--max-bytes` still caps each document). Reaching a limit keeps the findings already reported, marks the run incomplete and exits 2.
-- **Uncompressed tar:** its entries are plain bytes, so the raw scan can still report a secret in it, without `archive_entry`, even when `--max-archive-depth 0` is set.
-- **Git:** `basset git` opens archives stored in history. `basset git-range` reports an archive added in the range as incomplete instead.
-
-### Live verification (`--verify`)
-
-By default Basset never touches the network. With `--verify` it asks the provider that issued each detected credential whether it still works. **The credential value is sent to that provider, and only to it**, over TLS with certificate validation.
-
-```bash
-basset git ./service --verify                    # add a verification field to each finding
-basset git ./service --verify --results=verified # report only credentials that are live
-basset git-range ./service --base origin/main --head HEAD --verify --format sarif
-```
-
-Each finding then carries `"verification": {"status": "active|inactive|error|unsupported", "source": "live|inventory"}`; SARIF keeps it under `properties.verification`. A live-`active` credential gets `status: "verified"` even if the owner inventory does not know it, and `--results=verified` (or `--only-verified`) keeps findings verified by the inventory or by live verification. It no longer needs `--inventory` when `--verify` is set. Without `--verify`, output is unchanged.
-
-| Provider | Credentials verified | Request | Active / inactive |
-|---|---|---|---|
-| GitHub | `ghp_`, fine-grained and OAuth tokens | `GET api.github.com/user` | 200 / 401 |
-| GitLab | personal access tokens on gitlab.com | `GET gitlab.com/api/v4/personal_access_tokens/self` | 200 / 401 |
-| AWS | long-term access keys (`AKIA…`) | signed `sts:GetCallerIdentity` | 200 / `InvalidClientTokenId`, or no nearby secret signs |
-| Slack | bot, user and legacy tokens | `POST slack.com/api/auth.test` | `ok:true` / `invalid_auth`, `token_revoked` and similar |
-| Stripe | secret keys | `GET api.stripe.com/v1/balance` | 200 / 401 |
-| Google | `AIza…` API keys | `GET generativelanguage.googleapis.com/v1beta/models` | 200 / `API_KEY_INVALID` |
-| OpenAI | API keys | `GET api.openai.com/v1/models` | 200 / 401 |
-| Anthropic | API keys (not admin keys) | `GET api.anthropic.com/v1/models` | 200 / 401 |
-| npm | access tokens | `GET registry.npmjs.org/-/whoami` | 200 / 401 |
-| Azure | Azure DevOps personal access tokens | `GET app.vssps.visualstudio.com/_apis/profile/profiles/me` | 200 / 203 (see below) |
-
-Any other family, including Slack webhooks, Stripe publishable keys and Azure secrets that need a tenant or account, is `unsupported` and no request is made.
-
-- **AWS needs two values.** The secret key is looked for as a 40-character string within 512 bytes of the key ID in the same document (at most three candidates, never pure hex). It is used only to sign: it is not sent. With no candidate the finding is `unsupported`. If every candidate is answered `SignatureDoesNotMatch`, the key ID exists but no string next to it is its secret, and the finding is `inactive`: that pair is not a working credential, although the key itself may still be live. Temporary `ASIA…` keys are `unsupported`.
-- **Only a definite refusal is `inactive`.** Apart from the AWS pair case above, rate limits, 403s, other statuses, timeouts, network failures, redirects and bodies that do not parse are `error`, never `inactive`. Azure DevOps treats 401 as `error` because it is also what a valid token without profile scope gets. In practice treat Azure as able to confirm `active` tokens only. A Google key that is valid but not allowed to call this API is `error`.
-- **Network policy.** Fixed official hosts, 10 s timeout, no redirects followed, at most 5 requests per second (burst 5) per host, and a value seen again in the same run is verified once. Errors carry no detail, so neither the credential nor a hash of it appears in stdout, stderr or SARIF. The standard proxy variables (`HTTPS_PROXY`, `ALL_PROXY`) are honored: the value travels inside the TLS tunnel to the provider.
-- **Keep it out of untrusted jobs.** Verification contacts third parties with real credentials; do not enable it for pull requests from forks.
-- **Not validated against live providers yet.** The requests follow each provider's documentation and are covered by contract tests against a local server, not by tests against the real services.
-
-### Accepting reviewed historical findings with a baseline
-
-A baseline accepts only findings whose detector and location fingerprint match an entry. Generate one after reviewing the existing findings:
-
-```bash
-basset git ./service --write-baseline /secure/service-baseline.json
-```
-
-The command writes versioned JSON containing rule IDs and SHA-256 fingerprints of rule/path/line/column (hex digits grouped in blocks of four), never the detected value or a hash of it. Grouping avoids false positives when the baseline file itself is scanned. It overwrites the requested output path atomically. An incomplete scan exits 2 and does not write a partial baseline. Review and protect the baseline as owner-managed policy; do not treat it as a general ignore list.
-
-Pass the file explicitly to apply it. For example, a pull-request range scan can use a reviewed baseline generated from the same repository:
-
-```bash
-basset git-range ./service --base origin/main --head HEAD \\
-  --baseline /secure/service-baseline.json
-```
-
-Matched entries are omitted and counted as `baselined` in the stderr summary. New findings still appear and produce exit 1; an unreadable or invalid baseline produces exit 2 before scanning. A baseline committed inside the scanned repository is not applied automatically—only the path passed with `--baseline` is used. In a pull-request scan the author controls the checkout, so a baseline read from it lets the author accept their own findings. For pull requests from forks, restore the file from the base branch before scanning (`git checkout "$BASE_SHA" -- .basset-baseline.json`), as `.github/workflows/check.yml` does. This is not an enforcement boundary: a fork runs its own copy of the workflow and can remove that step, so treat a fork's baseline changes as part of the review.
-
-Fingerprints are location-based, not value-based. Moving a finding to a different path or line makes it new; replacing a value at the exact same detector/path/line/column can still match the existing entry. Review baseline changes carefully, and regenerate it only from findings that have been explicitly accepted.
-
-Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it (maximum 256 MiB). Export records stream independently; raw stdin is one bounded document. Oversized documents and detector truncation mark the run incomplete. Directory scans include hidden files and inspect regular files only, skipping symlinks and .git entries. Model weights are not decoded; see below for encoded content and archives. Use a stable local snapshot when scanning a concurrently changing directory.
-
-## Inventory-backed verification
-
-`verified` means that the exact detected bytes match an HMAC-SHA-256 fingerprint whose trusted inventory record said **active** at `checked_at`. Basset Hunt does not authenticate with discovered values or contact issuers. A record can become outdated before it expires. Permissions are supplied by the owner. A provider credential ID or a masked suffix alone cannot establish this match.
-
-Create the correlation key once, keep it in your secret manager, and inject it into both your inventory exporter and authorized scan jobs as `BASSET_HMAC_KEY` (64 hex characters). Existing installations can continue using `CREDCHECK_HMAC_KEY` as a fallback. For a disposable local demonstration:
-
-```bash
-export BASSET_HMAC_KEY="$(openssl rand -hex 32)"
-```
-
-The owner-side exporter computes HMAC over the exact credential bytes, without a trailing newline unless it belongs to the value. The `fingerprint` command accepts these bytes on stdin. Record the actual observation time from your credential management system. A minimal inventory is a JSON array:
-
-```json
-[
-  {
-    "fingerprint": "<64 lowercase hex characters from the owner exporter>",
-    "state": "active",
-    "checked_at": 1795600000,
-    "owner": "payments-platform",
-    "permissions": ["invoices:read"],
-    "rotation_runbook": "runbooks/payments-api-key"
-  }
-]
-```
-
-```bash
-basset git ./service --inventory /secure/credential-inventory.json --results=verified
-basset fs ./assets --inventory /secure/credential-inventory.json --only-verified
-```
-
-Use an inventory file controlled independently of the scanned repository. Its integrity establishes the trust in status and permissions. States are `verified`, `inactive`, `revoked`, `stale` and `unknown`. All status records expire after 86,400 seconds by default (`--max-age-seconds`); future observations are also stale. Absent matches and path-only detections remain unknown. Without a correlation key, the scanner omits fingerprint values. Verified-only runs require both the inventory and key. Use the default all-results mode to gate new leaks, including secrets missing from inventory.
-
-### Refresh AWS IAM status before a scan
-
-The optional owner-side adapter queries the AWS control plane using a separate audit profile. It checks the account and reads key status for the IAM users named in a trusted provisioning manifest. At provisioning, bind each key ID to the HMAC of its **secret access key bytes**. A public ID alone must never be used as the verification fingerprint. The manifest has this structure:
-
-```json
-{
-  "account": "123456789012",
-  "keys": [{
-    "iam_user": "release-bot",
-    "key_id": "<provisioned access key ID>",
-    "fingerprint": "<HMAC of the corresponding secret access key>",
-    "owner": "release-engineering",
-    "rotation_runbook": "runbooks/release-bot"
-  }]
-}
-```
-
-With Python 3.10+, AWS CLI v2 and a profile allowed to call `iam:ListAccessKeys` for the named users:
-
-```bash
-python3 adapters/refresh_iam.py /secure/aws-bindings.json /secure/aws-inventory.json --profile audit && \
-  basset git ./service --inventory /secure/aws-inventory.json --only-verified
-```
-
-An active entry reflects AWS's response at the recorded time. Inactive and expired provider keys map to inactive. Missing IDs are omitted. Any API error aborts the refresh before replacing the inventory file. The adapter reports only provisioned bindings and uses owner-supplied permission labels. Coverage is limited to long-lived AWS IAM user keys whose secret material the detector captures. Other providers can produce the same inventory schema. See the [AWS command reference](https://docs.aws.amazon.com/cli/latest/reference/iam/list-access-keys.html).
-
-## Source inputs
-
-| Source | Supported input |
-|---|---|
-| Code, configs, mounted object storage, downloaded Hugging Face files | `basset fs PATH` |
-| Repositories, locally available forks, gist clones, Hugging Face Git histories | `basset git PATH` per clone |
-| GitHub issue, PR and review-comment exports | Local JSON array with title, body or diff hunk. Use the jq adapter below |
-| Gists | Local gist JSON with complete file content, or a local clone |
-| Slack | Local day JSON from a Slack export. Text messages only |
-| Other collaboration services and exported objects | One JSON Lines record per document |
-
-Use explicit exports for org-wide audits. The scanner consumes the local collection. It does not crawl organizations, discover public forks or unreachable objects, download cloud accounts, or fetch attachments; an attachment is scanned only if the export includes it (zip, tar and gzip inside it are opened). Include the full set of authorized repositories, discussions, pages and attachments in your export when that coverage matters. Mount or materialize Hugging Face snapshot data as regular files; some cache layouts use symlinks.
-
-```bash
-set -o pipefail
-jq -c -f adapters/github-discussions.jq issues.json | basset records
-jq -c -f adapters/gists.jq gist.json | basset records
-jq -c --arg path 'release/2026-11-01.json' -f adapters/slack-day.jq slack-day.json | basset records
-```
-
-Each record uses `source`, `path`, optional `revision` and string `content`. Malformed or oversized records produce exit 2. Lines and columns refer to the decoded document, so multiline messages and private keys retain their boundaries.
-
-## CI and containers
-
-The included GitHub Actions workflow builds the scanner and runs integration tests on pushes and pull requests. Pushes retain the full-history scan; pull requests pass the event base/head SHAs to `git-range` and preserve SARIF as an artifact even when findings or incomplete analysis make the scan step fail. A separate job attempts code-scanning upload only for same-repository pull requests and holds `security-events: write`; forks receive no secrets or write permissions and keep the artifact fallback. Jenkins uses a preinstalled `basset` and a full clone. To enforce a gate across application repositories, install a separately reviewed scanner build in the runner. Keep the HMAC key and trusted inventory out of untrusted pull-request jobs. Default candidate detection works without either.
-
-For a local pre-commit configuration after `cargo install --path .`:
-
-```yaml
-repos:
-  - repo: local
-    hooks:
-      - id: basset
-        name: Scan staged credentials
-        entry: basset staged .
-        language: system
-        pass_filenames: false
-        always_run: true
-```
-
-An installable Rust hook manifest is also included for a versioned repository.
-
-```bash
-docker build -t basset:local .
-docker run --rm --network=none --read-only --user "$(id -u):$(id -g)" \
-  -v "$PWD:/data:ro" basset:local git /data
-```
-
-The same build and run commands work with Podman. For rootless Podman use `--userns=keep-id` with the user option to preserve host ownership. The runtime requires read access to the mounted files. On a host with SELinux enforcing (Fedora, RHEL) the mount is denied and Git reports "not a git repository"; add `--security-opt label=disable` to the run command for a read-only scan, or `:z` to the volume if you accept relabeling the directory.
-
-## Review a pull-request report
+### Review a pull-request artifact
 
 For a pull-request run with a base/head range, download and extract the `basset-sarif` artifact from its GitHub Actions run. Install the optional terminal tools `jq` and `gum` (for example, `brew install jq gum`), then open the extracted report from any directory:
 
@@ -322,41 +158,24 @@ basset view basset.sarif
 
 The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 results. Its `Complete`, `Incomplete` or `Unknown` label describes the scan status recorded in the report; the viewer exits 0 when you close it, which does not mean the scan was clean. `Not verified` means no credential check was recorded, not that a credential is inactive. A push without a base/head range produces JSONL instead and does not create this artifact.
 
-## Benchmark
-
-`bench/run.py` runs Basset, Gitleaks 8.30.1 and TruffleHog 3.100.1 (without remote verification) over the same seeded synthetic corpus of 52 labeled cases: plain files, Base64/hex/nested encodings, zip and `tar.gz` archives, and a Git repository with secrets in files, messages, notes, an imported branch and a merge-conflict resolution. `bench/gate.py` is the release gate and the release workflow publishes only if it passes. Results from the release workflow (Linux x86_64, corpus seed 1):
-
-| | precision | recall | false positives | time (s) | peak RSS (MB) |
-|---|---|---|---|---|---|
-| Basset | 1.0 | 1.0 | 0 | 0.081 | 17 |
-| Gitleaks | 1.0 | 0.8462 | 0 | 0.953 | 65 |
-| TruffleHog | 1.0 | 0.7885 | 0 | 4.305 | 208 |
-
-| Recall by family | Basset | Gitleaks | TruffleHog |
-|---|---|---|---|
-| api-key | 1.0 | 1.0 | 0.75 |
-| db-connection | 1.0 | 0.0 | 0.5 |
-| private-key | 1.0 | 1.0 | 1.0 |
-| token | 1.0 | 0.8947 | 0.8947 |
-
-Gitleaks misses merge-conflict resolutions, commit messages and the database connection strings; TruffleHog misses merge resolutions, several encoded secrets and some provider keys. Details and reproduction steps are in `bench/README.md`.
-
-These numbers measure the corpus, not your repositories. The corpus is synthetic, written by this project and small (one case is about two points of recall), so it shows that each family is covered and that no value leaks, not that detection is complete on real code. Timing comes from a tiny corpus; on three of the author's private repositories (a few dozen to about 1,400 commits) a full-history scan took 0.3 to 1.2 s against 0.5 to 23 s for Gitleaks, and `bench/README.md` records how that was measured.
-
 ## Known limitations
 
-- **Live verification follows each provider's documentation and was tested on a local server; only OpenAI and GitHub were also checked with real credentials.** Anything ambiguous is `error`, never `inactive`.
-- **Only zip, tar and gzip are opened.** bzip2, xz, zstd, 7z and rar are scanned as raw bytes, which hides their contents, and Basset does not report them as incomplete. Bytes after the end of a gzip, tar or zip, and zip data that no listed entry accounts for, are not scanned and make the scan incomplete (exit 2). Tar links, directories or other non-file entries that carry data are scanned, because other tar readers treat those bytes as more entries, and also make the scan incomplete. Archive metadata is not scanned: gzip header names, comments and extra fields, zip entry and archive comments, and tar entry names and pax records; entry names only label findings.
-- **Binary files a commit modifies are incomplete (exit 2).** A binary has no line map, so only files a range creates are scanned whole.
-- **Range limits.** `git-range` stops with exit 2 beyond 1,000 commits or 1,000 changed files, and starts one Git process per commit; full-history scans use a single Git process.
-- **One thread.** Scanning is sequential, which is fast on the tested repositories but untested on very large monorepos.
-- **Baselines are positional.** A secret that moves to another line reappears, and the same secret in many blob revisions needs one entry per location. In SARIF, two archive entries of one file at the same line and column share a location fingerprint.
-- **SARIF for commit metadata has no file location** (see Commit metadata), so some viewers may not show those results.
-- **Windows is covered by the end-to-end suite in CI. macOS and arm64 builds are compiled and smoke-tested** (they report the full rule catalog) but do not run the end-to-end suite.
-- **The detection engine is a patched copy of `secrets_scanner` 0.2.3** kept in `vendor/`; the patch is proposed upstream.
-- **Security assessment scope.** Parsers were fuzzed with seeded mutation (not coverage-guided) and the binary was tested against hostile inputs; see `docs/security-assessment.md` for evidence, findings and what was not covered. Nothing here is a certification or a claim of OWASP compliance.
+- Live verification follows each provider's documentation. Only OpenAI and GitHub were also checked with real credentials. Anything ambiguous is reported as `error`, never `inactive`.
+- Only zip, tar and gzip are opened. bzip2, xz, zstd, 7z and rar are scanned as raw bytes.
+- `git-range` stops with exit 2 beyond 1,000 commits or 1,000 changed files, and reports a binary file that a commit only modifies as incomplete.
+- Scanning is single-threaded. It is untested on very large monorepos.
+- Baselines match by location. A secret that moves to another line shows up as new.
+- The benchmark corpus is synthetic and small. It measures coverage, not detection on your code.
 
-## Development and license
+More in the [reference](docs/reference.md).
+
+## Documentation
+
+- [Reference](docs/reference.md): every mode, option, archive and encoding rule, verification detail, inventory, baselines and benchmark.
+- [Security assessment](docs/security-assessment.md): what was tested and what was not. It is not a certification or a claim of OWASP compliance.
+- [Roadmap](docs/plan-de-actualizacion.md) (Español).
+
+## Development
 
 ```bash
 cargo build --release --locked
@@ -365,8 +184,6 @@ python3 tests/test_iam.py
 python3 tests/e2e.py target/release/basset
 ```
 
-The Python integration suite generates synthetic values and exercises the compiled CLI. `Cargo.lock` is versioned; use `--locked` for reproducible builds, installs and tests. Update the lockfile intentionally when dependencies change.
+## License
 
-Original project code is MIT-licensed. The detector library and its bundled rule sources retain their upstream licenses and notices. The optional extended rule pack and HTTP updater are disabled.
-
-[Development roadmap (Español)](docs/plan-de-actualizacion.md)
+MIT for the project code. The detector library and its bundled rule sources keep their upstream licenses and notices.
