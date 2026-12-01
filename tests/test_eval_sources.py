@@ -88,6 +88,20 @@ class ManifestTests(unittest.TestCase):
         self.assertTrue(eval_sources.counts_for_acceptance(external))
 
 
+class CommittedManifestTests(unittest.TestCase):
+    def test_every_noise_repository_has_provenance(self):
+        cited = {source.get("noise") for source in load_committed()}
+        self.assertEqual(cited, set(eval_sources.noise.REPOSITORIES))
+
+    def test_the_committed_sources_are_external_and_count_for_acceptance(self):
+        sources = load_committed()
+        self.assertTrue(sources and all(eval_sources.counts_for_acceptance(s) for s in sources))
+
+
+def load_committed():
+    return eval_sources.load(eval_sources.MANIFEST)
+
+
 class FetchTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

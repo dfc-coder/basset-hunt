@@ -26,6 +26,8 @@ jobs:
       - run: python3 tests/test_bench_gate.py
       - run: python3 tests/test_bench_run.py
       - run: python3 tests/test_bench_noise.py
+      - run: python3 tests/test_eval_sources.py
+      - run: python3 bench/eval_sources.py
       - run: python3 tests/test_action.py
       - run: python3 tests/e2e.py target/release/basset
       - run: python3 tests/fuzz_cli.py target/release/basset 40
