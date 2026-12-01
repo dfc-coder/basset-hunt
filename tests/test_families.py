@@ -39,6 +39,15 @@ class ManifestTests(unittest.TestCase):
         (loaded,) = load(family(status="omitted", reason="the provider publishes no format"))
         self.assertEqual(loaded["status"], "omitted")
 
+    def test_format_only_family_loads_without_a_reason(self):
+        (loaded,) = load(family(status="format-only"))
+        self.assertEqual(loaded["status"], "format-only")
+
+    def test_reason_on_a_format_only_family_is_rejected(self):
+        with self.assertRaises(families.FamilyError) as caught:
+            load(family(status="format-only", reason="because"))
+        self.assertIn("reason", str(caught.exception))
+
     def test_invalid_manifests_name_the_family_and_the_field(self):
         cases = {
             "omitted without reason": (family(status="omitted"), "acme", "reason"),

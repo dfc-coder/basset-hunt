@@ -127,6 +127,10 @@ class ReportTests(unittest.TestCase):
     def test_pending_and_omitted_families_need_no_vector(self):
         self.assertEqual(eval_vectors.missing_vectors(FAMILIES[1:], {}), [])
 
+    def test_format_only_family_needs_no_provider_documented_vector(self):
+        families = [{"id": "fmt", "name": "Fmt", "group": "cloud", "status": "format-only"}]
+        self.assertEqual(eval_vectors.missing_vectors(families, {}), [])
+
     def test_the_command_fails_and_names_the_family_without_a_vector(self):
         with tempfile.TemporaryDirectory() as tmp:
             manifest = Path(tmp) / "families.toml"

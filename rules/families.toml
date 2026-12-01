@@ -1,7 +1,8 @@
 # The credential families the bundled catalog is meant to cover.
 #
 # status: pending (rules not written yet), covered (provider-documented format),
-# context-only (anchored on documented context names) or omitted (needs a reason).
+# context-only (anchored on documented context names), format-only (format known from
+# existing rules, no provider-published example) or omitted (needs a reason).
 # Validated by bench/families.py.
 schema = 1
 

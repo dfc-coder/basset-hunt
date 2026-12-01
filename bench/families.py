@@ -2,7 +2,8 @@
 """Load and validate rules/families.toml, the list of credential families the detection catalog covers.
 
 A family is `pending` until its rules land, then `covered` (provider-documented format),
-`context-only` (anchored on documented context names) or `omitted` with the reason it ships no rule.
+`context-only` (anchored on documented context names), `format-only` (a rule whose format is known
+from existing rules, with no provider-published example) or `omitted` with the reason it ships no rule.
 """
 import re
 import sys
@@ -12,7 +13,7 @@ from pathlib import Path
 MANIFEST = Path(__file__).resolve().parents[1] / "rules" / "families.toml"
 SCHEMA = 1
 GROUPS = ("generic", "cloud", "code-ci-packages", "ai", "payments", "messaging", "data", "observability-saas")
-STATUSES = ("pending", "covered", "context-only", "omitted")
+STATUSES = ("pending", "covered", "context-only", "format-only", "omitted")
 ID = re.compile(r"[a-z][a-z0-9-]*")
 
 
