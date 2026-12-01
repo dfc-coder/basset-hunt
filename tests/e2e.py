@@ -560,37 +560,6 @@ def auto_format() -> None:
         assert TOKEN not in shown
         forced, code = on_terminal("fs", str(sample), "--format", "jsonl")
         assert code == 1 and forced.startswith("{"), forced
-        refused, code = on_terminal("fs", str(sample), "--verify")
-        assert code == 2 and refused == "", (code, refused)
-
-
-def text_rejects_verification() -> None:
-    import socket
-
-    with tempfile.TemporaryDirectory() as tmp:
-        sample = Path(tmp) / "sample.env"
-        sample.write_text(f"GITHUB_TOKEN={TOKEN}\n")
-        inventory = Path(tmp) / "inventory.json"
-        inventory.write_text("{}")
-        listener = socket.socket()
-        listener.bind(("127.0.0.1", 0))
-        listener.listen(8)
-        listener.settimeout(0.5)
-        env = proxied_env(listener.getsockname()[1])
-        for extra in (["--verify"], ["--inventory", str(inventory)]):
-            run = subprocess.run(
-                [BIN, "fs", str(sample), "--format", "text", *extra],
-                text=True, capture_output=True, env=env, timeout=30,
-            )
-            assert run.returncode == 2 and not run.stdout, (extra, run.returncode, run.stdout)
-            assert "--format jsonl" in run.stderr and TOKEN not in run.stderr, run.stderr
-        try:
-            listener.accept()
-            raise AssertionError("a rejected text scan must not contact any provider")
-        except socket.timeout:
-            pass
-        finally:
-            listener.close()
 
 
 def baseline_in_text() -> None:
@@ -678,7 +647,6 @@ def main() -> None:
     format_option()
     coverage_scope()
     baseline_in_text()
-    text_rejects_verification()
     text_format()
     coverage_header()
     auto_format()

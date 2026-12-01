@@ -27,6 +27,8 @@ pub(crate) struct Occurrence<'a> {
     pub(crate) blob: Option<&'a str>,
     /// How the credential was decoded (`base64`), or `None` when it was in plain text.
     pub(crate) encoding: Option<&'a str>,
+    /// What verification said about this occurrence: `(outcome, source)`, e.g. `("active", "live")`.
+    pub(crate) verification: Option<(&'static str, &'static str)>,
     /// Commit metadata field (`message`, `notes`, ...), or `None` for file content.
     pub(crate) field: Option<&'a str>,
 }
@@ -71,6 +73,16 @@ impl Location {
 pub(crate) struct Detector {
     pub(crate) id: String,
     pub(crate) description: String,
+}
+
+/// How conclusive a verification outcome is: a live credential first, a failed attempt last.
+fn strength(outcome: &str) -> u8 {
+    match outcome {
+        "active" => 3,
+        "inactive" => 2,
+        "error" => 1,
+        _ => 0,
+    }
 }
 
 /// Whether a credential still has a file version in the tree of `HEAD`.
@@ -129,6 +141,8 @@ pub(crate) struct Entry {
     pub(crate) versions: Distinct,
     /// `None` for scans that are not Git history.
     pub(crate) in_head: Option<Presence>,
+    /// The strongest verification outcome among the occurrences, with its source.
+    verification: Option<(&'static str, &'static str)>,
     pub(crate) first: Location,
     /// Commit dates (`2026-11-27`) of the first and latest copies, when Git could give them.
     first_date: Option<String>,
@@ -239,6 +253,16 @@ impl Collector {
         &self.entries
     }
 
+    /// Entries as the report lists them: active first, then present in `HEAD`, then scan order.
+    pub(crate) fn ordered(&self) -> Vec<&Entry> {
+        let mut entries: Vec<&Entry> = self.entries.iter().collect();
+        entries.sort_by_key(|entry| {
+            let active = entry.verification.is_some_and(|(outcome, _)| outcome == "active");
+            (!active, entry.in_head != Some(Presence::Present))
+        });
+        entries
+    }
+
     /// Every occurrence added, including those that did not fit in a new entry.
     pub(crate) fn occurrences(&self) -> u64 {
         self.occurrences
@@ -269,6 +293,7 @@ impl Entry {
             commits: Distinct::default(),
             versions: Distinct::default(),
             in_head: None,
+            verification: None,
             first: Location::new(occurrence),
             first_date: None,
             latest_date: None,
@@ -292,6 +317,11 @@ impl Entry {
             .add(hasher.hash_one((occurrence.path, occurrence.entry)));
         if let Some(revision) = occurrence.revision {
             self.commits.add(hasher.hash_one(revision));
+        }
+        if let Some(found) = occurrence.verification {
+            if self.verification.is_none_or(|kept| strength(found.0) > strength(kept.0)) {
+                self.verification = Some(found);
+            }
         }
         if let Some(blob) = occurrence.blob {
             // A file version is the path and blob; an archive entry inside it shares both.
@@ -341,6 +371,8 @@ pub(crate) struct Scope {
     pub(crate) custom_rules: bool,
     /// The minimum confidence when it hides catalog rules (`medium`, `high`); `None` for `low`.
     pub(crate) confidence: Option<&'static str>,
+    /// Whether `--verify` or `--inventory` was given.
+    pub(crate) verification_requested: bool,
 }
 
 impl Scope {
@@ -440,9 +472,10 @@ pub(crate) fn header(
         (0, true) => "No credentials found.".to_owned(),
         (0, false) => "No credentials found in the analyzed part; not a clean result.".to_owned(),
         _ => format!(
-            "{} in {}",
+            "{} in {}{}",
             quantity(collector.occurrences(), false, "occurrence"),
             quantity(credentials as u64, collector.truncated(), "credential"),
+            if scope.verification_requested { "" } else { " · verification not requested (add --verify)" },
         ),
     });
     if baselined > 0 {
@@ -466,6 +499,10 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
             escape(&detector.description)
         ));
     }
+    lines.push(row("Verification", &match entry.verification {
+        Some((outcome, source)) => format!("{outcome} ({source})"),
+        None => "not verified".to_owned(),
+    }));
     if let Some(presence) = entry.in_head {
         lines.push(row("In HEAD", presence.label()));
     }
@@ -491,7 +528,7 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
 }
 
 fn row(label: &str, value: &str) -> String {
-    format!("   {label:<12}{value}")
+    format!("   {label:<14}{value}")
 }
 
 fn seen(entry: &Entry) -> String {
@@ -566,6 +603,7 @@ mod tests {
             revision,
             blob: revision,
             encoding: None,
+            verification: None,
             field: None,
         }
     }
@@ -702,6 +740,7 @@ mod tests {
             revision: Some(revision),
             blob: Some(revision),
             encoding: None,
+            verification: None,
             field: None,
         }
     }
@@ -722,12 +761,13 @@ mod tests {
         assert_eq!(
             shown,
             "1  kingfisher.postgres.1  Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)\n\
-             \x20\x20\x20Host        loopback\n\
-             \x20\x20\x20Seen        2 occurrences · 1 file · 2 commits\n\
-             \x20\x20\x20First seen  71ac0bd\n\
-             \x20\x20\x20Latest copy bc25868\n\
-             \x20\x20\x20Where       compose.yaml:83  (bc25868)\n\
-             \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20compose.yaml:82  (71ac0bd)"
+             \x20\x20\x20Verification  not verified\n\
+             \x20\x20\x20Host          loopback\n\
+             \x20\x20\x20Seen          2 occurrences · 1 file · 2 commits\n\
+             \x20\x20\x20First seen    71ac0bd\n\
+             \x20\x20\x20Latest copy   bc25868\n\
+             \x20\x20\x20Where         compose.yaml:83  (bc25868)\n\
+             \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20compose.yaml:82  (71ac0bd)"
         );
     }
 
@@ -765,8 +805,8 @@ mod tests {
             collector.add(SECRET, &at("compose.yaml", line, Some(revision)));
         }
         let plain = render_entry(1, &collector.entries()[0]);
-        assert!(plain.contains("First seen  f5103ba\n"), "{plain}");
-        assert!(plain.contains("Latest copy bc25868\n"), "{plain}");
+        assert!(plain.contains("First seen    f5103ba\n"), "{plain}");
+        assert!(plain.contains("Latest copy   bc25868\n"), "{plain}");
 
         let dates = HashMap::from([
             ("f5103ba0".to_owned(), "2026-11-02".to_owned()),
@@ -774,8 +814,25 @@ mod tests {
         ]);
         collector.set_dates(&dates);
         let dated = render_entry(1, &collector.entries()[0]);
-        assert!(dated.contains("First seen  f5103ba  2026-11-02\n"), "{dated}");
-        assert!(dated.contains("Latest copy bc25868  2026-11-27\n"), "{dated}");
+        assert!(dated.contains("First seen    f5103ba  2026-11-02\n"), "{dated}");
+        assert!(dated.contains("Latest copy   bc25868  2026-11-27\n"), "{dated}");
+    }
+
+    #[test]
+    fn active_entries_come_first_and_unverified_ones_say_so() {
+        let mut collector = Collector::new();
+        collector.add(b"value-plain-aaaaaaa", &at("a.env", 1, None));
+        let mut live = at("b.env", 1, None);
+        live.verification = Some(("active", "live"));
+        collector.add(b"value-live-aaaaaaaa", &live);
+        let mut failed = at("b.env", 2, None);
+        failed.verification = Some(("error", "live"));
+        collector.add(b"value-live-aaaaaaaa", &failed);
+
+        let ordered = collector.ordered();
+        assert_eq!(ordered[0].first.path, "b.env");
+        assert!(render_entry(1, ordered[0]).contains("Verification  active (live)\n"));
+        assert!(render_entry(2, ordered[1]).contains("Verification  not verified\n"));
     }
 
     #[test]
@@ -785,7 +842,7 @@ mod tests {
             collector.add(SECRET, &at("a.env", line, None));
         }
         let shown = render_entry(1, &collector.entries()[0]);
-        assert!(shown.ends_with("\n               +5 more"), "{shown}");
+        assert!(shown.ends_with("\n                 +5 more"), "{shown}");
 
         let mut five = Collector::new();
         for line in 1..=5 {
@@ -803,7 +860,7 @@ mod tests {
         let mut collector = Collector::new();
         collector.add(SECRET, &occurrence);
         let shown = render_entry(1, &collector.entries()[0]);
-        assert!(shown.ends_with("Where       commit 0123456 · message:1"), "{shown}");
+        assert!(shown.ends_with("Where         commit 0123456 · message:1"), "{shown}");
     }
 
     #[test]
@@ -834,6 +891,7 @@ mod tests {
                 revision: None,
                 blob: None,
                 encoding: None,
+                verification: None,
                 field: None,
             },
         );
@@ -841,8 +899,9 @@ mod tests {
         assert_eq!(
             shown,
             "1  rule-h  Rule\\u{d}X\\u{85}\n\
-             \x20\x20\x20Seen        1 occurrence · 1 file\n\
-             \x20\x20\x20Where       a\\u{1b}[2J\\u{a}9  FAKE\\u{202e}gnp\\u{7f}.env:1"
+             \x20\x20\x20Verification  not verified\n\
+             \x20\x20\x20Seen          1 occurrence · 1 file\n\
+             \x20\x20\x20Where         a\\u{1b}[2J\\u{a}9  FAKE\\u{202e}gnp\\u{7f}.env:1"
         );
         assert_eq!(escape("café · ñ"), "café · ñ");
     }
@@ -883,6 +942,7 @@ mod tests {
             catalog_rules: 1,
             custom_rules: false,
             confidence: Some("high"),
+            verification_requested: false,
         };
         let text = header(6, &skipped, &scope, 0, &Collector::new());
         assert!(

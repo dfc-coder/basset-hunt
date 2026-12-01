@@ -352,6 +352,11 @@ impl<W: Write> Audit<W> {
                 _ => (status, None),
             };
             if self.verified_only && status != "verified" { continue; }
+            let outcome = verification.as_ref().map(|found| (found.status, found.source)).or(match status {
+                "verified" => Some(("active", "inventory")),
+                "inactive" | "revoked" => Some(("inactive", "inventory")),
+                _ => None,
+            });
             let metadata = FindingMetadata {
                 encoding: encoding.map(str::to_owned),
                 archive_entry: self.entry.clone(),
@@ -368,6 +373,7 @@ impl<W: Write> Audit<W> {
                     revision: loc.revision,
                     blob: loc.blob,
                     encoding,
+                    verification: outcome,
                     field: self.field,
                 });
                 self.emitted += 1;
@@ -615,11 +621,6 @@ fn run() -> Result<u8> {
     let baseline_path = cli.write_baseline.clone();
     let verified_only = cli.only_verified || cli.results == Filter::Verified;
     let key = match evidence::key() { Ok(key) => key, Err(error) => return preflight_failure(error, sarif_output) };
-    // Until the report shows verification state, text would query providers and hide the answer.
-    ensure!(
-        !(text_output && (cli.verify || cli.inventory.is_some())),
-        "--verify and --inventory need --format jsonl: the text report does not show verification yet"
-    );
     if verified_only && cli.inventory.is_none() && !cli.verify {
         return preflight_failure(anyhow::anyhow!("verified filtering requires --inventory or --verify"), sarif_output);
     }
@@ -679,6 +680,7 @@ fn run() -> Result<u8> {
                 ConfidenceLevel::Medium => Some("medium"),
                 ConfidenceLevel::High => Some("high"),
             },
+            verification_requested: cli.verify || cli.inventory.is_some(),
         };
         if audit.baseline_writer.is_some() {
             // A baseline run lists nothing, so say what it recorded instead of "No credentials found."
@@ -698,7 +700,7 @@ fn run() -> Result<u8> {
             let header = report::baseline_header(audit.documents, &audit.skipped, &scope, written);
             writeln!(audit.out, "{header}")?;
         } else {
-            let entries: Vec<String> = collector.entries().iter().enumerate()
+            let entries: Vec<String> = collector.ordered().into_iter().enumerate()
                 .map(|(index, entry)| report::render_entry(index + 1, entry))
                 .collect();
             let header =
