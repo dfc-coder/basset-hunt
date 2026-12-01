@@ -84,6 +84,12 @@ def binary_throughput() -> None:
     assert elapsed < 1.5, f"{len(data) >> 20} MiB of binary data took {elapsed:.1f}s"
 
 
+def assert_no_fragment(output: str, secret: str, size: int = 8) -> None:
+    """No run of `size` characters of the secret may appear, not just the whole value."""
+    for start in range(len(secret) - size + 1):
+        assert secret[start:start + size] not in output, f"secret fragment at {start} in output"
+
+
 def init_repo(repo: Path) -> None:
     git(repo, "init", "-q", "-b", "main")
     git(repo, "config", "user.name", "Test User")
@@ -433,7 +439,8 @@ def text_format() -> None:
             [BIN, "fs", str(sample), "--format", "text"], text=True, capture_output=True, env=ENV
         )
         assert run.returncode == 1, run.stderr
-        assert TOKEN not in run.stdout + run.stderr and other not in run.stdout + run.stderr
+        for secret in (TOKEN, other):
+            assert_no_fragment(run.stdout + run.stderr, secret)
         assert not run.stdout.lstrip().startswith("{"), "text format must not print JSON"
         wheres = [line for line in run.stdout.splitlines() if line.startswith("   Where")]
         assert len(wheres) == 2 and "sample.env:1" in wheres[0] and "sample.env:2" in wheres[1], run.stdout
@@ -551,7 +558,8 @@ def git_presence_and_dates() -> None:
         def report(*args: str) -> str:
             run = subprocess.run([BIN, *args, "--format", "text"], text=True, capture_output=True, env=ENV)
             assert run.returncode == 1, run.stderr
-            assert TOKEN not in run.stdout + run.stderr and gone not in run.stdout + run.stderr
+            for secret in (TOKEN, gone):
+                assert_no_fragment(run.stdout + run.stderr, secret)
             return run.stdout
 
         text = report("git", str(repo))
