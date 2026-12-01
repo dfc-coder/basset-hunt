@@ -65,6 +65,17 @@ class ManifestTests(unittest.TestCase):
             self.assertIn(name, str(caught.exception))
             self.assertIn(field, str(caught.exception))
 
+    def test_catalog_coverage_follows_family_status(self):
+        pending = [{**f, "status": "pending"} for f in families.load()]
+        families.validate_coverage(pending, [])
+        for status in ("covered", "context-only", "format-only"):
+            listed = load(family(status=status))
+            with self.assertRaisesRegex(families.FamilyError, "acme.*no rule"):
+                families.validate_coverage(listed, [])
+            families.validate_coverage(listed, [{"id": "acme.key", "provider": "acme"}])
+        with self.assertRaisesRegex(families.FamilyError, "beta.key.*unknown provider"):
+            families.validate_coverage(load(family()), [{"id": "beta.key", "provider": "beta"}])
+
     def test_duplicate_ids_are_rejected(self):
         with self.assertRaises(families.FamilyError) as caught:
             load(family(), family())

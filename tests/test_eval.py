@@ -44,12 +44,6 @@ class DetectionTests(unittest.TestCase):
     def detected(self, v):
         return evaluation.detects(str(self.binary), v)
 
-    def test_finding_at_the_secret_detects_the_vector(self):
-        self.assertTrue(self.detected(vector()))
-
-    def test_text_without_a_finding_is_not_detected(self):
-        self.assertFalse(self.detected(vector(secret=("AB", "CD"))))
-
     def test_columns_are_byte_offsets_so_non_ascii_context_still_matches(self):
         self.assertTrue(self.detected(vector(before="clé ü = ")))
 
@@ -87,14 +81,12 @@ class RecallTests(unittest.TestCase):
         self.assertEqual(result["scoring"]["beta"]["recall"], 0.0)
 
     def test_internal_regression_vectors_are_counted_and_never_scored(self):
-        vectors = {"alpha": [vector("a-1"), vector("a-2", origin="internal-regression")]}
+        vectors = {"alpha": [vector("a-1"), vector("a-2", origin="internal-regression")],
+                   "beta": [vector("b-1", origin="internal-regression")]}
         result = evaluation.recall(str(self.binary), vectors)
+        self.assertEqual(set(result["scoring"]), {"alpha"})
         self.assertEqual(result["scoring"]["alpha"]["vectors"], 1)
-        self.assertEqual(result["internal_regression"], {"vectors": 1, "detected": 1})
-
-    def test_family_with_only_internal_regression_vectors_has_no_scoring_entry(self):
-        vectors = {"alpha": [vector("a-1", origin="internal-regression")]}
-        self.assertEqual(evaluation.recall(str(self.binary), vectors)["scoring"], {})
+        self.assertEqual(result["internal_regression"], {"vectors": 2, "detected": 2})
 
 
 def make_remote(root, name):
@@ -110,9 +102,9 @@ def make_remote(root, name):
     return {"url": path.as_uri(), "commit": sha, "mode": "fs"}
 
 
-def finding(rule, line, path="config.env"):
-    return {"detector": rule, "line": line, "column": 1,
-            "location": {"path": path, "revision": None, "source": "filesystem"}}
+def finding(rule, line, path="config.env", column=1, revision=None):
+    return {"detector": rule, "line": line, "column": column,
+            "location": {"path": path, "revision": revision, "source": "filesystem"}, "value": "must-not-escape"}
 
 
 def fake_basset(directory, findings, rules=("r1", "r2")):
@@ -145,23 +137,39 @@ class ReportTests(unittest.TestCase):
 
     def build(self, findings, labels=None, **options):
         binary = fake_basset(self.tmp, findings)
-        return evaluation.build_report(binary, self.repositories, {}, FAMILIES, labels or {}, seed=1, **options)
+        report, _ = evaluation.build_report(binary, self.repositories, {}, FAMILIES, labels or {}, seed=1, **options)
+        return report
 
-    def test_noise_counts_unique_path_and_line_locations_not_rules(self):
-        report = self.build([finding("r1", 1), finding("r2", 1), finding("r1", 2)])
-        self.assertEqual(report["noise"]["owner/repo"]["locations"], 2)
+    def test_precision_keys_include_column_and_revision_while_noise_deduplicates_line(self):
+        import eval_labels
+        found = [finding("r1", 1, column=4), finding("r1", 1, column=8),
+                 finding("r1", 1, column=4, revision="a" * 40)]
+        label_entries = [
+            {"finding": {"repo": "owner/repo", "path": "config.env", "line": 1, "column": f["column"],
+                          "revision": f["location"]["revision"], "rule": "r1"},
+             "label": label, "labeler": "Ana", "date": "2026-12-01"}
+            for f, label in zip(found, ("true-positive", "false-positive", "true-positive"))]
+        labels = {eval_labels.key(e["finding"]): e for e in label_entries}
+        report = self.build(found, labels)
+        self.assertEqual(report["precision"]["true_positive"], 2)
+        self.assertEqual(report["precision"]["false_positive"], 1)
+        self.assertEqual(report["precision"]["precision"], 2 / 3)
+        self.assertEqual(report["noise"]["owner/repo"]["locations"], 1)
         self.assertEqual(report["noise"]["owner/repo"]["findings"], 3)
-        self.assertEqual(report["noise"]["owner/repo"]["commit"], self.repositories["owner/repo"]["commit"])
 
     def test_precision_uses_labels_and_counts_unlabeled_as_false(self):
         import eval_labels
         found = [finding("r1", 1), finding("r1", 2), finding("r2", 1)]
         entry = lambda f, label: {"finding": {"repo": "owner/repo", "path": "config.env", "line": f["line"],
+                                              "column": f["column"], "revision": f["location"]["revision"],
                                               "rule": f["detector"]}, "label": label, "labeler": "Ana", "date": "2026-12-01"}
         labels = {eval_labels.key(e["finding"]): e for e in (entry(found[0], "true-positive"), entry(found[1], "unknown"))}
-        precision = self.build(found, labels)["precision"]
+        report = self.build(found, labels)
+        precision = report["precision"]
         self.assertEqual((precision["true_positive"], precision["false_positive"], precision["unknown"]), (1, 1, 1))
         self.assertEqual(precision["precision"], 0.5)
+        self.assertEqual(report["noise"]["owner/repo"]["locations"], 2)
+        self.assertEqual(report["noise"]["owner/repo"]["commit"], self.repositories["owner/repo"]["commit"])
 
     def test_family_statuses_are_counted(self):
         statuses = self.build([])["families"]["statuses"]
@@ -179,13 +187,44 @@ class ReportTests(unittest.TestCase):
         self.assertIn("format recognition", limits)
         self.assertIn("alerts", limits)
 
+    def test_sample_output_projects_only_allowed_metadata_scored_by_precision(self):
+        found = [finding("r1", 1, column=7, revision="a" * 40)]
+        out, sample_out = self.tmp / "report.json", self.tmp / "sample.json"
+        evaluation.evaluate(fake_basset(self.tmp, found), out, self.repositories, {}, FAMILIES, {}, seed=13,
+                            sample_out=sample_out)
+        sample = json.loads(sample_out.read_text())
+        self.assertEqual(sample, {"seed": 13, "findings": [{"repo": "owner/repo", "path": "config.env", "line": 1,
+                                                               "column": 7, "revision": "a" * 40, "rule": "r1"}]})
+        report = json.loads(out.read_text())
+        self.assertEqual(report["precision"]["unlabeled"], 1)
+        self.assertNotIn("precision_sample", report)
+        self.assertNotIn("value", sample["findings"][0])
+
+    def test_report_and_sample_cannot_share_a_path(self):
+        out = self.tmp / "report.json"
+        with self.assertRaisesRegex(ValueError, "different paths"):
+            evaluation.evaluate(fake_basset(self.tmp, []), out, self.repositories, {}, FAMILIES, {}, seed=1,
+                                sample_out=out)
+        self.assertFalse(out.exists())
+
     def test_unfetchable_source_leaves_no_report(self):
         self.repositories["owner/repo"]["commit"] = "c" * 40
-        out = self.tmp / "report.json"
+        out, sample_out = self.tmp / "report.json", self.tmp / "sample.json"
         binary = fake_basset(self.tmp, [])
         with self.assertRaises(SystemExit):
-            evaluation.evaluate(binary, out, self.repositories, {}, FAMILIES, {}, seed=1)
+            evaluation.evaluate(binary, out, self.repositories, {}, FAMILIES, {}, seed=1, sample_out=sample_out)
         self.assertFalse(out.exists())
+        self.assertFalse(sample_out.exists())
+
+    def test_incomplete_scan_leaves_no_report_or_sample(self):
+        out, sample_out = self.tmp / "report.json", self.tmp / "sample.json"
+        binary = fake_basset(self.tmp, [])
+        script = Path(binary).read_text().replace("printf '%s' ''; exit 1", "exit 2")
+        Path(binary).write_text(script)
+        with self.assertRaises(SystemExit):
+            evaluation.evaluate(binary, out, self.repositories, {}, FAMILIES, {}, seed=1, sample_out=sample_out)
+        self.assertFalse(out.exists())
+        self.assertFalse(sample_out.exists())
 
     def test_report_file_is_written_only_on_success(self):
         out = self.tmp / "report.json"

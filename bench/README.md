@@ -1,6 +1,6 @@
-# Benchmark comparativo
+# Evaluación y regresión interna
 
-Mide la detección de Basset frente a Gitleaks 8.30.1, TruffleHog 3.100.1 y Kingfisher 2.20.0 (sin verificación remota) sobre el mismo corpus sintético. Es el criterio de aceptación de la versión 1.0.
+`run.py` ejecuta Basset, Gitleaks 8.30.1, TruffleHog 3.100.1 y Kingfisher 2.20.0 sin verificación remota sobre un corpus sintético escrito por el proyecto. El informe lo identifica como `internal-regression`: sus resultados sirven para detectar regresiones en esos casos, no como evidencia independiente de calidad comparativa. Los umbrales heredados de la versión 1.0 no cambian en esta tarea.
 
 ## Uso
 
@@ -27,9 +27,9 @@ curl -fsSL -o kingfisher.tgz https://github.com/mongodb/kingfisher/releases/down
 
 El SHA-256 se comprueba antes de extraer el binario. Los workflows `check.yml` y `release.yml` hacen lo mismo con `fetch`, así que `kingfisher` queda en el `PATH` sin opciones.
 
-## Corpus
+## Corpus `internal-regression`
 
-`generate.py` crea, a partir de una semilla, credenciales aleatorias sin uso real y negativos realistas, y escribe `labels.json`. El corpus incluye:
+`generate.py` crea, a partir de una semilla, credenciales sintéticas sin uso real y casos negativos, y escribe `labels.json`. El corpus incluye:
 
 - archivos de configuración;
 - contenido codificado (`base64`, `hex`, `base64>hex`);
@@ -123,6 +123,54 @@ Cada par ruta relativa + línea cuenta una vez, aunque aparezca en varios commit
 | `plain` | 1,0000 | 0,8571 | 0,8095 | 0,8571 |
 
 Basset detectó los **52 positivos**. Volvimos a puntuar sus salidas JSONL sintéticas con `bench/run.py`, excluyendo `generic-api-key` y las 16 reglas importadas cuya descripción indicaba `confidence: low`. Siguió en **52/52**: ningún caso dependía exclusivamente de esas 17 reglas. Esta comprobación filtra resultados ya generados; no mide aún un binario con `--confidence` ni garantiza la misma cobertura fuera del corpus.
+
+## Evaluación independiente de la release v1.0.2 (Linux x86_64)
+
+Informe agregado reproducible del archivo publicado de [Basset v1.0.2](https://github.com/dfc-coder/basset-hunt/releases/tag/v1.0.2), no de un binario compilado desde `develop`. El archivo solo contiene métricas agregadas; el muestreo de 100 hallazgos sin etiqueta fue provisional, no una clasificación manual. No se verificaron credenciales ni se guardaron valores de hallazgos. Esta medición usa lectura estática de los repositorios públicos fijados en `noise.py`.
+
+Desde la raíz del repositorio, reproduce `bench/eval/baseline/v1.0.2-linux-x86_64.json` con semilla 1:
+
+```bash
+(
+  set -e
+  work=$(mktemp -d)
+  asset=basset-1.0.2-x86_64-unknown-linux-gnu.tar.gz
+  url=https://github.com/dfc-coder/basset-hunt/releases/download/v1.0.2/$asset
+  curl -fsSL "$url" -o "$work/$asset"
+  echo "55a63cea41a7f257d66e7f226353cc21aec321c96f49e64197dbb400730a9750  $work/$asset" | sha256sum -c -
+  tar -xzf "$work/$asset" -C "$work" "${asset%.tar.gz}/basset"
+  basset="$work/${asset%.tar.gz}/basset"
+  echo "3cec4e0cb8049d4af9875198068f8c599f497cd4fd4dadd3b2b36a028a851821  $basset" | sha256sum -c -
+  python3 bench/eval.py "$work/report.json" --binary "$basset" --seed 1 --sample-out "$work/sample.json"
+  diff -u bench/eval/baseline/v1.0.2-linux-x86_64.json "$work/report.json"
+  printf 'Temporary sample: %s/sample.json\n' "$work"
+)
+```
+
+El SHA-256 del archivo se valida **antes de extraer**; `tar` solo extrae el ejecutable, cuyo propio SHA-256 también se comprueba. El informe registra 9/31 vectores documentados, 703 hallazgos y 703 claves con repo, ruta, línea, columna, regla y revisión; ubicaciones únicas: croc 189, Rails 78 y Django 252. Sin etiquetas publicadas, la muestra reporta 100 sin etiquetar como falsos positivos provisionales y precisión 0,0; la clasificación manual corresponde a la tarea 1.16 y no se inventó para esta referencia. Conserve `sample.json` solo en el directorio temporal, nunca en el repositorio.
+
+La sección de medición local más abajo describe otro binario compilado de `develop`; no es esta referencia publicada ni el informe de un build actual.
+
+## Rendimiento del motor transitorio (`throughput.py`)
+
+Con el binario publicado verificado arriba, compilá la candidata y ejecutá:
+
+```bash
+cargo build --release --locked
+python3 bench/throughput.py /ruta/al/basset-v1.0.2 target/release/basset
+```
+
+El informe incluye los hashes de ambos binarios y la mediana de tres ejecuciones alternadas en la misma máquina. Mide MB/s de entrada lógica: archivos de la instantánea o blobs Git únicos, sin sumar metadatos ni bytes extraídos de archivos codificados o comprimidos. El umbral es **0,8× en cada repositorio fijado y en la entrada con palabras genéricas**. El control sintético del mismo tamaño es informativo; la comparación no aísla el tiempo de una sola regla.
+
+Medición local (Linux x86-64, compilación transitoria, 1 de diciembre de 2026):
+
+| Entrada | v1.0.2 (MB/s) | Motor propio (MB/s) | Relación |
+|---|---:|---:|---:|
+| `schollz/croc` (Git) | 82,33 | 81,60 | 0,991× |
+| `rails/rails` (archivos) | 51,42 | 65,29 | 1,270× |
+| `django/django` (archivos) | 57,99 | 68,05 | 1,173× |
+| Palabras genéricas | 33,93 | 34,03 | 1,003× |
+| Control sintético | 42,13 | 33,61 | 0,798× |
 
 ## Medición local con umbral de confianza (no publicada)
 

@@ -97,19 +97,20 @@ def long_tail(previous, current):
 
 
 def scan_findings(binary, repository, work):
-    """Findings of the binary on a repository, as dicts with the rule, path and line only."""
+    """Return rule, path, line, byte column and snapshot/history revision for each finding."""
     argv = ("fs", ".") if repository["mode"] == "fs" else ("git", str(work))
     found = []
     for raw in run(binary, *argv, cwd=work).splitlines():
         record = json.loads(raw)
         if "location" in record:
             found.append({"rule": record["detector"], "path": os.path.normpath(record["location"]["path"]),
-                          "line": record["line"]})
+                          "line": record["line"],
+                          "column": record["column"], "revision": record["location"]["revision"]})
     return found
 
 
 def build_report(binary, repositories, vectors, family_list, labels, seed, previous=None, introduced=frozenset()):
-    """Measure the binary; any source that cannot be fetched or scanned stops the run without a report."""
+    """Return the aggregate report and its positional sample after every source was measured."""
     for name in [name for name in os.environ if name.startswith("GIT_")]:
         del os.environ[name]
     version = run(binary, "--version").split()[-1]
@@ -127,22 +128,38 @@ def build_report(binary, repositories, vectors, family_list, labels, seed, previ
             report["noise"][name] = {"commit": repository["commit"], "mode": repository["mode"],
                                      "locations": len({(f["path"], f["line"]) for f in found}),
                                      "findings": len(found)}
-            scope += [{"repo": name, **f} for f in found]
+            scope.extend({"repo": name, **finding} for finding in found)
     sampled = eval_labels.sample(scope, seed, introduced)
     report["precision"] = {**eval_labels.precision(sampled, labels), "findings": len(scope),
                            "sampled": len(sampled), "seed": seed}
     report["long_tail"] = long_tail(rule_ids(previous), rule_ids(binary)) if previous else None
-    return report
+    return report, sampled
 
 
-def evaluate(binary, out, repositories, vectors, family_list, labels, seed, **options):
-    """Write the report atomically, and only when every source was measured."""
-    report = build_report(binary, repositories, vectors, family_list, labels, seed, **options)
+def write_json(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", newline="\n", dir=path.parent, delete=False) as file:
+            temporary = Path(file.name)
+            json.dump(data, file, indent=2, sort_keys=True)
+            file.write("\n")
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def evaluate(binary, out, repositories, vectors, family_list, labels, seed, sample_out=None, **options):
+    """Publish outputs only when every source was measured; replace each file atomically."""
     out = Path(out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    temporary = out.with_name(out.name + ".tmp")
-    temporary.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
-    os.replace(temporary, out)
+    sample_out = Path(sample_out) if sample_out is not None else None
+    if sample_out is not None and out.resolve() == sample_out.resolve():
+        raise ValueError("report and sample need different paths")
+    report, sampled = build_report(binary, repositories, vectors, family_list, labels, seed, **options)
+    if sample_out is not None:
+        write_json(sample_out, {"seed": seed, "findings": sampled})
+    write_json(out, report)
     return report
 
 
@@ -153,6 +170,7 @@ def main():
     parser.add_argument("--previous", help="binary of the previous release, for the long-tail comparison")
     parser.add_argument("--labels", type=Path, help="manual labels file (see eval_labels.py)")
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--sample-out", type=Path, help="write the scored, metadata-only precision sample")
     args = parser.parse_args()
     try:
         labels = eval_labels.load(args.labels) if args.labels else {}
@@ -160,9 +178,11 @@ def main():
         family_list = family_manifest.load()
     except (eval_labels.LabelError, eval_vectors.VectorError, family_manifest.FamilyError) as error:
         sys.exit(str(error))
+    if args.sample_out is not None and args.out.resolve() == args.sample_out.resolve():
+        parser.error("report and sample need different paths")
     resolve = lambda path: str(Path(path).resolve()) if os.sep in path else path
     report = evaluate(resolve(args.binary), args.out, noise.REPOSITORIES, vectors, family_list, labels, args.seed,
-                      previous=resolve(args.previous) if args.previous else None)
+                      sample_out=args.sample_out, previous=resolve(args.previous) if args.previous else None)
     scored = report["families"]["scoring"]
     print(f"{len(scored)} families scored, precision {report['precision']['precision']}, report in {args.out}")
 

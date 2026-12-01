@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """Sample findings for manual labeling and score precision from the labels.
 
-A finding is identified by repository, path, line and rule, never by its value, so label files hold no
-secret. Precision is computed over the findings of the evaluated binary: every finding when there are at
-most ALL_BELOW, otherwise a seeded sample stratified by rule. A finding without a label counts as a false
+A finding is identified by repository, path, line, byte column, revision and rule, never by its value.
+Precision uses every finding when there are at most ALL_BELOW, otherwise a seeded sample stratified by rule. A finding without a label counts as a false
 positive; `unknown` is left out of precision and counted.
 """
 import datetime
 import json
 import random
+import re
 import sys
 from pathlib import Path
 
 SCHEMA = 1
 LABELS = ("true-positive", "false-positive", "unknown")
-FINDING_FIELDS = {"repo", "path", "line", "rule"}
+FINDING_FIELDS = {"repo", "path", "line", "column", "revision", "rule"}
 ALL_BELOW = 200
 MINIMUM = 100
 NEW_RULE_CAP = 20
@@ -25,7 +25,8 @@ class LabelError(ValueError):
 
 
 def key(finding):
-    return json.dumps([finding["repo"], finding["path"], finding["line"], finding["rule"]])
+    return json.dumps([finding["repo"], finding["path"], finding["line"], finding["column"],
+                       finding["revision"], finding["rule"]])
 
 
 def sample(findings, seed, introduced=frozenset()):
@@ -64,6 +65,13 @@ def validate_finding(finding):
             raise LabelError(f"finding {field} is missing or not text")
     if type(finding.get("line")) is not int or finding["line"] < 1:
         raise LabelError("finding line is missing or not a positive integer")
+    if type(finding.get("column")) is not int or finding["column"] < 1:
+        raise LabelError("finding column is missing or not a positive integer")
+    if "revision" not in finding:
+        raise LabelError("finding revision is missing")
+    revision = finding["revision"]
+    if revision is not None and (not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None):
+        raise LabelError("finding revision must be null or a lowercase 40-character commit SHA")
 
 
 def load(path):

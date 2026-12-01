@@ -1,0 +1,229 @@
+{
+  "binary": {
+    "rules": {
+      "compiled_rules": 988,
+      "engine": "secrets_scanner/0.2.3"
+    },
+    "version": "1.0.2"
+  },
+  "families": {
+    "internal_regression": {
+      "detected": 0,
+      "vectors": 0
+    },
+    "scoring": {
+      "alibaba-cloud": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "amqp-connection": {
+        "detected": 0,
+        "missed": [
+          "amqp-rabbitmq-passw-encoded-1",
+          "amqp-rabbitmq-pass-1"
+        ],
+        "recall": 0.0,
+        "vectors": 2
+      },
+      "authorization-header": {
+        "detected": 0,
+        "missed": [
+          "authz-rfc7617-basic-aladdin-1",
+          "authz-rfc7617-basic-test-1",
+          "authz-rfc6750-bearer-1"
+        ],
+        "recall": 0.0,
+        "vectors": 3
+      },
+      "aws": {
+        "detected": 0,
+        "missed": [
+          "aws-docs-access-key-1",
+          "aws-docs-secret-key-1"
+        ],
+        "recall": 0.0,
+        "vectors": 2
+      },
+      "checkout-com": {
+        "detected": 0,
+        "missed": [
+          "checkout-com-docs-sandbox-secret-key-1"
+        ],
+        "recall": 0.0,
+        "vectors": 1
+      },
+      "credential-files": {
+        "detected": 0,
+        "missed": [
+          "credfile-curl-netrc-sample-1",
+          "credfile-npmrc-authtoken-mytoken-1"
+        ],
+        "recall": 0.0,
+        "vectors": 2
+      },
+      "discord": {
+        "detected": 0,
+        "missed": [
+          "discord-docs-bot-token-header-1"
+        ],
+        "recall": 0.0,
+        "vectors": 1
+      },
+      "doppler": {
+        "detected": 0,
+        "missed": [
+          "doppler-docs-service-token-1",
+          "doppler-docs-service-account-token-1",
+          "doppler-docs-cli-token-1"
+        ],
+        "recall": 0.0,
+        "vectors": 3
+      },
+      "grafana": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "mongodb-connection": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "neon": {
+        "detected": 0,
+        "missed": [
+          "neon-docs-connection-string-password-1"
+        ],
+        "recall": 0.0,
+        "vectors": 1
+      },
+      "onepassword": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "pagerduty": {
+        "detected": 0,
+        "missed": [
+          "pagerduty-docs-token-header-1"
+        ],
+        "recall": 0.0,
+        "vectors": 1
+      },
+      "plaid": {
+        "detected": 0,
+        "missed": [
+          "plaid-quickstart-sandbox-public-token-1"
+        ],
+        "recall": 0.0,
+        "vectors": 1
+      },
+      "postgres-connection": {
+        "detected": 0,
+        "missed": [
+          "postgres-libpq-uri-secret-1"
+        ],
+        "recall": 0.0,
+        "vectors": 1
+      },
+      "postmark": {
+        "detected": 0,
+        "missed": [
+          "postmark-docs-api-test-token-1"
+        ],
+        "recall": 0.0,
+        "vectors": 1
+      },
+      "private-key": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "rubygems": {
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 2
+      },
+      "slack": {
+        "detected": 0,
+        "missed": [
+          "slack-docs-user-token-long-1"
+        ],
+        "recall": 0.0,
+        "vectors": 1
+      },
+      "telegram": {
+        "detected": 0,
+        "missed": [
+          "telegram-bot-api-token-url-1"
+        ],
+        "recall": 0.0,
+        "vectors": 1
+      },
+      "url-credentials": {
+        "detected": 1,
+        "missed": [
+          "url-amqp-pass-1"
+        ],
+        "recall": 0.5,
+        "vectors": 2
+      },
+      "xai": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      }
+    },
+    "statuses": {
+      "context-only": 4,
+      "covered": 18,
+      "pending": 78
+    }
+  },
+  "limits": [
+    "Vectors written by providers test format recognition, not realism: a provider's example value may be one a scanner should ignore.",
+    "Noise counts are alerts on public repositories, not confirmed credentials.",
+    "Precision covers the labeled findings only; a finding without a label counts as a false positive.",
+    "Vectors this project wrote are internal regression checks and never count toward acceptance."
+  ],
+  "long_tail": null,
+  "noise": {
+    "django/django": {
+      "commit": "47fe39af56ecd0ad73b9c7562511015e96b91b80",
+      "findings": 294,
+      "locations": 252,
+      "mode": "fs"
+    },
+    "rails/rails": {
+      "commit": "3f290b759c8e2ffe7c257951b1255740751355e4",
+      "findings": 86,
+      "locations": 78,
+      "mode": "fs"
+    },
+    "schollz/croc": {
+      "commit": "91f07e7cecf0dce2951f3f58a5c6313f3b69ef8d",
+      "findings": 323,
+      "locations": 189,
+      "mode": "git"
+    }
+  },
+  "precision": {
+    "false_positive": 100,
+    "findings": 703,
+    "precision": 0.0,
+    "sampled": 100,
+    "seed": 1,
+    "true_positive": 0,
+    "unknown": 0,
+    "unlabeled": 100
+  },
+  "schema": 1
+}

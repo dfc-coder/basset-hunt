@@ -28,7 +28,8 @@ def report(basset, gitleaks=None, trufflehog=None, kingfisher=None):
     gitleaks = gitleaks or tool({"token": 0.9, "api-key": 1.0})
     trufflehog = trufflehog or tool({"token": 1.0, "api-key": 0.5}, time_s=3.0)
     kingfisher = kingfisher or tool({"token": 0.95, "api-key": 0.8}, time_s=2.0)
-    return {"tools": {"basset": basset, "gitleaks": gitleaks, "trufflehog": trufflehog, "kingfisher": kingfisher},
+    return {"corpus": "internal-regression",
+            "tools": {"basset": basset, "gitleaks": gitleaks, "trufflehog": trufflehog, "kingfisher": kingfisher},
             "noise": noise_block()}
 
 

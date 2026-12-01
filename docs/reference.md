@@ -351,24 +351,7 @@ The `Containerfile` follows the OCI image format and builds the same with Podman
 
 ## Benchmark
 
-`bench/run.py` runs Basset, Gitleaks 8.30.1 and TruffleHog 3.100.1 (without remote verification) over the same seeded synthetic corpus of 52 labeled cases: plain files, Base64/hex/nested encodings, zip and `tar.gz` archives, and a Git repository with secrets in files, messages, notes, an imported branch and a merge-conflict resolution. `bench/gate.py` is the release gate and the release workflow publishes only if it passes. Results from the release workflow (Linux x86_64, corpus seed 1):
-
-| | precision | recall | false positives | time (s) | peak RSS (MB) |
-|---|---|---|---|---|---|
-| Basset | 1.0 | 1.0 | 0 | 0.081 | 17 |
-| Gitleaks | 1.0 | 0.8462 | 0 | 0.953 | 65 |
-| TruffleHog | 1.0 | 0.7885 | 0 | 4.305 | 208 |
-
-| Recall by family | Basset | Gitleaks | TruffleHog |
-|---|---|---|---|
-| api-key | 1.0 | 1.0 | 0.75 |
-| db-connection | 1.0 | 0.0 | 0.5 |
-| private-key | 1.0 | 1.0 | 1.0 |
-| token | 1.0 | 0.8947 | 0.8947 |
-
-Gitleaks misses merge-conflict resolutions, commit messages and the database connection strings; TruffleHog misses merge resolutions, several encoded secrets and some provider keys. Details and reproduction steps are in `bench/README.md`.
-
-These numbers measure the corpus, not your repositories. The corpus is synthetic, written by this project and small (one case is about two points of recall), so it shows that each family is covered and that no value leaks, not that detection is complete on real code. Timing comes from a tiny corpus; on three of the author's private repositories (a few dozen to about 1,400 commits) a full-history scan took 0.3 to 1.2 s against 0.5 to 23 s for Gitleaks, and `bench/README.md` records how that was measured.
+`bench/run.py` reports `internal-regression` results on a seeded synthetic corpus written by this project. It exercises plain files, encoded and archived data, and Git history, with remote verification disabled. Scores from this corpus are not independent evidence of detection quality, either on real code or relative to another scanner. The legacy `bench/gate.py` checks are unchanged during the transition. See [benchmark instructions](../bench/README.md) for reproduction and separate evaluation of the published release.
 
 ## Known limitations
 

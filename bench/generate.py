@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a seeded synthetic secret corpus and its labels.
+"""Generate the seeded synthetic internal-regression corpus and its labels.
 
 Every value is random and non-functional. Detectable formats are assembled from
 fragments so this source file contains no detectable secret.

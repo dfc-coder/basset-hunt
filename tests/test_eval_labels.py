@@ -10,8 +10,8 @@ sys.path.insert(0, str(BENCH))
 import eval_labels  # noqa: E402
 
 
-def finding(rule, n, repo="owner/repo", path="a.env"):
-    return {"repo": repo, "path": path, "line": n, "rule": rule}
+def finding(rule, n, repo="owner/repo", path="a.env", column=1, revision=None):
+    return {"repo": repo, "path": path, "line": n, "column": column, "revision": revision, "rule": rule}
 
 
 def findings(counts):
@@ -67,20 +67,28 @@ class SampleTests(unittest.TestCase):
 
 
 class LabelTests(unittest.TestCase):
-    def test_valid_labels_load_keyed_by_finding(self):
-        f = finding("a", 1)
-        loaded = load(labels_file(entry(f)))
-        self.assertEqual(loaded[eval_labels.key(f)]["label"], "true-positive")
+    def test_column_and_revision_distinguish_findings_at_same_line(self):
+        first = finding("a", 1, column=2)
+        second = finding("a", 1, column=3)
+        third = finding("a", 1, column=2, revision="a" * 40)
+        self.assertEqual(len({eval_labels.key(f) for f in (first, second, third)}), 3)
+        loaded = load(labels_file(entry(first), entry(second), entry(third, label="unknown")))
+        self.assertEqual(len(loaded), 3)
+        self.assertEqual(loaded[eval_labels.key(third)]["label"], "unknown")
 
     def test_invalid_label_files_are_rejected_with_the_field(self):
         f = finding("a", 1)
+        without_revision = {k: v for k, v in f.items() if k != "revision"}
         cases = {
+            "missing revision": (labels_file(entry(without_revision)), "revision"),
             "unknown label value": (labels_file(entry(f, label="maybe")), "label"),
             "no labeler": (labels_file(entry(f, labeler=" ")), "labeler"),
             "bad date": (labels_file(entry(f, date="soon")), "date"),
             "labeler wrote the rules": (labels_file(entry(f, labeler="Bruno")), "labeler"),
             "duplicate finding": (labels_file(entry(f), entry(f, label="false-positive")), "duplicate"),
             "finding without a line": (labels_file(entry({"repo": "r", "path": "p", "rule": "a"})), "line"),
+            "zero byte column": (labels_file(entry({**f, "column": 0})), "column"),
+            "invalid history revision": (labels_file(entry({**f, "revision": "A" * 40})), "revision"),
             "wrong schema": (labels_file(entry(f), schema=2), "schema"),
             "no declared authors": ({"schema": 1, "labels": [entry(f)]}, "rule_authors"),
         }
@@ -91,7 +99,7 @@ class LabelTests(unittest.TestCase):
 
     def test_labels_hold_no_secret_value(self):
         f = finding("a", 1)
-        document = labels_file(entry({**f, "secret": "AKIA0123456789ABCDEF"}))
+        document = labels_file(entry({**f, "secret": "AKIA" + "0123456789ABCDEF"}))
         with self.assertRaises(eval_labels.LabelError) as caught:
             load(document)
         self.assertIn("secret", str(caught.exception))

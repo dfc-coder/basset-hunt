@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 RUN = Path(__file__).resolve().parents[1] / "bench" / "run.py"
 SPEC = importlib.util.spec_from_file_location("bench_run", RUN)
@@ -112,6 +113,38 @@ class MissingKingfisherTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("kingfisher not found", result.stderr)
             self.assertFalse(out.exists())
+
+
+class InternalRegressionTests(unittest.TestCase):
+    def test_runner_labels_both_report_formats_as_internal_regression(self):
+        def generate(argv, **_):
+            corpus = Path(argv[2])
+            for name in ("files", "encoded", "archives"):
+                (corpus / name).mkdir(parents=True)
+            (corpus / "labels.json").write_text(json.dumps({"cases": [], "secret_values": []}))
+
+        def measure(argv, cwd, out):
+            out.touch()
+            Path(f"{out}.err").touch()
+            if "-r" in argv:
+                Path(argv[argv.index("-r") + 1]).touch()
+            return 0, 0, 0
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "bench"
+            with (patch.object(sys, "argv", [str(RUN), str(out)]),
+                  patch.object(bench_run, "check_version", return_value="test"),
+                  patch.object(bench_run.subprocess, "run", side_effect=generate),
+                  patch.object(bench_run, "measure", side_effect=measure),
+                  patch.object(bench_run, "parse", return_value=[]),
+                  patch.object(bench_run, "score", return_value={"families": {}, "categories": {}, "precision": 1,
+                                                                  "recall": 1, "fp": 0}),
+                  patch("builtins.print")):
+                bench_run.main()
+            self.assertEqual(json.loads((out / "report.json").read_text())["corpus"], "internal-regression")
+            markdown = (out / "report.md").read_text()
+            self.assertIn("internal-regression", markdown)
+            self.assertIn("not evidence", markdown)
 
 
 if __name__ == "__main__":

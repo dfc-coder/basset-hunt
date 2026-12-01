@@ -5,6 +5,7 @@ A family is `pending` until its rules land, then `covered` (provider-documented 
 `context-only` (anchored on documented context names), `format-only` (a rule whose format is known
 from existing rules, with no provider-published example) or `omitted` with the reason it ships no rule.
 """
+import argparse
 import re
 import sys
 import tomllib
@@ -60,9 +61,44 @@ def load(path=MANIFEST):
     return loaded
 
 
+def validate_coverage(manifest, rules):
+    known = {f["id"] for f in manifest}
+    covered = set()
+    for rule in rules:
+        provider = rule.get("provider")
+        if not isinstance(provider, str) or provider not in known:
+            raise FamilyError(f"{rule.get('id', '?')}: unknown provider {provider!r}")
+        covered.add(provider)
+    missing = [f["id"] for f in manifest if f["status"] in {"covered", "context-only", "format-only"}
+               and f["id"] not in covered]
+    if missing:
+        raise FamilyError(f"{', '.join(missing)}: no rule in the Basset catalog")
+
+
+def catalog_rules(directory):
+    if not directory.is_dir():
+        raise FamilyError(f"{directory}: no catalog directory")
+    skip = {"allowlist.toml", "families.toml", "released-ids.toml"}
+    for path in sorted(directory.glob("*.toml")):
+        if path.name not in skip:
+            try:
+                rules = tomllib.loads(path.read_text(encoding="utf-8")).get("rules", [])
+            except (OSError, ValueError):
+                raise FamilyError(f"{path}: cannot read catalog TOML") from None
+            if not isinstance(rules, list) or any(not isinstance(rule, dict) for rule in rules):
+                raise FamilyError(f"{path}: invalid rules array")
+            yield from rules
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path, nargs="?", default=MANIFEST)
+    parser.add_argument("--catalog", type=Path, help="also check coverage against this rule directory")
+    args = parser.parse_args()
     try:
-        loaded = load(sys.argv[1] if len(sys.argv) > 1 else MANIFEST)
+        loaded = load(args.manifest)
+        if args.catalog is not None:
+            validate_coverage(loaded, catalog_rules(args.catalog))
     except FamilyError as error:
         sys.exit(str(error))
     counts = {status: sum(f["status"] == status for f in loaded) for status in STATUSES}

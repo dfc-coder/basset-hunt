@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Basset, Gitleaks, TruffleHog and Kingfisher on the same synthetic corpus and score them."""
+"""Score Basset, Gitleaks, TruffleHog and Kingfisher on the internal regression corpus."""
 import argparse
 import json
 import os
@@ -144,7 +144,9 @@ def score(cases, hits):
 
 def markdown(report):
     tools = list(report["tools"])
-    lines = [f"Corpus seed {report['seed']}. Versions: " + ", ".join(f"{t} {report['tools'][t]['version']}" for t in tools), ""]
+    versions = ", ".join(f"{t} {report['tools'][t]['version']}" for t in tools)
+    lines = [f"Corpus: `{report['corpus']}` (seed {report['seed']}). Versions: {versions}", "",
+             "These project-authored cases are not evidence of relative detection quality.", ""]
     for title, key in (("Recall by family", "families"), ("Recall by category", "categories")):
         names = sorted({n for t in tools for n in report["tools"][t][key]})
         lines += [f"## {title}", "", "| | " + " | ".join(tools) + " |", "|---" * (len(tools) + 1) + "|"]
@@ -180,7 +182,7 @@ def main():
         shutil.copytree(corpus / name, tree / name)
     labels = json.loads((corpus / "labels.json").read_text())
     cases = labels["cases"]
-    report = {"version": 1, "seed": args.seed, "tools": {}}
+    report = {"version": 1, "corpus": "internal-regression", "seed": args.seed, "tools": {}}
     for tool, binary in binaries.items():
         hits, seconds, rss, texts = [], 0.0, 0, []
         for mode, cwd in (("fs", tree), ("git", corpus / "repo")):

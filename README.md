@@ -165,7 +165,7 @@ The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 resu
 - `git-range` stops with exit 2 beyond 1,000 commits or 1,000 changed files, and reports a binary file that a commit only modifies as incomplete.
 - Scanning is single-threaded. It is untested on very large monorepos.
 - Baselines match by location. A secret that moves to another line shows up as new.
-- The benchmark corpus is synthetic and small. It measures coverage, not detection on your code.
+- The `internal-regression` corpus is synthetic and small. It checks known cases, not detection quality on real code or relative to other scanners.
 
 More in the [reference](docs/reference.md).
 
