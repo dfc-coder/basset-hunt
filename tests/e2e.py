@@ -535,6 +535,35 @@ def report_locations() -> None:
         assert TOKEN not in run.stdout + run.stderr
 
 
+def git_presence_and_dates() -> None:
+    gone = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        init_repo(repo)
+        (repo / "kept.env").write_text(f"TOKEN={TOKEN}\n")
+        (repo / "gone.env").write_text(f"TOKEN={gone}\n")
+        git(repo, "add", "--", "kept.env", "gone.env")
+        git(repo, "commit", "-qm", "add configs")
+        first = git(repo, "rev-parse", "--short=7", "HEAD")
+        git(repo, "rm", "-q", "--", "gone.env")
+        git(repo, "commit", "-qm", "drop gone")
+
+        def report(*args: str) -> str:
+            run = subprocess.run([BIN, *args, "--format", "text"], text=True, capture_output=True, env=ENV)
+            assert run.returncode == 1, run.stderr
+            assert TOKEN not in run.stdout + run.stderr and gone not in run.stdout + run.stderr
+            return run.stdout
+
+        text = report("git", str(repo))
+        assert text == report("git", str(repo)), "the report must be repeatable"
+        assert re.search(r"In HEAD +no\n", text) and re.search(r"In HEAD +yes\n", text), text
+        assert text.index("In HEAD       yes") < text.index("In HEAD       no"), text
+        assert re.search(rf"First seen +{first}  \d{{4}}-\d{{2}}-\d{{2}}\n", text), text
+        assert re.search(rf"Latest copy +{first}  \d{{4}}-\d{{2}}-\d{{2}}\n", text), text
+        plain = report("fs", str(repo / "kept.env"))
+        assert not any(label in plain for label in ("In HEAD", "First seen", "Latest copy")), plain
+
+
 def auto_format() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         sample = Path(tmp) / "sample.env"
@@ -665,6 +694,7 @@ def main() -> None:
     text_format()
     coverage_header()
     report_locations()
+    git_presence_and_dates()
     auto_format()
     view_dispatch()
     startup_budget()
