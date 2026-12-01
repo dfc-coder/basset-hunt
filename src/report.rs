@@ -319,11 +319,11 @@ impl Entry {
         if !self
             .detectors
             .iter()
-            .any(|detector| detector.id == occurrence.rule_id)
+            .any(|detector| same_id(&detector.id, occurrence.rule_id))
         {
             if self.detectors.len() < MAX_LOCATIONS {
                 self.detectors.push(Detector {
-                    id: occurrence.rule_id.to_owned(),
+                    id: clip(occurrence.rule_id),
                     description: clip(occurrence.description),
                 });
             } else {
@@ -428,6 +428,11 @@ impl Scope {
         lines.push(format!("Rules: {}{of_catalog} run{notes}", self.rules_run));
         lines
     }
+}
+
+/// Whether `id` is the rule whose (possibly clipped) id is `stored`.
+fn same_id(stored: &str, id: &str) -> bool {
+    stored == id || (id.len() > MAX_TEXT && stored == clip(id))
 }
 
 /// Inputs skipped for one reason: how many, and the first few names in sorted order, so the
@@ -702,6 +707,17 @@ mod tests {
         assert_eq!(entry.detectors.len(), MAX_LOCATIONS);
         assert!(entry.detectors[0].description.len() <= MAX_TEXT);
         assert!(render_entry(1, entry).contains("\n   +more detectors\n"));
+
+        let mut collector = Collector::new();
+        let long_id = "r".repeat(2_000);
+        for _ in 0..2 {
+            let mut hit = at("a.env", 1, None);
+            hit.rule_id = &long_id;
+            collector.add(SECRET, &hit);
+        }
+        let detectors = &collector.entries()[0].detectors;
+        assert_eq!(detectors.len(), 1);
+        assert!(detectors[0].id.len() <= MAX_TEXT);
     }
 
     #[test]
