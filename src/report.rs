@@ -192,7 +192,7 @@ impl Collector {
         let mut commits = HashSet::new();
         for entry in &self.entries {
             commits.extend(entry.first.revision.clone());
-            commits.extend(entry.recent.back().and_then(|latest| latest.revision.clone()));
+            commits.extend(entry.latest_copy().and_then(|latest| latest.revision.clone()));
         }
         commits.into_iter().collect()
     }
@@ -201,7 +201,7 @@ impl Collector {
         let date_of = |location: &Location| location.revision.as_ref().and_then(|rev| dates.get(rev)).cloned();
         for entry in &mut self.entries {
             entry.first_date = date_of(&entry.first);
-            entry.latest_date = entry.recent.back().and_then(date_of);
+            entry.latest_date = entry.latest_copy().and_then(date_of);
         }
     }
 
@@ -334,6 +334,15 @@ impl Entry {
             self.recent.pop_front();
         }
         self.recent.push_back(Location::new(occurrence));
+    }
+
+    /// The newest file copy; commit metadata only when no file copy is retained.
+    fn latest_copy(&self) -> Option<&Location> {
+        self.recent
+            .iter()
+            .rev()
+            .find(|location| location.field.is_none())
+            .or(self.recent.back())
     }
 }
 
@@ -516,7 +525,7 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
     if let Some(first) = entry.first.revision.as_deref() {
         lines.push(row("First seen", &commit_text(first, entry.first_date.as_deref())));
     }
-    if let Some(latest) = entry.recent.back().and_then(|location| location.revision.as_deref()) {
+    if let Some(latest) = entry.latest_copy().and_then(|location| location.revision.as_deref()) {
         lines.push(row("Latest copy", &commit_text(latest, entry.latest_date.as_deref())));
     }
     for (i, location) in entry.recent.iter().rev().enumerate() {
@@ -799,6 +808,18 @@ mod tests {
             found,
             [Some(Presence::Present), Some(Presence::Absent), Some(Presence::Unknown)]
         );
+    }
+
+    #[test]
+    fn latest_copy_prefers_a_file_over_commit_metadata() {
+        let mut collector = Collector::new();
+        collector.add(SECRET, &at("a.env", 1, Some("file-commit")));
+        let mut message = at("m:message", 3, Some("message-commit"));
+        message.field = Some("message");
+        collector.add(SECRET, &message);
+        let entry = &collector.entries()[0];
+        let latest = entry.latest_copy().expect("latest copy");
+        assert_eq!(latest.revision.as_deref(), Some("file-commit"));
     }
 
     #[test]
