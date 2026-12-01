@@ -593,6 +593,11 @@ fn run() -> Result<u8> {
     let baseline_path = cli.write_baseline.clone();
     let verified_only = cli.only_verified || cli.results == Filter::Verified;
     let key = match evidence::key() { Ok(key) => key, Err(error) => return preflight_failure(error, sarif_output) };
+    // Until the report shows verification state, text would query providers and hide the answer.
+    ensure!(
+        !(text_output && (cli.verify || cli.inventory.is_some())),
+        "--verify and --inventory need --format jsonl: the text report does not show verification yet"
+    );
     if verified_only && cli.inventory.is_none() && !cli.verify {
         return preflight_failure(anyhow::anyhow!("verified filtering requires --inventory or --verify"), sarif_output);
     }
