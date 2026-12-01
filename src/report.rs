@@ -135,6 +135,8 @@ impl Distinct {
 pub(crate) struct Entry {
     pub(crate) host: Option<HostClass>,
     pub(crate) detectors: Vec<Detector>,
+    /// Set when more than `MAX_LOCATIONS` rules matched the same bytes.
+    more_detectors: bool,
     pub(crate) occurrences: u64,
     pub(crate) files: Distinct,
     pub(crate) commits: Distinct,
@@ -297,6 +299,7 @@ impl Entry {
         Self {
             host,
             detectors: Vec::new(),
+            more_detectors: false,
             occurrences: 0,
             files: Distinct::default(),
             commits: Distinct::default(),
@@ -318,10 +321,14 @@ impl Entry {
             .iter()
             .any(|detector| detector.id == occurrence.rule_id)
         {
-            self.detectors.push(Detector {
-                id: occurrence.rule_id.to_owned(),
-                description: occurrence.description.to_owned(),
-            });
+            if self.detectors.len() < MAX_LOCATIONS {
+                self.detectors.push(Detector {
+                    id: occurrence.rule_id.to_owned(),
+                    description: clip(occurrence.description),
+                });
+            } else {
+                self.more_detectors = true;
+            }
         }
         // Commit metadata is not a file; its path is only a label.
         if occurrence.field.is_none() {
@@ -521,6 +528,9 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
             escape(&detector.description)
         ));
     }
+    if entry.more_detectors {
+        lines.push("   +more detectors".to_owned());
+    }
     lines.push(row("Verification", &match entry.verification {
         Some((outcome, source)) => format!("{outcome} ({source})"),
         None => "not verified".to_owned(),
@@ -672,6 +682,23 @@ mod tests {
             .collect();
         assert_eq!(ids, ["rule-a", "rule-b"]);
         assert_eq!(collector.entries()[0].detectors[1].description, "Rule B");
+    }
+
+    #[test]
+    fn detectors_per_entry_and_their_descriptions_are_bounded() {
+        let mut collector = Collector::new();
+        let long = "d".repeat(2_000);
+        for index in 0..=MAX_LOCATIONS {
+            let id = format!("rule-{index}");
+            let mut hit = at("a.env", 1, None);
+            hit.rule_id = &id;
+            hit.description = &long;
+            collector.add(SECRET, &hit);
+        }
+        let entry = &collector.entries()[0];
+        assert_eq!(entry.detectors.len(), MAX_LOCATIONS);
+        assert!(entry.detectors[0].description.len() <= MAX_TEXT);
+        assert!(render_entry(1, entry).contains("\n   +more detectors\n"));
     }
 
     #[test]
