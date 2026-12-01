@@ -368,6 +368,7 @@ impl<W: Write> Audit<W> {
                     revision: loc.revision,
                     blob: loc.blob,
                     encoding,
+                    field: self.field,
                 });
                 self.emitted += 1;
             } else if let Some(sarif) = &mut self.sarif {

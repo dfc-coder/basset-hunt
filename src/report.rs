@@ -27,6 +27,8 @@ pub(crate) struct Occurrence<'a> {
     pub(crate) blob: Option<&'a str>,
     /// How the credential was decoded (`base64`), or `None` when it was in plain text.
     pub(crate) encoding: Option<&'a str>,
+    /// Commit metadata field (`message`, `notes`, ...), or `None` for file content.
+    pub(crate) field: Option<&'a str>,
 }
 
 #[derive(Debug)]
@@ -36,6 +38,7 @@ pub(crate) struct Location {
     pub(crate) line: usize,
     pub(crate) revision: Option<String>,
     pub(crate) encoding: Option<String>,
+    pub(crate) field: Option<String>,
 }
 
 /// Bounds what is retained for display. Counting uses the full text, so clipped names still differ.
@@ -59,6 +62,7 @@ impl Location {
             line: occurrence.line,
             revision: occurrence.revision.map(str::to_owned),
             encoding: occurrence.encoding.map(clip),
+            field: occurrence.field.map(str::to_owned),
         }
     }
 }
@@ -421,19 +425,31 @@ fn quantity(count: u64, saturated: bool, noun: &str) -> String {
 }
 
 fn location_text(location: &Location) -> String {
-    let path = escape(&location.path);
-    let mut text = match &location.entry {
-        Some(entry) => format!("{path}[{}]:{}", escape(entry), location.line),
-        None => format!("{path}:{}", location.line),
+    let mut text = match (&location.field, &location.revision) {
+        // The commit ID is already the revision, so it is named once, not repeated as a path.
+        (Some(field), Some(revision)) => {
+            format!("commit {} · {}:{}", short_id(revision), escape(field), location.line)
+        }
+        _ => {
+            let path = escape(&location.path);
+            let mut text = match &location.entry {
+                Some(entry) => format!("{path}[{}]:{}", escape(entry), location.line),
+                None => format!("{path}:{}", location.line),
+            };
+            if let Some(revision) = &location.revision {
+                text.push_str(&format!("  ({})", short_id(revision)));
+            }
+            text
+        }
     };
-    if let Some(revision) = &location.revision {
-        let short: String = escape(revision).chars().take(7).collect();
-        text.push_str(&format!("  ({short})"));
-    }
     if let Some(encoding) = &location.encoding {
         text.push_str(&format!("  via {}", escape(encoding)));
     }
     text
+}
+
+fn short_id(revision: &str) -> String {
+    escape(revision).chars().take(7).collect()
 }
 
 #[cfg(test)]
@@ -452,6 +468,7 @@ mod tests {
             revision,
             blob: revision,
             encoding: None,
+            field: None,
         }
     }
 
@@ -587,6 +604,7 @@ mod tests {
             revision: Some(revision),
             blob: Some(revision),
             encoding: None,
+            field: None,
         }
     }
 
@@ -630,6 +648,18 @@ mod tests {
     }
 
     #[test]
+    fn commit_metadata_locations_do_not_repeat_the_hash() {
+        let oid = "0123456789abcdef0123456789abcdef01234567";
+        let path = format!("{oid}:message");
+        let mut occurrence = at(&path, 1, Some(oid));
+        occurrence.field = Some("message");
+        let mut collector = Collector::new();
+        collector.add(SECRET, &occurrence);
+        let shown = render_entry(1, &collector.entries()[0]);
+        assert!(shown.ends_with("Where      commit 0123456 · message:1"), "{shown}");
+    }
+
+    #[test]
     fn encoded_locations_say_how_they_were_found() {
         let mut collector = Collector::new();
         let mut encoded = at("a.env", 1, None);
@@ -657,6 +687,7 @@ mod tests {
                 revision: None,
                 blob: None,
                 encoding: None,
+                field: None,
             },
         );
         let shown = render_entry(1, &collector.entries()[0]);
