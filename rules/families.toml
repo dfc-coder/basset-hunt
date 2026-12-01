@@ -302,7 +302,7 @@ status = "pending"
 id = "xai"
 name = "xAI"
 group = "ai"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "groq"
