@@ -219,13 +219,23 @@ impl Entry {
 pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        if c.is_control() || is_bidi_control(c) {
+        if c.is_control() || is_bidi_control(c) || is_invisible(c) {
             out.extend(c.escape_unicode());
         } else {
             out.push(c);
         }
     }
     out
+}
+
+/// Line breaks Unicode adds to the C0/C1 controls, and characters that print as nothing, which
+/// would let two different names look identical.
+fn is_invisible(c: char) -> bool {
+    matches!(
+        c,
+        '\u{00AD}' | '\u{180E}' | '\u{200B}'..='\u{200D}' | '\u{2028}' | '\u{2029}'
+            | '\u{2060}'..='\u{2064}' | '\u{FEFF}' | '\u{E0000}'..='\u{E007F}'
+    )
 }
 
 fn is_bidi_control(c: char) -> bool {
@@ -585,5 +595,19 @@ mod tests {
              \x20\x20\x20Where      a\\u{1b}[2J\\u{a}9  FAKE\\u{202e}gnp\\u{7f}.env:1"
         );
         assert_eq!(escape("café · ñ"), "café · ñ");
+    }
+
+    #[test]
+    fn unicode_line_breaks_and_invisible_characters_print_as_escapes() {
+        let hidden = [
+            '\u{2028}', '\u{2029}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{2064}',
+            '\u{feff}', '\u{ad}', '\u{180e}', '\u{e0000}', '\u{e0041}', '\u{e007f}',
+        ];
+        for c in hidden {
+            let shown = escape(&format!("a{c}b"));
+            assert_eq!(shown, format!("a{}b", c.escape_unicode()), "U+{:04X}", c as u32);
+        }
+        // Neighbouring visible characters and ordinary scripts are untouched.
+        assert_eq!(escape("\u{2027}\u{202f}\u{2065}\u{e0080}日本語"), "\u{2027}\u{202f}\u{2065}\u{e0080}日本語");
     }
 }
