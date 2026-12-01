@@ -166,5 +166,34 @@ pub fn scan<W: Write>(repo: &Path, staged: bool, audit: &mut Audit<W>) -> Result
         Ok(())
     })?;
     history.changes(false)?;
-    metadata::scan(repo, &label, &["--all"], &mut *history.audit)
+    metadata::scan(repo, &label, &["--all"], &mut *history.audit)?;
+    mark_presence(repo, "HEAD", history.audit);
+    Ok(())
+}
+
+/// For the text report: marks which credentials still have a file version in the tree of `rev`
+/// and counts the submodules that tree holds but the scan cannot read. A tree that cannot be
+/// read leaves presence `unknown` and never changes the exit code.
+fn mark_presence<W: Write>(repo: &Path, rev: &str, audit: &mut Audit<W>) {
+    let Some(collector) = audit.report.as_mut() else { return };
+    collector.index_versions();
+    let mut submodules = 0u64;
+    let read = metadata(repo, &["ls-tree", "-r", "-z", "--full-tree", rev, "--"], |reader| {
+        for record in reader.split(0) {
+            let record = record?;
+            let tab = record.iter().position(|&byte| byte == b'\t').context("invalid tree entry")?;
+            let mut fields = str::from_utf8(&record[..tab])?.split(' ');
+            let (mode, oid) = (fields.next(), fields.nth(1));
+            if mode == Some("160000") {
+                submodules += 1;
+            } else if let (Some(oid), Ok(path)) = (oid, str::from_utf8(&record[tab + 1..])) {
+                collector.mark_in_tree(path, oid);
+            }
+        }
+        Ok(())
+    });
+    collector.finish_presence(read.is_ok());
+    if read.is_ok() {
+        audit.note_not_read("submodule", submodules);
+    }
 }

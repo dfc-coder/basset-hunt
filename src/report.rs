@@ -73,6 +73,25 @@ pub(crate) struct Detector {
     pub(crate) description: String,
 }
 
+/// Whether a credential still has a file version in the tree of `HEAD`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Presence {
+    Present,
+    Absent,
+    /// Not established within the limits; never reported as absent.
+    Unknown,
+}
+
+impl Presence {
+    fn label(self) -> &'static str {
+        match self {
+            Presence::Present => "yes",
+            Presence::Absent => "no",
+            Presence::Unknown => "unknown",
+        }
+    }
+}
+
 /// Counts distinct items through 64-bit hashes, up to `MAX_DISTINCT`.
 #[derive(Debug, Default)]
 pub(crate) struct Distinct {
@@ -108,6 +127,8 @@ pub(crate) struct Entry {
     pub(crate) files: Distinct,
     pub(crate) commits: Distinct,
     pub(crate) versions: Distinct,
+    /// `None` for scans that are not Git history.
+    pub(crate) in_head: Option<Presence>,
     #[cfg_attr(not(test), expect(dead_code, reason = "read by the first-seen line, task 3.2"))]
     pub(crate) first: Location,
     /// The most recent locations in scan order, oldest first.
@@ -121,6 +142,8 @@ pub(crate) struct Collector {
     entries: Vec<Entry>,
     occurrences: u64,
     truncated: bool,
+    /// Hash of each tracked file version with the entry that holds it, sorted for lookup.
+    by_version: Vec<(u64, usize)>,
 }
 
 impl Collector {
@@ -133,7 +156,43 @@ impl Collector {
             entries: Vec::new(),
             occurrences: 0,
             truncated: false,
+            by_version: Vec::new(),
         }
+    }
+
+    /// Starts the `HEAD` presence check: afterwards `mark_in_tree` can match tree files.
+    pub(crate) fn index_versions(&mut self) {
+        self.by_version = self
+            .entries
+            .iter()
+            .enumerate()
+            .flat_map(|(position, entry)| entry.versions.hashes.iter().map(move |&hash| (hash, position)))
+            .collect();
+        self.by_version.sort_unstable();
+    }
+
+    /// Records that the tree of `HEAD` holds `blob` at `path`.
+    pub(crate) fn mark_in_tree(&mut self, path: &str, blob: &str) {
+        let hash = self.hasher.hash_one((path, blob));
+        let first = self.by_version.partition_point(|&(other, _)| other < hash);
+        for &(other, position) in &self.by_version[first..] {
+            if other != hash {
+                break;
+            }
+            self.entries[position].in_head = Some(Presence::Present);
+        }
+    }
+
+    /// Settles every entry once the tree was read, or `readable` is false when it could not be.
+    pub(crate) fn finish_presence(&mut self, readable: bool) {
+        for entry in &mut self.entries {
+            entry.in_head = Some(match entry.in_head {
+                Some(Presence::Present) => Presence::Present,
+                _ if !readable || entry.versions.saturated() => Presence::Unknown,
+                _ => Presence::Absent,
+            });
+        }
+        self.by_version = Vec::new();
     }
 
     pub(crate) fn add(&mut self, secret: &[u8], occurrence: &Occurrence<'_>) {
@@ -189,6 +248,7 @@ impl Entry {
             files: Distinct::default(),
             commits: Distinct::default(),
             versions: Distinct::default(),
+            in_head: None,
             first: Location::new(occurrence),
             recent: VecDeque::new(),
         }
@@ -212,8 +272,8 @@ impl Entry {
             self.commits.add(hasher.hash_one(revision));
         }
         if let Some(blob) = occurrence.blob {
-            self.versions
-                .add(hasher.hash_one((occurrence.path, occurrence.entry, blob)));
+            // A file version is the path and blob; an archive entry inside it shares both.
+            self.versions.add(hasher.hash_one((occurrence.path, blob)));
         }
         if self.recent.len() == MAX_LOCATIONS {
             self.recent.pop_front();
@@ -383,6 +443,9 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
             escape(&detector.id),
             escape(&detector.description)
         ));
+    }
+    if let Some(presence) = entry.in_head {
+        lines.push(row("In HEAD", presence.label()));
     }
     if let Some(host) = entry.host {
         lines.push(row("Host", host.label()));
@@ -628,6 +691,33 @@ mod tests {
              \x20\x20\x20Seen       2 occurrences · 1 file · 2 commits\n\
              \x20\x20\x20Where      compose.yaml:83  (bc25868)\n\
              \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20compose.yaml:82  (71ac0bd)"
+        );
+    }
+
+    #[test]
+    fn presence_in_head_is_yes_no_or_unknown() {
+        let mut collector = Collector::new();
+        let mut kept = at("kept.env", 1, Some("r1"));
+        kept.blob = Some("blob-kept");
+        let mut gone = at("gone.env", 1, Some("r1"));
+        gone.blob = Some("blob-gone");
+        collector.add(b"value-kept-aaaaaaaa", &kept);
+        collector.add(b"value-gone-aaaaaaaa", &gone);
+        for index in 0..=MAX_DISTINCT {
+            let path = format!("many-{index}.env");
+            let blob = format!("blob-{index}");
+            let mut many = at(&path, 1, Some("r1"));
+            many.blob = Some(&blob);
+            collector.add(b"value-many-aaaaaaaa", &many);
+        }
+        collector.index_versions();
+        collector.mark_in_tree("kept.env", "blob-kept");
+        collector.mark_in_tree("gone.env", "other-blob");
+        collector.finish_presence(true);
+        let found: Vec<_> = collector.entries().iter().map(|entry| entry.in_head).collect();
+        assert_eq!(
+            found,
+            [Some(Presence::Present), Some(Presence::Absent), Some(Presence::Unknown)]
         );
     }
 
