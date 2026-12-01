@@ -352,6 +352,10 @@ impl Entry {
         }
         let location = Location::new(occurrence);
         if occurrence.field.is_none() {
+            // The first file copy stands for "first seen" even if a message was scanned before it.
+            if self.first.field.is_some() {
+                self.first = location.clone();
+            }
             self.latest_file = Some(location.clone());
         }
         self.recent.push_back(location);
@@ -892,6 +896,18 @@ mod tests {
         collector.leave_presence_unknown();
         let found: Vec<_> = collector.entries().iter().map(|entry| entry.in_head).collect();
         assert_eq!(found, [Some(Presence::Unknown), Some(Presence::Absent)]);
+    }
+
+    #[test]
+    fn first_seen_prefers_a_file_over_commit_metadata() {
+        let mut collector = Collector::new();
+        let mut message = at("m:message", 3, Some("message-commit"));
+        message.field = Some("message");
+        collector.add(SECRET, &message);
+        collector.add(SECRET, &at("a.env", 1, Some("file-commit")));
+        collector.add(SECRET, &at("b.env", 1, Some("later-file-commit")));
+        let entry = &collector.entries()[0];
+        assert_eq!(entry.first.revision.as_deref(), Some("file-commit"));
     }
 
     #[test]
