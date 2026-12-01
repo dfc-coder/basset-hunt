@@ -661,6 +661,19 @@ def verification_in_text() -> None:
     assert run.returncode == 1 and re.search(r"Verification +unsupported \(live\)\n", run.stdout), run.stdout
 
 
+def submodule_not_read() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        init_repo(repo)
+        head = commit_file(repo, "a.txt", "seed")
+        # A gitlink entry is enough: the scan lists it but cannot read what it points to.
+        git(repo, "update-index", "--add", "--cacheinfo", f"160000,{head},sub")
+        git(repo, "commit", "-qm", "add submodule")
+        run = subprocess.run([BIN, "git", str(repo), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert run.returncode == 0, run.stderr
+        assert "Coverage: COMPLETE" in run.stdout and "Not read: 1 submodule\n" in run.stdout, run.stdout
+
+
 def auto_format() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         sample = Path(tmp) / "sample.env"
@@ -796,6 +809,7 @@ def main() -> None:
     git_abort_presence()
     git_skipped_presence()
     verification_in_text()
+    submodule_not_read()
     auto_format()
     view_dispatch()
     startup_budget()
