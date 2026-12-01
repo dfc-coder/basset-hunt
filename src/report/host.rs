@@ -111,10 +111,16 @@ fn classify_name(host: &str) -> Option<HostClass> {
     })
 }
 
+/// 100.64.0.0/10, the shared address space of carrier-grade NAT and overlay networks.
+fn is_shared(ip: std::net::Ipv4Addr) -> bool {
+    let [first, second, ..] = ip.octets();
+    first == 100 && second & 0xC0 == 64
+}
+
 fn class_of(ip: IpAddr) -> HostClass {
     match ip {
         IpAddr::V4(ip) if ip.is_loopback() || ip.is_unspecified() => HostClass::Loopback,
-        IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() => HostClass::PrivateNetwork,
+        IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() || is_shared(ip) => HostClass::PrivateNetwork,
         IpAddr::V4(_) => HostClass::PublicAddress,
         IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
             Some(mapped) => class_of(mapped.into()),
@@ -138,6 +144,13 @@ mod tests {
             ("postgres://u:p@[::ffff:127.0.0.1]:5432", Some(Loopback)),
             ("postgres://u:p@10.1.2.3:5432", Some(PrivateNetwork)),
             ("postgres://u:p@169.254.1.1:5432", Some(PrivateNetwork)),
+            ("postgres://u:p@192.168.1.1:5432", Some(PrivateNetwork)),
+            ("postgres://u:p@172.16.0.1:5432", Some(PrivateNetwork)),
+            ("postgres://u:p@172.31.255.255:5432", Some(PrivateNetwork)),
+            ("postgres://u:p@100.64.0.1:5432", Some(PrivateNetwork)),
+            ("postgres://u:p@100.127.255.255:5432", Some(PrivateNetwork)),
+            ("postgres://u:p@100.128.0.1:5432", Some(PublicAddress)),
+            ("postgres://u:p@[::1]:5432", Some(Loopback)),
             ("postgres://u:p@[fd00::1]:5432", Some(PrivateNetwork)),
             ("postgres://u:p@172.32.0.1:5432", Some(PublicAddress)),
             ("postgres://u:p@8.8.8.8:5432", Some(PublicAddress)),
