@@ -430,7 +430,8 @@ impl Scope {
     }
 }
 
-/// Inputs skipped for one reason: how many, and the first few names to show.
+/// Inputs skipped for one reason: how many, and the first few names in sorted order, so the
+/// report does not depend on the order the filesystem lists them.
 #[derive(Default)]
 pub(crate) struct Skip {
     pub(crate) count: u64,
@@ -440,11 +441,13 @@ pub(crate) struct Skip {
 const SKIP_EXAMPLES: usize = 3;
 
 impl Skip {
-    /// `example` runs only while there is room, so long names are built for at most three inputs.
     pub(crate) fn record(&mut self, example: impl FnOnce() -> String) {
         self.count += 1;
-        if self.examples.len() < SKIP_EXAMPLES {
-            self.examples.push(clip(&example()));
+        let name = clip(&example());
+        let at = self.examples.partition_point(|kept| *kept <= name);
+        if at < SKIP_EXAMPLES {
+            self.examples.insert(at, name);
+            self.examples.truncate(SKIP_EXAMPLES);
         }
     }
 
@@ -998,7 +1001,7 @@ mod tests {
     #[test]
     fn skipped_inputs_keep_three_examples_and_the_total() {
         let mut skip = Skip::default();
-        for name in ["a.env", "b.env", "c.env", "d.env", "e.env", "f.env"] {
+        for name in ["f.env", "d.env", "a.env", "e.env", "c.env", "b.env"] {
             skip.record(|| name.to_owned());
         }
         assert_eq!(skip.count, 6);
