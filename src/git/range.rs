@@ -539,7 +539,7 @@ pub(crate) fn scan<W: std::io::Write>(
             }
         }
     }
-    super::mark_presence(&repo, &head, audit);
+    super::annotate_report(&repo, &head, audit);
     Ok(())
 }
 

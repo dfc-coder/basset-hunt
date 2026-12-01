@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::ops::RangeInclusive;
 use std::path::Path;
@@ -167,8 +167,42 @@ pub fn scan<W: Write>(repo: &Path, staged: bool, audit: &mut Audit<W>) -> Result
     })?;
     history.changes(false)?;
     metadata::scan(repo, &label, &["--all"], &mut *history.audit)?;
-    mark_presence(repo, "HEAD", history.audit);
+    annotate_report(repo, "HEAD", history.audit);
     Ok(())
+}
+
+/// What the text report adds for Git scans: presence in `rev` and the dates of the commits it names.
+fn annotate_report<W: Write>(repo: &Path, rev: &str, audit: &mut Audit<W>) {
+    mark_presence(repo, rev, audit);
+    let Some(collector) = audit.report.as_mut() else { return };
+    let commits = collector.dated_commits();
+    // Without dates the report still names the commits.
+    if let Ok(dates) = commit_dates(repo, commits) {
+        collector.set_dates(&dates);
+    }
+}
+
+/// Commit dates for `commits` from a single Git process.
+fn commit_dates(repo: &Path, commits: Vec<String>) -> Result<HashMap<String, String>> {
+    let mut child = git(repo)
+        .args(["log", "--no-walk=unsorted", "--stdin", "--no-show-signature", "--format=%H %cs"])
+        .stdin(Stdio::piped()).spawn().context("starting Git")?;
+    let mut input = child.stdin.take().context("missing Git input")?;
+    let output = child.stdout.take().context("missing Git output")?;
+    // Written on its own thread so a full output pipe cannot block the input.
+    let writer = std::thread::spawn(move || {
+        commits.iter().try_for_each(|commit| writeln!(input, "{commit}"))
+    });
+    let mut dates = HashMap::new();
+    for line in BufReader::new(output).lines() {
+        if let Some((commit, date)) = line?.split_once(' ') {
+            dates.insert(commit.to_owned(), date.to_owned());
+        }
+    }
+    let status = child.wait()?;
+    let _ = writer.join();
+    ensure!(status.success(), "Git log failed");
+    Ok(dates)
 }
 
 /// For the text report: marks which credentials still have a file version in the tree of `rev`

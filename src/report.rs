@@ -129,8 +129,10 @@ pub(crate) struct Entry {
     pub(crate) versions: Distinct,
     /// `None` for scans that are not Git history.
     pub(crate) in_head: Option<Presence>,
-    #[cfg_attr(not(test), expect(dead_code, reason = "read by the first-seen line, task 3.2"))]
     pub(crate) first: Location,
+    /// Commit dates (`2026-11-27`) of the first and latest copies, when Git could give them.
+    first_date: Option<String>,
+    latest_date: Option<String>,
     /// The most recent locations in scan order, oldest first.
     pub(crate) recent: VecDeque<Location>,
 }
@@ -169,6 +171,24 @@ impl Collector {
             .flat_map(|(position, entry)| entry.versions.hashes.iter().map(move |&hash| (hash, position)))
             .collect();
         self.by_version.sort_unstable();
+    }
+
+    /// The commits whose dates the report shows: the first and the latest copy of each entry.
+    pub(crate) fn dated_commits(&self) -> Vec<String> {
+        let mut commits = HashSet::new();
+        for entry in &self.entries {
+            commits.extend(entry.first.revision.clone());
+            commits.extend(entry.recent.back().and_then(|latest| latest.revision.clone()));
+        }
+        commits.into_iter().collect()
+    }
+
+    pub(crate) fn set_dates(&mut self, dates: &HashMap<String, String>) {
+        let date_of = |location: &Location| location.revision.as_ref().and_then(|rev| dates.get(rev)).cloned();
+        for entry in &mut self.entries {
+            entry.first_date = date_of(&entry.first);
+            entry.latest_date = entry.recent.back().and_then(date_of);
+        }
     }
 
     /// Records that the tree of `HEAD` holds `blob` at `path`.
@@ -250,6 +270,8 @@ impl Entry {
             versions: Distinct::default(),
             in_head: None,
             first: Location::new(occurrence),
+            first_date: None,
+            latest_date: None,
             recent: VecDeque::new(),
         }
     }
@@ -451,6 +473,12 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
         lines.push(row("Host", host.label()));
     }
     lines.push(row("Seen", &seen(entry)));
+    if let Some(first) = entry.first.revision.as_deref() {
+        lines.push(row("First seen", &commit_text(first, entry.first_date.as_deref())));
+    }
+    if let Some(latest) = entry.recent.back().and_then(|location| location.revision.as_deref()) {
+        lines.push(row("Latest copy", &commit_text(latest, entry.latest_date.as_deref())));
+    }
     for (i, location) in entry.recent.iter().rev().enumerate() {
         let label = if i == 0 { "Where" } else { "" };
         lines.push(row(label, &location_text(location)));
@@ -463,7 +491,7 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
 }
 
 fn row(label: &str, value: &str) -> String {
-    format!("   {label:<11}{value}")
+    format!("   {label:<12}{value}")
 }
 
 fn seen(entry: &Entry) -> String {
@@ -509,6 +537,13 @@ fn location_text(location: &Location) -> String {
         text.push_str(&format!("  via {}", escape(encoding)));
     }
     text
+}
+
+fn commit_text(revision: &str, date: Option<&str>) -> String {
+    match date {
+        Some(date) => format!("{}  {}", short_id(revision), escape(date)),
+        None => short_id(revision),
+    }
 }
 
 fn short_id(revision: &str) -> String {
@@ -687,10 +722,12 @@ mod tests {
         assert_eq!(
             shown,
             "1  kingfisher.postgres.1  Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)\n\
-             \x20\x20\x20Host       loopback\n\
-             \x20\x20\x20Seen       2 occurrences · 1 file · 2 commits\n\
-             \x20\x20\x20Where      compose.yaml:83  (bc25868)\n\
-             \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20compose.yaml:82  (71ac0bd)"
+             \x20\x20\x20Host        loopback\n\
+             \x20\x20\x20Seen        2 occurrences · 1 file · 2 commits\n\
+             \x20\x20\x20First seen  71ac0bd\n\
+             \x20\x20\x20Latest copy bc25868\n\
+             \x20\x20\x20Where       compose.yaml:83  (bc25868)\n\
+             \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20compose.yaml:82  (71ac0bd)"
         );
     }
 
@@ -722,13 +759,33 @@ mod tests {
     }
 
     #[test]
+    fn first_seen_and_latest_copy_follow_scan_order() {
+        let mut collector = Collector::new();
+        for (line, revision) in [(78, "f5103ba0"), (81, "aaaaaaa1"), (82, "bbbbbbb2"), (83, "bc258680")] {
+            collector.add(SECRET, &at("compose.yaml", line, Some(revision)));
+        }
+        let plain = render_entry(1, &collector.entries()[0]);
+        assert!(plain.contains("First seen  f5103ba\n"), "{plain}");
+        assert!(plain.contains("Latest copy bc25868\n"), "{plain}");
+
+        let dates = HashMap::from([
+            ("f5103ba0".to_owned(), "2026-11-02".to_owned()),
+            ("bc258680".to_owned(), "2026-11-27".to_owned()),
+        ]);
+        collector.set_dates(&dates);
+        let dated = render_entry(1, &collector.entries()[0]);
+        assert!(dated.contains("First seen  f5103ba  2026-11-02\n"), "{dated}");
+        assert!(dated.contains("Latest copy bc25868  2026-11-27\n"), "{dated}");
+    }
+
+    #[test]
     fn locations_beyond_the_shown_ones_are_counted() {
         let mut collector = Collector::new();
         for line in 1..=10 {
             collector.add(SECRET, &at("a.env", line, None));
         }
         let shown = render_entry(1, &collector.entries()[0]);
-        assert!(shown.ends_with("\n              +5 more"), "{shown}");
+        assert!(shown.ends_with("\n               +5 more"), "{shown}");
 
         let mut five = Collector::new();
         for line in 1..=5 {
@@ -746,7 +803,7 @@ mod tests {
         let mut collector = Collector::new();
         collector.add(SECRET, &occurrence);
         let shown = render_entry(1, &collector.entries()[0]);
-        assert!(shown.ends_with("Where      commit 0123456 · message:1"), "{shown}");
+        assert!(shown.ends_with("Where       commit 0123456 · message:1"), "{shown}");
     }
 
     #[test]
@@ -784,8 +841,8 @@ mod tests {
         assert_eq!(
             shown,
             "1  rule-h  Rule\\u{d}X\\u{85}\n\
-             \x20\x20\x20Seen       1 occurrence · 1 file\n\
-             \x20\x20\x20Where      a\\u{1b}[2J\\u{a}9  FAKE\\u{202e}gnp\\u{7f}.env:1"
+             \x20\x20\x20Seen        1 occurrence · 1 file\n\
+             \x20\x20\x20Where       a\\u{1b}[2J\\u{a}9  FAKE\\u{202e}gnp\\u{7f}.env:1"
         );
         assert_eq!(escape("café · ñ"), "café · ñ");
     }
