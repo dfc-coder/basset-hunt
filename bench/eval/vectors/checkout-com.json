@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "family": "checkout-com",
+  "vectors": [
+    {
+      "id": "checkout-com-docs-sandbox-secret-key-1",
+      "origin": "provider-documented",
+      "before": "--header 'Authorization: Bearer ",
+      "secret": [
+        "sk_sbo",
+        "x_wjvr",
+        "ysklsq",
+        "jmrhn3",
+        "yoexns",
+        "hsl72"
+      ],
+      "after": "' \\",
+      "source": "https://www.checkout.com/docs/developer-resources/api/manage-api-keys/api-keys",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

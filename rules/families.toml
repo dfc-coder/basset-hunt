@@ -363,7 +363,7 @@ status = "pending"
 id = "checkout-com"
 name = "Checkout.com"
 group = "payments"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "razorpay"
@@ -375,7 +375,7 @@ status = "pending"
 id = "plaid"
 name = "Plaid"
 group = "payments"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "coinbase"
