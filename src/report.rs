@@ -221,7 +221,6 @@ impl Collector {
         }
     }
 
-    /// Settles every entry once the tree was read, or `readable` is false when it could not be.
     /// For a Git scan that stopped before reading the tree: presence is unknown, never absent.
     pub(crate) fn leave_presence_unknown(&mut self) {
         for entry in &mut self.entries {
@@ -229,6 +228,7 @@ impl Collector {
         }
     }
 
+    /// Settles every entry once the tree was read, or `readable` is false when it could not be.
     pub(crate) fn finish_presence(&mut self, readable: bool) {
         for entry in &mut self.entries {
             entry.in_head = Some(match entry.in_head {
