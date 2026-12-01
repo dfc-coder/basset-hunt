@@ -674,6 +674,19 @@ def submodule_not_read() -> None:
         assert "Coverage: COMPLETE" in run.stdout and "Not read: 1 submodule\n" in run.stdout, run.stdout
 
 
+def host_class_in_text() -> None:
+    password = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(20))
+    with tempfile.TemporaryDirectory() as tmp:
+        sample = Path(tmp) / "a.env"
+        sample.write_text(f"DATABASE_URL=postgres://appuser:{password}@localhost:5432/appdb\n")
+        run = subprocess.run([BIN, "fs", str(sample), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert run.returncode == 1, run.stderr
+        assert re.search(r"Host +loopback\n", run.stdout), run.stdout
+        shown = run.stdout + run.stderr
+        assert_no_fragment(shown, password)
+        assert "appuser" not in shown and "localhost" not in shown and "appdb" not in shown, shown
+
+
 def auto_format() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         sample = Path(tmp) / "sample.env"
@@ -810,6 +823,7 @@ def main() -> None:
     git_skipped_presence()
     verification_in_text()
     submodule_not_read()
+    host_class_in_text()
     auto_format()
     view_dispatch()
     startup_budget()
