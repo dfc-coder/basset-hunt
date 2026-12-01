@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "family": "authorization-header",
+  "vectors": [
+    {
+      "id": "authz-rfc7617-basic-aladdin-1",
+      "origin": "provider-documented",
+      "before": "Authorization: Basic ",
+      "secret": [
+        "QWxhZG",
+        "Rpbjpv",
+        "cGVuIH",
+        "Nlc2Ft",
+        "ZQ=="
+      ],
+      "after": "",
+      "source": "https://www.rfc-editor.org/rfc/rfc7617",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    },
+    {
+      "id": "authz-rfc7617-basic-test-1",
+      "origin": "provider-documented",
+      "before": "Authorization: Basic ",
+      "secret": [
+        "dGVzdD",
+        "oxMjPC",
+        "ow=="
+      ],
+      "after": "",
+      "source": "https://www.rfc-editor.org/rfc/rfc7617",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    },
+    {
+      "id": "authz-rfc6750-bearer-1",
+      "origin": "provider-documented",
+      "before": "Authorization: Bearer ",
+      "secret": [
+        "mF_9.B",
+        "5f-4.1",
+        "JqM"
+      ],
+      "after": "",
+      "source": "https://www.rfc-editor.org/rfc/rfc6750",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

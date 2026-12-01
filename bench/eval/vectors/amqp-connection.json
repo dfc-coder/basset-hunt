@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "family": "amqp-connection",
+  "vectors": [
+    {
+      "id": "amqp-rabbitmq-passw-encoded-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "amqp:/",
+        "/user:",
+        "passw%",
+        "23rd@h",
+        "ost:10",
+        "000/vh",
+        "ost"
+      ],
+      "after": "",
+      "source": "https://www.rabbitmq.com/docs/uri-spec",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    },
+    {
+      "id": "amqp-rabbitmq-pass-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "amqp:/",
+        "/user:",
+        "pass@h",
+        "ost:10",
+        "000/vh",
+        "ost"
+      ],
+      "after": "",
+      "source": "https://www.rabbitmq.com/docs/uri-spec",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

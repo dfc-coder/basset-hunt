@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "family": "postgres-connection",
+  "vectors": [
+    {
+      "id": "postgres-libpq-uri-secret-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "postgr",
+        "esql:/",
+        "/user:",
+        "secret",
+        "@local",
+        "host"
+      ],
+      "after": "",
+      "source": "https://www.postgresql.org/docs/current/libpq-connect.html",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

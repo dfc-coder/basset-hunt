@@ -11,19 +11,19 @@ schema = 1
 id = "private-key"
 name = "Private keys (PEM, OpenSSH, PGP, PKCS#8)"
 group = "generic"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "url-credentials"
 name = "URL with user and password"
 group = "generic"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "postgres-connection"
 name = "Postgres connection string"
 group = "generic"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "mysql-connection"
@@ -35,7 +35,7 @@ status = "pending"
 id = "mongodb-connection"
 name = "MongoDB connection string"
 group = "generic"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "redis-connection"
@@ -47,7 +47,7 @@ status = "pending"
 id = "amqp-connection"
 name = "AMQP connection string"
 group = "generic"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "jwt"
@@ -59,13 +59,13 @@ status = "pending"
 id = "authorization-header"
 name = "Authorization header (Basic, Bearer)"
 group = "generic"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "credential-files"
 name = "Credential files (.npmrc, .pypirc, .netrc, Docker config.json)"
 group = "generic"
-status = "pending"
+status = "context-only"
 
 [[families]]
 id = "password-assignment"
