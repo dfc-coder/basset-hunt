@@ -520,6 +520,21 @@ def coverage_header() -> None:
             assert TOKEN not in run.stdout + run.stderr
 
 
+def report_locations() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        init_repo(repo)
+        encoded = base64.b64encode(f"GITHUB_TOKEN={TOKEN}\n".encode()).decode()
+        (repo / "enc.txt").write_text(f"config: {encoded}\n")
+        git(repo, "add", "--", "enc.txt")
+        git(repo, "commit", "-qm", f"seed\n\nAPI token {TOKEN}\n")
+        run = subprocess.run([BIN, "git", str(repo), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert run.returncode == 1, run.stderr
+        assert "enc.txt:1" in run.stdout and "via base64" in run.stdout, run.stdout
+        assert re.search(r"commit [0-9a-f]{7} · message:3", run.stdout), run.stdout
+        assert TOKEN not in run.stdout + run.stderr
+
+
 def auto_format() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         sample = Path(tmp) / "sample.env"
@@ -649,6 +664,7 @@ def main() -> None:
     baseline_in_text()
     text_format()
     coverage_header()
+    report_locations()
     auto_format()
     view_dispatch()
     startup_budget()
