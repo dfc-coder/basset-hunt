@@ -33,7 +33,7 @@ class ProvenanceTests(unittest.TestCase):
             refs.mkdir()
             (refs / "kingfisher-rules.toml").write_text(REFERENCE)
             (rules / "acme.toml").write_text(rule_text)
-            return provenance.check(rules, refs)
+            return provenance.check(rules, provenance.reference_fingerprints(refs))
 
     def test_written_rule_passes_and_is_recorded_without_reference_text(self):
         record = self.check(own(informed_by='["ref.token"]'))

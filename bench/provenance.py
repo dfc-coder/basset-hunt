@@ -3,11 +3,14 @@
 
 Every rule must name in `informed_by` the IDs of the reference rules it read. A rule fails when its
 normalized regex, its structure (literal prefix, character classes and repetition bounds) or its
-description equals or nearly equals a reference rule, unless the rule carries a `waiver` that names
-the documented fact it encodes. The result holds hashes and waivers only, never reference text.
+normalized description equals a reference rule, unless the rule carries a `waiver` that names the
+documented fact it encodes.
+
+The reference catalogs are third-party text and are not kept in this repository. The check reads
+`bench/provenance-fingerprints.json`, which holds only SHA-256 digests of each reference rule. Those
+digests catch exact copies of a regex, a structure or a description. They do not catch a paraphrase.
 """
 import argparse
-import difflib
 import hashlib
 import json
 import re
@@ -16,6 +19,7 @@ import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_FINGERPRINTS = ROOT / "bench" / "provenance-fingerprints.json"
 REFERENCES = [
     "kingfisher-rules.toml",
     "gitleaks.toml",
@@ -24,7 +28,6 @@ REFERENCES = [
     "secrets-patterns-db.toml",
 ]
 SKIP = {"allowlist.toml", "families.toml", "released-ids.toml"}
-DESCRIPTION_SIMILARITY = 0.9
 
 
 class ProvenanceError(ValueError):
@@ -49,7 +52,20 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def reference_rules(directory):
+def describe(text):
+    return digest(" ".join(text.lower().split()))
+
+
+def fingerprint(rule):
+    return {
+        "regex_sha256": digest(normalize(rule["regex"])),
+        "structure_sha256": digest(structure(rule["regex"])),
+        "description_sha256": describe(rule.get("description", "")),
+    }
+
+
+def reference_fingerprints(directory):
+    """Digests of every reference rule in `directory`, keyed by rule ID. No text is kept."""
     rules = {}
     for name in REFERENCES:
         path = directory / name
@@ -57,7 +73,7 @@ def reference_rules(directory):
             continue
         for rule in tomllib.loads(path.read_text(encoding="utf-8")).get("rules", []):
             if "regex" in rule and rule.get("id"):
-                rules.setdefault(rule["id"], {"file": name, **rule})
+                rules.setdefault(rule["id"], fingerprint(rule))
     return rules
 
 
@@ -69,14 +85,15 @@ def own_rules(directory):
             yield path.name, rule
 
 
-def check(own_directory, reference_directory):
-    """Return a record for every own rule, or raise ProvenanceError naming the first failure."""
-    references = reference_rules(reference_directory)
-    by_regex = {}
-    by_structure = {}
-    for ident, rule in references.items():
-        by_regex.setdefault(normalize(rule["regex"]), ident)
-        by_structure.setdefault(digest(structure(rule["regex"])), ident)
+def check(own_directory, references):
+    """Return a record for every own rule, or raise ProvenanceError naming the first failure.
+
+    `references` maps reference rule IDs to the digests from `fingerprint`.
+    """
+    by_field = {}
+    for ident, digests in references.items():
+        for field in ("regex_sha256", "structure_sha256", "description_sha256"):
+            by_field.setdefault((field, digests[field]), ident)
     record = []
     for filename, rule in own_rules(own_directory):
         ident = rule.get("id", "?")
@@ -87,27 +104,24 @@ def check(own_directory, reference_directory):
         if unknown:
             raise ProvenanceError(f"{ident}: informed_by names unknown reference rule {unknown[0]!r}")
         waiver = rule.get("waiver")
-        findings = []
-        regex = rule.get("regex", "")
-        if normalize(regex) in by_regex:
-            findings.append(("regex", by_regex[normalize(regex)]))
-        if digest(structure(regex)) in by_structure:
-            findings.append(("structure", by_structure[digest(structure(regex))]))
-        for ref_id, ref in references.items():
-            score = difflib.SequenceMatcher(None, rule.get("description", ""), ref.get("description", "")).ratio()
-            if rule.get("description") and score >= DESCRIPTION_SIMILARITY:
-                findings.append(("description", ref_id))
-                break
-        if findings and not (isinstance(waiver, str) and waiver.strip()):
-            kinds = ", ".join(sorted({kind for kind, _ in findings}))
-            raise ProvenanceError(f"{ident}: matches a reference rule by {kinds} without a waiver")
+        own = fingerprint(rule)
+        matches = sorted({
+            kind for kind, field in (
+                ("regex", "regex_sha256"),
+                ("structure", "structure_sha256"),
+                ("description", "description_sha256"),
+            )
+            if (field, own[field]) in by_field and own[field] != describe("")
+        })
+        if matches and not (isinstance(waiver, str) and waiver.strip()):
+            raise ProvenanceError(f"{ident}: matches a reference rule by {', '.join(matches)} without a waiver")
         record.append({
             "rule": ident,
             "file": filename,
-            "regex_sha256": digest(normalize(regex)),
-            "structure_sha256": digest(structure(regex)),
-            "matches": sorted({kind for kind, _ in findings}),
-            "waiver": waiver if findings else None,
+            "regex_sha256": own["regex_sha256"],
+            "structure_sha256": own["structure_sha256"],
+            "matches": matches,
+            "waiver": waiver if matches else None,
         })
     return record
 
@@ -115,12 +129,22 @@ def check(own_directory, reference_directory):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--rules", type=Path, default=ROOT / "rules")
-    parser.add_argument("--references", type=Path, default=ROOT / "vendor" / "secrets_scanner" / "assets")
+    parser.add_argument("--fingerprints", type=Path, default=DEFAULT_FINGERPRINTS)
+    parser.add_argument(
+        "--write-fingerprints", type=Path, metavar="REFERENCE_DIR",
+        help="read the reference catalogs in REFERENCE_DIR and write their digests to --fingerprints",
+    )
     parser.add_argument("--record", type=Path, help="write the hashes-and-waivers record here")
     args = parser.parse_args()
     try:
-        record = check(args.rules, args.references)
-    except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
+        if args.write_fingerprints:
+            digests = reference_fingerprints(args.write_fingerprints)
+            args.fingerprints.write_text(json.dumps({"rules": digests}, indent=2, sort_keys=True) + "\n")
+            print(f"{len(digests)} reference rules fingerprinted")
+            return
+        references = json.loads(args.fingerprints.read_text(encoding="utf-8"))["rules"]
+        record = check(args.rules, references)
+    except (OSError, KeyError, ValueError, tomllib.TOMLDecodeError) as error:
         sys.exit(f"provenance: {error}")
     if args.record:
         args.record.write_text(json.dumps({"rules": record}, indent=2, sort_keys=True) + "\n")
