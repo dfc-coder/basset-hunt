@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "family": "neon",
+  "vectors": [
+    {
+      "id": "neon-docs-connection-string-password-1",
+      "origin": "provider-documented",
+      "before": "postgresql://alex:",
+      "secret": [
+        "AbC1",
+        "23dE",
+        "f"
+      ],
+      "after": "@ep-cool-dar",
+      "source": "https://neon.tech/docs/connect/connect-from-any-app",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

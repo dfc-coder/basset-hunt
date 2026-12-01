@@ -485,7 +485,7 @@ status = "pending"
 id = "neon"
 name = "Neon"
 group = "data"
-status = "pending"
+status = "context-only"
 
 [[families]]
 id = "firebase"
