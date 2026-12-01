@@ -21,6 +21,7 @@ jobs:
           CARGO_TARGET_DIR=target/vendor-secrets-scanner-tests \
             cargo test --manifest-path vendor/secrets_scanner/Cargo.toml --locked --lib
       - run: python3 tests/test_iam.py
+      - run: python3 tests/test_release_guard.py
       - run: python3 vendor/secrets_scanner/scripts/validate_kingfisher_sanitization.py
       - run: python3 tests/test_bench_gate.py
       - run: python3 tests/test_bench_run.py
