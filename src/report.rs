@@ -33,7 +33,7 @@ pub(crate) struct Occurrence<'a> {
     pub(crate) field: Option<&'a str>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct Location {
     pub(crate) path: String,
     pub(crate) entry: Option<String>,
@@ -149,6 +149,8 @@ pub(crate) struct Entry {
     latest_date: Option<String>,
     /// The most recent locations in scan order, oldest first.
     pub(crate) recent: VecDeque<Location>,
+    /// The newest file location, kept apart so commit metadata cannot push it out of `recent`.
+    latest_file: Option<Location>,
 }
 
 pub(crate) struct Collector {
@@ -305,6 +307,7 @@ impl Entry {
             first_date: None,
             latest_date: None,
             recent: VecDeque::new(),
+            latest_file: None,
         }
     }
 
@@ -340,16 +343,16 @@ impl Entry {
         if self.recent.len() == MAX_LOCATIONS {
             self.recent.pop_front();
         }
-        self.recent.push_back(Location::new(occurrence));
+        let location = Location::new(occurrence);
+        if occurrence.field.is_none() {
+            self.latest_file = Some(location.clone());
+        }
+        self.recent.push_back(location);
     }
 
     /// The newest file copy; commit metadata only when no file copy is retained.
     fn latest_copy(&self) -> Option<&Location> {
-        self.recent
-            .iter()
-            .rev()
-            .find(|location| location.field.is_none())
-            .or(self.recent.back())
+        self.latest_file.as_ref().or(self.recent.back())
     }
 }
 
@@ -823,7 +826,9 @@ mod tests {
         collector.add(SECRET, &at("a.env", 1, Some("file-commit")));
         let mut message = at("m:message", 3, Some("message-commit"));
         message.field = Some("message");
-        collector.add(SECRET, &message);
+        for _ in 0..=MAX_LOCATIONS {
+            collector.add(SECRET, &message);
+        }
         let entry = &collector.entries()[0];
         let latest = entry.latest_copy().expect("latest copy");
         assert_eq!(latest.revision.as_deref(), Some("file-commit"));
