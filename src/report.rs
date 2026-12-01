@@ -313,8 +313,11 @@ impl Entry {
                 description: occurrence.description.to_owned(),
             });
         }
-        self.files
-            .add(hasher.hash_one((occurrence.path, occurrence.entry)));
+        // Commit metadata is not a file; its path is only a label.
+        if occurrence.field.is_none() {
+            self.files
+                .add(hasher.hash_one((occurrence.path, occurrence.entry)));
+        }
         if let Some(revision) = occurrence.revision {
             self.commits.add(hasher.hash_one(revision));
         }
@@ -532,10 +535,10 @@ fn row(label: &str, value: &str) -> String {
 }
 
 fn seen(entry: &Entry) -> String {
-    let mut parts = vec![
-        quantity(entry.occurrences, false, "occurrence"),
-        quantity(entry.files.count() as u64, entry.files.saturated(), "file"),
-    ];
+    let mut parts = vec![quantity(entry.occurrences, false, "occurrence")];
+    if entry.files.count() > 0 {
+        parts.push(quantity(entry.files.count() as u64, entry.files.saturated(), "file"));
+    }
     if entry.commits.count() > 0 {
         parts.push(quantity(
             entry.commits.count() as u64,
@@ -861,6 +864,7 @@ mod tests {
         collector.add(SECRET, &occurrence);
         let shown = render_entry(1, &collector.entries()[0]);
         assert!(shown.ends_with("Where         commit 0123456 · message:1"), "{shown}");
+        assert!(shown.contains("Seen          1 occurrence · 1 commit\n"), "{shown}");
     }
 
     #[test]
