@@ -384,6 +384,10 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
         let label = if i == 0 { "Where" } else { "" };
         lines.push(row(label, &location_text(location)));
     }
+    let omitted = entry.occurrences - entry.recent.len() as u64;
+    if omitted > 0 {
+        lines.push(row("", &format!("+{omitted} more")));
+    }
     lines.join("\n")
 }
 
@@ -598,6 +602,22 @@ mod tests {
              \x20\x20\x20Where      compose.yaml:83  (bc25868)\n\
              \x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20\x20compose.yaml:82  (71ac0bd)"
         );
+    }
+
+    #[test]
+    fn locations_beyond_the_shown_ones_are_counted() {
+        let mut collector = Collector::new();
+        for line in 1..=10 {
+            collector.add(SECRET, &at("a.env", line, None));
+        }
+        let shown = render_entry(1, &collector.entries()[0]);
+        assert!(shown.ends_with("\n              +5 more"), "{shown}");
+
+        let mut five = Collector::new();
+        for line in 1..=5 {
+            five.add(SECRET, &at("a.env", line, None));
+        }
+        assert!(!render_entry(1, &five.entries()[0]).contains("more"));
     }
 
     #[test]
