@@ -13,7 +13,7 @@ mod verify;
 mod view;
 
 use std::collections::{BTreeMap, HashSet};
-use std::io::{self, BufWriter, Read, Write};
+use std::io::{self, BufWriter, IsTerminal, Read, Write};
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -484,6 +484,12 @@ fn run() -> Result<u8> {
     }
     check_format(&cli, &matches)?;
     let sarif_output = cli.format == OutputFormat::Sarif;
+    let text_output = match cli.format {
+        OutputFormat::Text => true,
+        // Records is a machine stream, so it keeps JSONL even on a terminal.
+        OutputFormat::Auto => !matches!(cli.command, Source::Records) && io::stdout().is_terminal(),
+        OutputFormat::Jsonl | OutputFormat::Sarif => false,
+    };
     if (cli.write_baseline.is_some() || cli.baseline.is_some())
         && matches!(cli.command, Source::Fingerprint | Source::Rules { .. })
     {
@@ -610,7 +616,7 @@ fn run() -> Result<u8> {
         limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
         max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, field: None, out: BufWriter::new(io::stdout().lock()),
         sarif: sarif_output.then(sarif::Writer::default),
-        report: (cli.format == OutputFormat::Text).then(report::Collector::new),
+        report: text_output.then(report::Collector::new),
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
         baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(),
     };
@@ -651,8 +657,10 @@ fn run() -> Result<u8> {
         ensure!(audit.incomplete == 0, "cannot write a baseline from an incomplete scan");
         baseline.write(&path)?;
     }
-    eprintln!("{}", json!({"documents":audit.documents, "candidates":audit.candidates,
-        "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete}));
+    if !text_output {
+        eprintln!("{}", json!({"documents":audit.documents, "candidates":audit.candidates,
+            "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete}));
+    }
     Ok(if audit.incomplete > 0 { 2 } else if audit.emitted > 0 { 1 } else { 0 })
 }
 

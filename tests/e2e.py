@@ -506,10 +506,53 @@ def coverage_header() -> None:
             assert TOKEN not in run.stdout + run.stderr
 
 
+def auto_format() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        sample = Path(tmp) / "sample.env"
+        sample.write_text(f"TOKEN={TOKEN}\n")
+        piped = subprocess.run([BIN, "fs", str(sample)], text=True, capture_output=True, env=ENV)
+        jsonl = subprocess.run([BIN, "fs", str(sample), "--format", "jsonl"], text=True, capture_output=True, env=ENV)
+        assert piped.returncode == 1 and piped.stdout == jsonl.stdout, piped.stdout
+        assert piped.stderr == jsonl.stderr and '"documents"' in piped.stderr, piped.stderr
+        text = subprocess.run([BIN, "fs", str(sample), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert text.returncode == 1 and '"documents"' not in text.stderr, text.stderr
+        assert text.stdout.startswith("Coverage: COMPLETE"), text.stdout
+
+        if os.name == "nt":
+            return
+        import pty
+
+        def on_terminal(*args: str) -> tuple[str, int]:
+            master, slave = pty.openpty()
+            proc = subprocess.Popen([BIN, *args], stdout=slave, stderr=subprocess.PIPE, text=True, env=ENV)
+            os.close(slave)
+            chunks = []
+            while True:
+                try:
+                    data = os.read(master, 65536)
+                except OSError:
+                    break
+                if not data:
+                    break
+                chunks.append(data)
+            os.close(master)
+            _, stderr = proc.communicate()
+            assert TOKEN not in stderr
+            return b"".join(chunks).decode().replace("\r\n", "\n"), proc.returncode
+
+        shown, code = on_terminal("fs", str(sample))
+        assert code == 1 and shown.startswith("Coverage: COMPLETE"), shown
+        assert not any(line.startswith("{") for line in shown.splitlines()), shown
+        assert TOKEN not in shown
+        forced, code = on_terminal("fs", str(sample), "--format", "jsonl")
+        assert code == 1 and forced.startswith("{"), forced
+
+
 def main() -> None:
     format_option()
     text_format()
     coverage_header()
+    auto_format()
     view_dispatch()
     startup_budget()
     binary_throughput()
