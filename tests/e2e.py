@@ -592,6 +592,24 @@ def git_range_presence() -> None:
         assert presence(edited) == "unknown"
 
 
+def git_abort_presence() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp)
+        init_repo(repo)
+        (repo / "a.env").write_text(f"TOKEN={TOKEN}\n")
+        (repo / "b.txt").write_text("ordinary content\n")
+        git(repo, "add", "--", "a.env", "b.txt")
+        git(repo, "commit", "-qm", "seed")
+        blob = git(repo, "rev-parse", "HEAD:b.txt")
+        (repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        run = subprocess.run([BIN, "git", str(repo), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert run.returncode == 2, run.stderr
+        assert "Coverage: INCOMPLETE" in run.stdout and "scan stopped early" in run.stdout, run.stdout
+        # The tree was never read, so the report must not claim the credential left HEAD.
+        assert re.search(r"In HEAD +unknown\n", run.stdout), run.stdout
+        assert TOKEN not in run.stdout + run.stderr
+
+
 def auto_format() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         sample = Path(tmp) / "sample.env"
@@ -724,6 +742,7 @@ def main() -> None:
     report_locations()
     git_presence_and_dates()
     git_range_presence()
+    git_abort_presence()
     auto_format()
     view_dispatch()
     startup_budget()
