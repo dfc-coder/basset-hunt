@@ -6,6 +6,3 @@
 !rules/**
 !src/
 !src/**
-!vendor/
-!vendor/**
-vendor/**/target/

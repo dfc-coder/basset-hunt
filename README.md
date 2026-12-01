@@ -17,7 +17,7 @@ Help teams find a leaked credential before an attacker does, and tell them exact
 
 A leaked credential should be found in the pull request that introduces it, and be easy to tell apart from a harmless match.
 
-- **Now:** fast, accurate detection with 800+ rules, plus a check of whether each credential is still active, either live with the provider (`--verify`) or against your own inventory.
+- **Now:** fast detection with Basset's own rules (the first 21 cover GitHub, npm, AWS, Stripe, OpenAI, Slack, Google, private keys and connection strings; more families follow in batches), plus a check of whether each credential is still active, either live with the provider (`--verify`) or against your own inventory.
 - **Next:** more providers for live verification and more sources to scan, such as GitHub and S3. See the [roadmap](docs/plan-de-actualizacion.md) (Español).
 
 ## How to use
@@ -75,7 +75,7 @@ In a terminal, `basset` prints an audit report: one entry per distinct credentia
 
 ```text
 Coverage: COMPLETE · 12 documents analyzed
-Rules: 968 of 988 run (confidence medium or higher; --confidence low runs all)
+Rules: 21 run (confidence medium or higher; --confidence low runs all)
 3 occurrences in 1 credential · verification not requested (add --verify)
 
 1  kingfisher.postgres.1  Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)

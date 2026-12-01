@@ -4,7 +4,7 @@
 
 ## Punto de partida
 
-Basset Hunt es un CLI Rust que analiza archivos, stdin, registros JSONL, el índice de Git y el historial local. Usa `secrets_scanner` 0.2.3 y exige al menos 800 detectores compilados. La salida JSONL ya informa ubicación, línea, detector, estado e inventario; no incluye el texto detectado. La verificación usa huellas HMAC contra un inventario controlado por el propietario y con fecha de observación. El adaptador IAM actualiza estados de claves previamente vinculadas durante su aprovisionamiento.
+Basset Hunt es un CLI Rust que analiza archivos, stdin, registros JSONL, el índice de Git y el historial local. Usa reglas propias (`rules/*.toml`) y exige que el catálogo no esté vacío. La salida JSONL ya informa ubicación, línea, detector, estado e inventario; no incluye el texto detectado. La verificación usa huellas HMAC contra un inventario controlado por el propietario y con fecha de observación. El adaptador IAM actualiza estados de claves previamente vinculadas durante su aprovisionamiento.
 
 **M1 está implementado y verificado:** `Cargo.lock` está versionado; `Cargo.toml` declara Rust 1.85 como mínimo; CI compila con `--locked`; Docker copia el lockfile y usa `rust:1.100.0-trixie`. Pasan `cargo build --release --locked`, `cargo test --locked`, `tests/test_iam.py` y `tests/e2e.py`. También se comprobó build y tests con Rust 1.85. La imagen se construyó con Podman y se ejecutó sin red, como usuario sin privilegios y con filesystem de solo lectura.
 

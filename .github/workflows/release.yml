@@ -88,10 +88,6 @@ jobs:
           persist-credentials: false
       - run: cargo build --release --locked
       - run: cargo test --locked
-      - name: Test vendored scanner engine
-        run: |
-          CARGO_TARGET_DIR=target/vendor-secrets-scanner-tests \
-            cargo test --manifest-path vendor/secrets_scanner/Cargo.toml --locked --lib
       - run: python3 tests/e2e.py target/release/basset
   gate:
     runs-on: ubuntu-latest

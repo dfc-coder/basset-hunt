@@ -85,7 +85,7 @@ Git history mode requires a full local clone. It scans regular-file versions rea
 
 ```text
 Coverage: COMPLETE · 12 documents analyzed
-Rules: 968 of 988 run (confidence medium or higher; --confidence low runs all)
+Rules: 21 run (confidence medium or higher; --confidence low runs all)
 3 occurrences in 1 credential · verification not requested (add --verify)
 
 1  kingfisher.postgres.1  Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)
@@ -116,11 +116,11 @@ Compatibility: `action.yml`, `.github/workflows/check.yml` and the example `Jenk
 
 ## Detection and triage
 
-The pinned `secrets_scanner` 0.2.3 library supplies the embedded rule catalog, keyword matching, entropy checks and allowlists. Multiple rules can detect variants of the same credential type. See the [upstream catalog and licensing notes](https://docs.rs/crate/secrets_scanner/0.2.3/source/README.md).
+Basset's own rules in `rules/*.toml` are compiled into the binary, with keyword routing, entropy checks and allowlists. Each rule names the reference rules it was written from in `informed_by`, and `bench/provenance.py` checks that it was not copied.
 
 Rules have static confidence levels: `high`, `medium` or `low`. Scans run `medium` and `high` rules by default; use `--confidence low` to include every rule, or `--confidence high` to run only high-confidence rules. The broad `generic-api-key` rule is `low`, so it is disabled by default and can add noisy matches when enabled.
 
-`basset rules` reports `catalog_rules` (the full bundled catalog) and `compiled_rules` (rules active at the selected threshold). The startup minimum of 800 rules applies to the full catalog, not to the selected threshold. `basset rules --list` prints the full catalog with each rule's confidence, regardless of `--confidence`.
+`basset rules` reports `catalog_rules` (the full bundled catalog) and `compiled_rules` (rules active at the selected threshold). A binary whose catalog is empty refuses to start. `basset rules --list` prints the full catalog with each rule's confidence, regardless of `--confidence`.
 
 ### Automatic placeholder filtering
 
@@ -144,7 +144,7 @@ Pass `--rules FILE` to add a TOML ruleset to the bundled catalog. The file is li
 basset git ./service --rules /secure/internal-rules.toml
 ```
 
-Use the upstream `secrets_scanner` TOML rule format, with one or more `[[rules]]` entries. Global allowlists are rejected because an additive file must not suppress bundled findings; per-rule allowlists affect only their custom detector.
+Use Basset's rule format, with one or more `[[rules]]` entries (see `rules/*.toml` for examples). Global allowlists are rejected because an additive file must not suppress bundled findings; per-rule allowlists affect only their custom detector.
 
 Stdout carries one JSON object per finding. Stderr carries coverage diagnostics. Match text and source lines are excluded. Paths, source names, owner labels and runbook references are included verbatim as JSON strings and should be suitable for the intended report audience. Put tokens and signed URLs in content, never in location or inventory metadata.
 
@@ -362,8 +362,8 @@ The `Containerfile` follows the OCI image format and builds the same with Podman
 - **One thread.** Scanning is sequential, which is fast on the tested repositories but untested on very large monorepos.
 - **Baselines are positional.** A secret that moves to another line reappears, and the same secret in many blob revisions needs one entry per location. In SARIF, two archive entries of one file at the same line and column share a location fingerprint.
 - **SARIF for commit metadata has no file location** (see Commit metadata), so some viewers may not show those results.
-- **Windows is covered by the end-to-end suite in CI. macOS and arm64 builds are compiled and smoke-tested** (they report the full rule catalog) but do not run the end-to-end suite.
-- **The detection engine is a patched copy of `secrets_scanner` 0.2.3** kept in `vendor/`; the patch is proposed upstream.
+- **Windows is covered by the end-to-end suite in CI. macOS and arm64 builds are compiled and smoke-tested** (they report the rule count) but do not run the end-to-end suite.
+- **Few rules in this release.** The catalog has 21 rules for GitHub, npm, AWS, Stripe, OpenAI, Slack, Google, private keys and connection strings. The v1.0.2 catalog had 988 rules from third parties, which were removed. Expect fewer findings than v1.0.2 until more families ship.
 - **Security assessment scope.** Parsers were fuzzed with seeded mutation (not coverage-guided) and the binary was tested against hostile inputs; see `docs/security-assessment.md` for evidence, findings and what was not covered. Nothing here is a certification or a claim of OWASP compliance.
 
 ## Development and license
