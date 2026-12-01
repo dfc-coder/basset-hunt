@@ -1,0 +1,614 @@
+# The credential families the bundled catalog is meant to cover.
+#
+# status: pending (rules not written yet), covered (provider-documented format),
+# context-only (anchored on documented context names) or omitted (needs a reason).
+# Validated by bench/families.py.
+schema = 1
+
+# generic
+[[families]]
+id = "private-key"
+name = "Private keys (PEM, OpenSSH, PGP, PKCS#8)"
+group = "generic"
+status = "pending"
+
+[[families]]
+id = "url-credentials"
+name = "URL with user and password"
+group = "generic"
+status = "pending"
+
+[[families]]
+id = "postgres-connection"
+name = "Postgres connection string"
+group = "generic"
+status = "pending"
+
+[[families]]
+id = "mysql-connection"
+name = "MySQL connection string"
+group = "generic"
+status = "pending"
+
+[[families]]
+id = "mongodb-connection"
+name = "MongoDB connection string"
+group = "generic"
+status = "pending"
+
+[[families]]
+id = "redis-connection"
+name = "Redis connection string"
+group = "generic"
+status = "pending"
+
+[[families]]
+id = "amqp-connection"
+name = "AMQP connection string"
+group = "generic"
+status = "pending"
+
+[[families]]
+id = "jwt"
+name = "JSON Web Token"
+group = "generic"
+status = "pending"
+
+[[families]]
+id = "authorization-header"
+name = "Authorization header (Basic, Bearer)"
+group = "generic"
+status = "pending"
+
+[[families]]
+id = "credential-files"
+name = "Credential files (.npmrc, .pypirc, .netrc, Docker config.json)"
+group = "generic"
+status = "pending"
+
+[[families]]
+id = "password-assignment"
+name = "Assigned password"
+group = "generic"
+status = "pending"
+
+[[families]]
+id = "generic-api-key"
+name = "Generic high-entropy API key"
+group = "generic"
+status = "pending"
+
+# cloud
+[[families]]
+id = "aws"
+name = "AWS"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "gcp"
+name = "Google Cloud"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "azure"
+name = "Azure"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "digitalocean"
+name = "DigitalOcean"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "cloudflare"
+name = "Cloudflare"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "heroku"
+name = "Heroku"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "vercel"
+name = "Vercel"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "netlify"
+name = "Netlify"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "fly-io"
+name = "Fly.io"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "linode"
+name = "Linode"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "hetzner"
+name = "Hetzner"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "alibaba-cloud"
+name = "Alibaba Cloud"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "ibm-cloud"
+name = "IBM Cloud"
+group = "cloud"
+status = "pending"
+
+[[families]]
+id = "oracle-cloud"
+name = "Oracle Cloud"
+group = "cloud"
+status = "pending"
+
+# code-ci-packages
+[[families]]
+id = "github"
+name = "GitHub"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "gitlab"
+name = "GitLab"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "bitbucket"
+name = "Bitbucket"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "npm"
+name = "npm"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "pypi"
+name = "PyPI"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "rubygems"
+name = "RubyGems"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "crates-io"
+name = "crates.io"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "nuget"
+name = "NuGet"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "docker-hub"
+name = "Docker Hub"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "circleci"
+name = "CircleCI"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "travis-ci"
+name = "Travis CI"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "buildkite"
+name = "Buildkite"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "codecov"
+name = "Codecov"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "sonarcloud"
+name = "SonarCloud"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "snyk"
+name = "Snyk"
+group = "code-ci-packages"
+status = "pending"
+
+[[families]]
+id = "jfrog"
+name = "JFrog"
+group = "code-ci-packages"
+status = "pending"
+
+# ai
+[[families]]
+id = "openai"
+name = "OpenAI"
+group = "ai"
+status = "pending"
+
+[[families]]
+id = "anthropic"
+name = "Anthropic"
+group = "ai"
+status = "pending"
+
+[[families]]
+id = "google-ai"
+name = "Google AI"
+group = "ai"
+status = "pending"
+
+[[families]]
+id = "hugging-face"
+name = "Hugging Face"
+group = "ai"
+status = "pending"
+
+[[families]]
+id = "cohere"
+name = "Cohere"
+group = "ai"
+status = "pending"
+
+[[families]]
+id = "mistral"
+name = "Mistral"
+group = "ai"
+status = "pending"
+
+[[families]]
+id = "xai"
+name = "xAI"
+group = "ai"
+status = "pending"
+
+[[families]]
+id = "groq"
+name = "Groq"
+group = "ai"
+status = "pending"
+
+[[families]]
+id = "deepseek"
+name = "DeepSeek"
+group = "ai"
+status = "pending"
+
+[[families]]
+id = "replicate"
+name = "Replicate"
+group = "ai"
+status = "pending"
+
+[[families]]
+id = "perplexity"
+name = "Perplexity"
+group = "ai"
+status = "pending"
+
+[[families]]
+id = "pinecone"
+name = "Pinecone"
+group = "ai"
+status = "pending"
+
+# payments
+[[families]]
+id = "stripe"
+name = "Stripe"
+group = "payments"
+status = "pending"
+
+[[families]]
+id = "paypal-braintree"
+name = "PayPal and Braintree"
+group = "payments"
+status = "pending"
+
+[[families]]
+id = "square"
+name = "Square"
+group = "payments"
+status = "pending"
+
+[[families]]
+id = "adyen"
+name = "Adyen"
+group = "payments"
+status = "pending"
+
+[[families]]
+id = "checkout-com"
+name = "Checkout.com"
+group = "payments"
+status = "pending"
+
+[[families]]
+id = "razorpay"
+name = "Razorpay"
+group = "payments"
+status = "pending"
+
+[[families]]
+id = "plaid"
+name = "Plaid"
+group = "payments"
+status = "pending"
+
+[[families]]
+id = "coinbase"
+name = "Coinbase"
+group = "payments"
+status = "pending"
+
+[[families]]
+id = "shopify"
+name = "Shopify"
+group = "payments"
+status = "pending"
+
+[[families]]
+id = "mercado-pago"
+name = "Mercado Pago"
+group = "payments"
+status = "pending"
+
+# messaging
+[[families]]
+id = "slack"
+name = "Slack"
+group = "messaging"
+status = "pending"
+
+[[families]]
+id = "discord"
+name = "Discord"
+group = "messaging"
+status = "pending"
+
+[[families]]
+id = "telegram"
+name = "Telegram"
+group = "messaging"
+status = "pending"
+
+[[families]]
+id = "twilio"
+name = "Twilio"
+group = "messaging"
+status = "pending"
+
+[[families]]
+id = "sendgrid"
+name = "SendGrid"
+group = "messaging"
+status = "pending"
+
+[[families]]
+id = "mailgun"
+name = "Mailgun"
+group = "messaging"
+status = "pending"
+
+[[families]]
+id = "mailchimp"
+name = "Mailchimp"
+group = "messaging"
+status = "pending"
+
+[[families]]
+id = "postmark"
+name = "Postmark"
+group = "messaging"
+status = "pending"
+
+[[families]]
+id = "brevo"
+name = "Brevo"
+group = "messaging"
+status = "pending"
+
+[[families]]
+id = "microsoft-teams"
+name = "Microsoft Teams"
+group = "messaging"
+status = "pending"
+
+# data
+[[families]]
+id = "mongodb-atlas"
+name = "MongoDB Atlas"
+group = "data"
+status = "pending"
+
+[[families]]
+id = "upstash"
+name = "Upstash"
+group = "data"
+status = "pending"
+
+[[families]]
+id = "supabase"
+name = "Supabase"
+group = "data"
+status = "pending"
+
+[[families]]
+id = "planetscale"
+name = "PlanetScale"
+group = "data"
+status = "pending"
+
+[[families]]
+id = "neon"
+name = "Neon"
+group = "data"
+status = "pending"
+
+[[families]]
+id = "firebase"
+name = "Firebase"
+group = "data"
+status = "pending"
+
+[[families]]
+id = "snowflake"
+name = "Snowflake"
+group = "data"
+status = "pending"
+
+[[families]]
+id = "databricks"
+name = "Databricks"
+group = "data"
+status = "pending"
+
+[[families]]
+id = "confluent"
+name = "Confluent"
+group = "data"
+status = "pending"
+
+[[families]]
+id = "algolia"
+name = "Algolia"
+group = "data"
+status = "pending"
+
+# observability-saas
+[[families]]
+id = "datadog"
+name = "Datadog"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "sentry"
+name = "Sentry"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "new-relic"
+name = "New Relic"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "grafana"
+name = "Grafana"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "pagerduty"
+name = "PagerDuty"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "launchdarkly"
+name = "LaunchDarkly"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "segment"
+name = "Segment"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "mixpanel"
+name = "Mixpanel"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "postman"
+name = "Postman"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "linear"
+name = "Linear"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "atlassian"
+name = "Atlassian"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "notion"
+name = "Notion"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "airtable"
+name = "Airtable"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "okta"
+name = "Okta"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "doppler"
+name = "Doppler"
+group = "observability-saas"
+status = "pending"
+
+[[families]]
+id = "onepassword"
+name = "1Password"
+group = "observability-saas"
+status = "pending"

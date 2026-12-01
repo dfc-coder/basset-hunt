@@ -71,5 +71,16 @@ class ManifestTests(unittest.TestCase):
             families.load(Path(tempfile.gettempdir()) / "no-such-families.toml")
 
 
+class CommittedManifestTests(unittest.TestCase):
+    GROUP_SIZES = {"generic": 12, "cloud": 14, "code-ci-packages": 16, "ai": 12,
+                   "payments": 10, "messaging": 10, "data": 10, "observability-saas": 16}
+
+    def test_the_first_list_has_one_hundred_families_in_eight_groups(self):
+        loaded = families.load()
+        sizes = {group: sum(f["group"] == group for f in loaded) for group in families.GROUPS}
+        self.assertEqual(sizes, self.GROUP_SIZES)
+        self.assertEqual(len(loaded), 100)
+
+
 if __name__ == "__main__":
     unittest.main()
