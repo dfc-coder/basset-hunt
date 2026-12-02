@@ -351,7 +351,7 @@ status = "pending"
 id = "square"
 name = "Square"
 group = "payments"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "adyen"
@@ -418,7 +418,7 @@ status = "covered"
 id = "twilio"
 name = "Twilio"
 group = "messaging"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "sendgrid"
@@ -436,7 +436,7 @@ status = "format-only"
 id = "mailchimp"
 name = "Mailchimp"
 group = "messaging"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "postmark"
@@ -448,7 +448,7 @@ status = "context-only"
 id = "brevo"
 name = "Brevo"
 group = "messaging"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "microsoft-teams"

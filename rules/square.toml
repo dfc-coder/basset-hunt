@@ -1,0 +1,56 @@
+# Own rules: Square access tokens and application secrets.
+
+[[rules]]
+id = "square.access-token"
+provider = "square"
+description = "Square access token (EAAA followed by 56 or more characters)"
+source = "https://developer.squareup.com/docs/oauth-api/receive-and-manage-tokens"
+informed_by = ["kingfisher.square.1", "square-access-token"]
+confidence = "medium"
+waiver = "Square shows traditional access tokens as EAAA followed by URL-safe characters in its token example"
+regex = "\\b(EAAA[0-9A-Za-z_+=-]{56,100})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+entropy = 4.0
+keywords = ["eaaa"]
+
+[[rules.positives]]
+before = "SQUARE_ACCESS_TOKEN="
+secret = ["EAAA", "QwMN_0XOlOlkrk", "cxewleqDDtkzYo", "ePtiDP8oXHxPf_", "Q1dBVtF6ea3oiI", "_iT5"]
+after = ""
+fires = ["square.access-token"]
+
+[[rules.negatives]]
+text = ["EAAA", "SHORT"]
+
+[[rules.negatives]]
+text = ["EAAB", "Ri-CqZdFgGxH", "slDOWUsXppkh", "eeJoLcb0Al7_", "BMfobD6U8Qus", "VgN8PQeb4jnF"]
+
+[[rules]]
+id = "square.application-secret"
+provider = "square"
+description = "Square application secret (sq0csp- or sandbox sq0csb- plus 43 characters)"
+source = "https://developer.squareup.com/docs/oauth-api/walkthrough"
+informed_by = ["kingfisher.square.3", "spdb-square-oauth-secret"]
+confidence = "high"
+waiver = "Square shows application secrets as sq0csp- followed by 43 URL-safe characters in its OAuth walkthrough"
+regex = "\\b(sq0cs[pb]-[0-9A-Za-z_-]{43})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+keywords = ["sq0csp-", "sq0csb-"]
+
+[[rules.positives]]
+before = "SQUARE_APP_SECRET="
+secret = ["sq0csp-", "wOOSFU27pzFldD", "aLWgEsFT7tAtur", "wSHDzqiBATNgt2", "z"]
+after = ""
+fires = ["square.application-secret"]
+
+[[rules.positives]]
+before = "SQUARE_SANDBOX_SECRET="
+secret = ["sq0csb-", "3jCP0XSpI979ZH", "UHAXGwVG-d6rO5", "29gbg75gry1XgP", "1"]
+after = ""
+fires = ["square.application-secret"]
+
+[[rules.negatives]]
+text = ["sq0csp-", "SHORT"]
+
+[[rules.negatives]]
+text = ["sq0idb-", "xjkBYO7MPbNa", "AONsOhD5CW"]

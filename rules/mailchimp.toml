@@ -1,0 +1,25 @@
+# Own rules: Mailchimp API keys.
+
+[[rules]]
+id = "mailchimp.api-key"
+provider = "mailchimp"
+description = "Mailchimp API key (32 hex characters and a -usNN data center suffix)"
+source = "https://mailchimp.com/developer/marketing/api-concepts/authentication/"
+informed_by = ["spdb-mailchimp-api-key", "kingfisher.mailchimp.1"]
+confidence = "medium"
+waiver = "Single spelling: the format is a fixed prefix and a fixed-length alphanumeric body; it is known from the reference rule and the provider only confirms the prefix"
+regex = "\\b[0-9a-f]{32}-us[0-9]{1,2}\\b"
+entropy = 3.0
+keywords = ["-us"]
+
+[[rules.positives]]
+before = "MAILCHIMP_API_KEY="
+secret = ["7650351901314d", "d6791abbb7f107", "3a0a-us14"]
+after = ""
+fires = ["mailchimp.api-key"]
+
+[[rules.negatives]]
+text = ["key=", "short-us14"]
+
+[[rules.negatives]]
+text = ["hash=", "6f89cf0fe58f", "9c361f3746d7", "cccb3864-eu1", "4"]

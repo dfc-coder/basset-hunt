@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "family": "square",
+  "vectors": [
+    {
+      "id": "square-docs-traditional-access-token-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "EAAAl5fLxkrN",
+        "3PnVB_p9npkA",
+        "kJxIZWkvXmQr",
+        "8sYbT3gHwK92",
+        "pL5RuMzN4vCx",
+        "DpA7"
+      ],
+      "after": "",
+      "source": "https://developer.squareup.com/docs/oauth-api/receive-and-manage-tokens",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-02"
+    },
+    {
+      "id": "square-docs-application-secret-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "sq0csp-iiWQf",
+        "_JFiv8Z5t__7",
+        "T6y2CBALOEtE",
+        "VE9k_cLotSY0",
+        "F4"
+      ],
+      "after": "",
+      "source": "https://developer.squareup.com/docs/oauth-api/walkthrough",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-02"
+    }
+  ]
+}
