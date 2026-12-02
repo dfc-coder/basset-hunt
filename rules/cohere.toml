@@ -1,0 +1,32 @@
+# Own rules: Cohere API keys, anchored on cohere or CO_API_KEY because the key has no prefix.
+
+[[rules]]
+id = "cohere.api-key"
+provider = "cohere"
+description = "Cohere API key (40 alphanumeric characters) assigned to a cohere key name or CO_API_KEY"
+source = "https://docs.cohere.com/reference/about"
+informed_by = ["cohere-api-token", "kingfisher.cohere.1"]
+confidence = "medium"
+replaces = ["cohere-api-token"]
+regex = "(?i)\\b(?:cohere\\w{0,20}(?:key|token)\\w{0,10}|co_api_key)[\\s\"\\':=]{1,6}([0-9A-Za-z]{40})\\b"
+secretGroup = 1
+entropy = 3.5
+keywords = ["cohere", "co_api_key"]
+
+[[rules.positives]]
+before = "CO_API_KEY="
+secret = ["AJ2Eejb86qCKX0", "GVqildLr0aqehZ", "4i4IRTNdR8Nk"]
+after = ""
+fires = ["cohere.api-key"]
+
+[[rules.positives]]
+before = "COHERE_API_KEY="
+secret = ["cJo0VWx9QDUNJg", "K1BMHScDKALsQj", "r4ndAZuPjru9"]
+after = ""
+fires = ["cohere.api-key"]
+
+[[rules.negatives]]
+text = ["CO_API_KEY=", "SHORT"]
+
+[[rules.negatives]]
+text = ["API_KEY=", "4XRyOgJmTubM", "2UrIcosnsjIj", "dI3rjGysaamk", "n9jC"]

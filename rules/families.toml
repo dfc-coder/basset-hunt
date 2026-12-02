@@ -290,13 +290,13 @@ status = "format-only"
 id = "cohere"
 name = "Cohere"
 group = "ai"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "mistral"
 name = "Mistral"
 group = "ai"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "xai"
@@ -314,7 +314,7 @@ status = "format-only"
 id = "deepseek"
 name = "DeepSeek"
 group = "ai"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "replicate"
@@ -332,7 +332,7 @@ status = "format-only"
 id = "pinecone"
 name = "Pinecone"
 group = "ai"
-status = "pending"
+status = "format-only"
 
 # payments
 [[families]]
@@ -467,7 +467,7 @@ status = "pending"
 id = "upstash"
 name = "Upstash"
 group = "data"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "supabase"
@@ -491,7 +491,7 @@ status = "context-only"
 id = "firebase"
 name = "Firebase"
 group = "data"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "snowflake"
@@ -509,13 +509,13 @@ status = "format-only"
 id = "confluent"
 name = "Confluent"
 group = "data"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "algolia"
 name = "Algolia"
 group = "data"
-status = "pending"
+status = "format-only"
 
 # observability-saas
 [[families]]
