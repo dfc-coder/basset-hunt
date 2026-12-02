@@ -1,0 +1,26 @@
+# Own rules: NuGet API keys.
+
+[[rules]]
+id = "nuget.api-key"
+provider = "nuget"
+description = "nuget.org API key (oy2 followed by 43 lowercase alphanumeric characters)"
+source = "https://learn.microsoft.com/en-us/nuget/nuget-org/scoped-api-keys"
+informed_by = ["kingfisher.nuget.1"]
+confidence = "medium"
+replaces = ["kingfisher.nuget.1"]
+waiver = "Single spelling: the format is a fixed prefix and a fixed-length body; the provider confirms the prefix or the length and the reference rule confirms the rest"
+regex = "\\boy2[0-9a-z]{43}\\b"
+entropy = 3.5
+keywords = ["oy2"]
+
+[[rules.positives]]
+before = "NUGET_API_KEY="
+secret = ["oy2", "6x9n9hcbputayo", "14sthdtp54fe9o", "zn9fo5e4manr0q", "z"]
+after = ""
+fires = ["nuget.api-key"]
+
+[[rules.negatives]]
+text = ["oy2", "SHORT"]
+
+[[rules.negatives]]
+text = ["oy2", "abababababab", "abababababab", "abababababab", "abababa"]

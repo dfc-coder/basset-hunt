@@ -53,7 +53,7 @@ status = "covered"
 id = "jwt"
 name = "JSON Web Token"
 group = "generic"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "authorization-header"
@@ -205,13 +205,13 @@ status = "covered"
 id = "crates-io"
 name = "crates.io"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "nuget"
 name = "NuGet"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "docker-hub"
@@ -259,7 +259,7 @@ status = "format-only"
 id = "jfrog"
 name = "JFrog"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 # ai
 [[families]]

@@ -1,0 +1,25 @@
+# Own rules: crates.io API tokens.
+
+[[rules]]
+id = "crates-io.api-token"
+provider = "crates-io"
+description = "crates.io API token (cio followed by 32 alphanumeric characters)"
+source = "https://raw.githubusercontent.com/rust-lang/crates.io/main/crates/crates_io_database/src/utils/token.rs"
+informed_by = ["kingfisher.cratesio.1"]
+confidence = "medium"
+waiver = "The crates.io source sets the prefix to cio and generates 32 alphanumeric characters after it"
+regex = "\\bcio[0-9A-Za-z]{32}\\b"
+entropy = 3.5
+keywords = ["cio"]
+
+[[rules.positives]]
+before = "CARGO_REGISTRY_TOKEN="
+secret = ["cio", "xMCTrGvnZazVww", "1Tvy1LUOoL1gE1", "lr14"]
+after = ""
+fires = ["crates-io.api-token"]
+
+[[rules.negatives]]
+text = ["cio", "SHORT"]
+
+[[rules.negatives]]
+text = ["cio", "abababababab", "abababababab", "abababab"]

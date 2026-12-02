@@ -1,0 +1,27 @@
+# Own rules: JSON Web Tokens (RFC 7519): three base64url parts that start with a JSON object header.
+
+[[rules]]
+id = "generic.jwt"
+provider = "jwt"
+description = "JSON Web Token (header and payload start with eyJ, then a signature)"
+source = "https://www.rfc-editor.org/rfc/rfc7519"
+informed_by = ["jwt"]
+confidence = "medium"
+replaces = ["jwt"]
+waiver = "RFC 7519 defines a JWT as three base64url parts, and a JSON object encodes to base64url starting with eyJ"
+regex = "\\b(eyJ[0-9A-Za-z_-]{10,}\\.eyJ[0-9A-Za-z_-]{10,}\\.[0-9A-Za-z_-]{10,})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+entropy = 3.5
+keywords = ["eyj"]
+
+[[rules.positives]]
+before = "token="
+secret = ["eyJ", "KwOhNFDyVU965k", "9P9r61GoiM4YCd", "4X.eyJTA2yt2xa", "6QyGZkl1hUE1Hv", "iEL84xMjE9ZNbV", "RvXdrdw1zU8R1X", ".xt_asZEp1Bg2W", "qFpPXXtglpbOMV", "X57XT6ea6-J7Xp", "H0"]
+after = ""
+fires = ["generic.jwt"]
+
+[[rules.negatives]]
+text = ["eyJ", "SHORT.eyJ", "SHORT.value"]
+
+[[rules.negatives]]
+text = ["eyJhbGciOiJI", "UzI1NiJ9", ".not-a-paylo", "ad.", "signature-part"]
