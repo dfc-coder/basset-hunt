@@ -1,0 +1,26 @@
+# Own rules: PyPI upload tokens.
+
+[[rules]]
+id = "pypi.api-token"
+provider = "pypi"
+description = "PyPI API token (pypi- followed by at least 85 URL-safe characters)"
+source = "https://docs.pypi.org/api/secrets/"
+informed_by = ["pypi-upload-token", "kingfisher.pypi.1"]
+confidence = "high"
+replaces = ["pypi-upload-token", "kingfisher.pypi.1"]
+regex = "\\b(pypi-AgEIcHlwaS5vcmc[0-9A-Za-z_-]{70,})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+entropy = 3.5
+keywords = ["pypi-"]
+
+[[rules.positives]]
+before = "password = "
+secret = ["pypi-", "AgEIcHlwaS5vcm", "c248XwsTl0S7w_", "J6I33LymCJMSXj", "YH_wyhLBK1mViq", "NVZ8SkFzpxbp81", "T9Jl8-1xq9wtjj", "WhZUF7Gw3rhinf", "gHt2EyaOTa34jO", "UnT"]
+after = ""
+fires = ["pypi.api-token"]
+
+[[rules.negatives]]
+text = ["pypi-", "SHORT"]
+
+[[rules.negatives]]
+text = ["pypi-", "a-package-na", "me-with-many", "-hyphens-in-", "it-a-package", "-name-with-m", "any-hyphens-", "in-it-a-pack", "age-name-wit", "h-many-hyphe", "ns-in-it-"]

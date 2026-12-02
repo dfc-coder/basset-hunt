@@ -17,7 +17,7 @@ pub(super) fn github_pat(rule: &str) -> bool {
 }
 
 pub(super) fn gitlab_pat(rule: &str) -> bool {
-    matches!(rule, "gitlab-pat" | "gitlab-pat-routable")
+    matches!(rule, "gitlab-pat" | "gitlab-pat-routable" | "gitlab.access-token")
 }
 
 /// Bot, user and legacy tokens work with `auth.test`. App-level, configuration and webhook
@@ -39,7 +39,7 @@ pub(super) fn openai_key(rule: &str) -> bool {
 
 /// Admin keys use other endpoints and are left out.
 pub(super) fn anthropic_key(rule: &str) -> bool {
-    matches!(rule, "anthropic-api-key" | "kingfisher.anthropic.1")
+    matches!(rule, "anthropic-api-key" | "kingfisher.anthropic.1" | "anthropic.api-key")
 }
 
 pub(super) fn google_key(rule: &str) -> bool {

@@ -175,7 +175,7 @@ status = "pending"
 id = "gitlab"
 name = "GitLab"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "bitbucket"
@@ -193,7 +193,7 @@ status = "pending"
 id = "pypi"
 name = "PyPI"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "rubygems"
@@ -217,7 +217,7 @@ status = "pending"
 id = "docker-hub"
 name = "Docker Hub"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "circleci"
@@ -272,7 +272,7 @@ status = "pending"
 id = "anthropic"
 name = "Anthropic"
 group = "ai"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "google-ai"
@@ -284,7 +284,7 @@ status = "pending"
 id = "hugging-face"
 name = "Hugging Face"
 group = "ai"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "cohere"

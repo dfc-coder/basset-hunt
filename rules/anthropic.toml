@@ -1,0 +1,49 @@
+# Own rules: Anthropic API keys. Admin keys use other endpoints and have their own rule.
+
+[[rules]]
+id = "anthropic.api-key"
+provider = "anthropic"
+description = "Anthropic developer API key (sk-ant-api0N-)"
+source = "https://platform.claude.com/docs/en/cli-sdks-libraries/cli/authentication"
+informed_by = ["anthropic-api-key", "kingfisher.anthropic.1"]
+confidence = "high"
+replaces = ["anthropic-api-key", "kingfisher.anthropic.1"]
+regex = "\\b(sk-ant-api[0-9]{2}-[0-9A-Za-z_-]{80,110})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+keywords = ["sk-ant-api"]
+
+[[rules.positives]]
+before = "ANTHROPIC_API_KEY="
+secret = ["sk-ant-api03-", "4DJuMICuJIQZ_y", "5YWqItDij6V9EE", "AnIVcfgOnXe9FO", "m6lkkZyZY8fY6L", "3ds9PO5KaHxTZY", "fUwpDFSj8keBxo", "V972Jr7ui"]
+after = ""
+fires = ["anthropic.api-key"]
+
+[[rules.negatives]]
+text = ["sk-ant-api03-", "SHORT"]
+
+[[rules.negatives]]
+text = ["sk-ant-oat01-", "ESc5ASizi3FI", "8MzyhfKNF_n8", "U1T3mmwrUTlE", "lqVUF3XYTotI", "-SWoek-1Iodq", "wLrZ8WOtBQmQ", "v138Tf4PVFj_", "_kxiprbyo"]
+
+[[rules]]
+id = "anthropic.admin-key"
+provider = "anthropic"
+description = "Anthropic admin API key (sk-ant-admin0N-)"
+source = "https://platform.claude.com/docs/en/manage-claude/admin-api-keys"
+informed_by = ["anthropic-admin-api-key", "kingfisher.anthropic.2"]
+confidence = "high"
+replaces = ["anthropic-admin-api-key", "kingfisher.anthropic.2"]
+regex = "\\b(sk-ant-admin[0-9]{2}-[0-9A-Za-z_-]{80,110})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+keywords = ["sk-ant-admin"]
+
+[[rules.positives]]
+before = "ANTHROPIC_ADMIN_KEY="
+secret = ["sk-ant-admin01-", "4QXq6lad45Nxll", "-SBEDYtUM-Jq-6", "emUnNcT53EzPix", "Bdvi1vBs_rJumg", "Y1RlS7HThEAcvm", "W8cDLzpYmpJQ1F", "IuJ3xVzHV"]
+after = ""
+fires = ["anthropic.admin-key"]
+
+[[rules.negatives]]
+text = ["sk-ant-admin", "01-", "SHORT"]
+
+[[rules.negatives]]
+text = ["sk-ant-admin", "01-", "!!!!!!!!!!!!", "!!!!!!!!!!!!", "!!!!!!"]

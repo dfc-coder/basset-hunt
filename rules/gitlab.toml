@@ -1,0 +1,85 @@
+# Own rules: GitLab access tokens. The personal-token prefix is configurable per instance and is not detected when changed.
+
+[[rules]]
+id = "gitlab.access-token"
+provider = "gitlab"
+description = "GitLab personal, project or group access token (glpat-)"
+source = "https://docs.gitlab.com/security/tokens/"
+informed_by = ["gitlab-pat", "gitlab-pat-routable", "kingfisher.gitlab.1"]
+confidence = "high"
+replaces = ["gitlab-pat", "gitlab-pat-routable"]
+regex = "\\b(glpat-(?:[0-9A-Za-z_-]{20}|[0-9A-Za-z_-]{27,300}\\.01\\.[0-9a-z]{9}))(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+keywords = ["glpat-"]
+
+[[rules.positives]]
+before = "GITLAB_TOKEN="
+secret = ["glpat-", "gPa0TMJgu17HQ_", "D0tGFy"]
+after = ""
+fires = ["gitlab.access-token"]
+
+[[rules.positives]]
+before = "GITLAB_TOKEN="
+secret = ["glpat-", "O3dcHJrKl0iASb", "GEp6v-"]
+after = " # ends with a hyphen"
+fires = ["gitlab.access-token"]
+
+[[rules.positives]]
+before = "token: "
+secret = ["glpat-", "uAj5cOpiNReBTA", "LbcstbwB6Z7UKf", "WhIArFpC7SKR.0", "1.2926g06ii"]
+after = ""
+fires = ["gitlab.access-token"]
+
+[[rules.negatives]]
+text = ["glpat-", "SHORT"]
+
+[[rules.negatives]]
+text = ["glpat-", "!!!!!!!!!!!!", "!!!!!!!!!!!!", "!!!!!!"]
+
+[[rules]]
+id = "gitlab.service-token"
+provider = "gitlab"
+description = "GitLab deploy, runner, OAuth application or CI job token"
+source = "https://docs.gitlab.com/security/tokens/"
+informed_by = ["gitlab-deploy-token", "gitlab-runner-authentication-token", "gitlab-oauth-app-secret"]
+confidence = "medium"
+replaces = ["gitlab-deploy-token", "gitlab-runner-authentication-token", "gitlab-oauth-app-secret", "gitlab-cicd-job-token"]
+regex = "\\b(gl(?:dt|rt|rtr|oas|cbt)-[0-9A-Za-z_-]{20,70})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+keywords = ["gldt-", "glrt-", "glrtr-", "gloas-", "glcbt-"]
+
+[[rules.positives]]
+before = "CI_DEPLOY_PASSWORD="
+secret = ["gldt-", "Mn___Z6Xn5F6mI", "E4Y1LO"]
+after = ""
+fires = ["gitlab.service-token"]
+
+[[rules.positives]]
+before = "token = "
+secret = ["glrt-", "ujB10EVoslQYkC", "gIoIUM"]
+after = ""
+fires = ["gitlab.service-token"]
+
+[[rules.positives]]
+before = "token = "
+secret = ["glrtr-", "U-gMUA7PgtXS4G", "9gj3PzEsdi"]
+after = ""
+fires = ["gitlab.service-token"]
+
+[[rules.positives]]
+before = "secret: "
+secret = ["gloas-", "901k81Bsj4Lz2_", "lgy78ZW3FfXoOe", "Oo4FFCXS3QHbcd", "JMKCC0qMuJtoy6", "LBfMvK5p"]
+after = ""
+fires = ["gitlab.service-token"]
+
+[[rules.positives]]
+before = "JOB="
+secret = ["glcbt-", "A3uwz2kKtT4pux", "r7awmgsu"]
+after = ""
+fires = ["gitlab.service-token"]
+
+[[rules.negatives]]
+text = ["gldt-", "SHORT"]
+
+[[rules.negatives]]
+text = ["gldt-", "!!!!!!!!!!!!", "!!!!!!!!!!!!", "!!!!!!"]
