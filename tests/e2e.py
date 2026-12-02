@@ -791,9 +791,13 @@ def coverage_scope() -> None:
         not_read = ["1 .git item"]
         try:
             os.symlink(root / "outside" / "real.env", tree / "link.env")
+            not_read.append("1 symbolic link")
+        except OSError:  # Windows without the privilege to make symlinks
+            pass
+        try:
             os.mkfifo(tree / "pipe")
-            not_read += ["1 special file", "1 symbolic link"]
-        except (OSError, AttributeError):  # Windows: no mkfifo, symlinks need privileges
+            not_read.append("1 special file")
+        except (OSError, AttributeError):  # Windows has no mkfifo
             pass
         run = subprocess.run(
             [BIN, "fs", str(tree), "--format", "text", "--confidence", "high"],
