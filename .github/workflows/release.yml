@@ -55,14 +55,14 @@ jobs:
         run: |
           name="basset-$VERSION-${{ matrix.target }}"
           mkdir "$name"
-          cp "target/release/basset${{ matrix.exe }}" LICENSE README.md "$name/"
+          cp "target/release/basset${{ matrix.exe }}" LICENSE THIRD_PARTY_NOTICES.md README.md "$name/"
           python3 - "$name" "${{ matrix.exe }}" <<'PY'
           import hashlib, sys, tarfile, zipfile
           name, exe = sys.argv[1], sys.argv[2]
           if exe:
               archive = f"{name}.zip"
               with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
-                  for member in ("basset.exe", "LICENSE", "README.md"):
+                  for member in ("basset.exe", "LICENSE", "THIRD_PARTY_NOTICES.md", "README.md"):
                       bundle.write(f"{name}/{member}", f"{name}/{member}")
           else:
               archive = f"{name}.tar.gz"
