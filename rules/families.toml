@@ -29,7 +29,7 @@ status = "covered"
 id = "mysql-connection"
 name = "MySQL connection string"
 group = "generic"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "mongodb-connection"
@@ -41,7 +41,7 @@ status = "covered"
 id = "redis-connection"
 name = "Redis connection string"
 group = "generic"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "amqp-connection"
@@ -90,7 +90,7 @@ status = "covered"
 id = "gcp"
 name = "Google Cloud"
 group = "cloud"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "azure"
@@ -169,7 +169,7 @@ status = "pending"
 id = "github"
 name = "GitHub"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "gitlab"
@@ -187,7 +187,7 @@ status = "pending"
 id = "npm"
 name = "npm"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "pypi"
@@ -266,7 +266,7 @@ status = "pending"
 id = "openai"
 name = "OpenAI"
 group = "ai"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "anthropic"
@@ -339,7 +339,7 @@ status = "pending"
 id = "stripe"
 name = "Stripe"
 group = "payments"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "paypal-braintree"
