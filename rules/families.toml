@@ -71,13 +71,15 @@ status = "context-only"
 id = "password-assignment"
 name = "Assigned password"
 group = "generic"
-status = "pending"
+status = "omitted"
+reason = "Keyword-and-value rules produce more false positives than any provider rule, and this release has no precision measurement to tune one; it is left out until there is one."
 
 [[families]]
 id = "generic-api-key"
 name = "Generic high-entropy API key"
 group = "generic"
-status = "pending"
+status = "omitted"
+reason = "Keyword-and-value rules produce more false positives than any provider rule, and this release has no precision measurement to tune one; it is left out until there is one."
 
 # cloud
 [[families]]
@@ -156,13 +158,15 @@ status = "covered"
 id = "ibm-cloud"
 name = "IBM Cloud"
 group = "cloud"
-status = "pending"
+status = "omitted"
+reason = "IBM documents only a 32-character minimum for API keys and no prefix, and no reference rule informed one."
 
 [[families]]
 id = "oracle-cloud"
 name = "Oracle Cloud"
 group = "cloud"
-status = "pending"
+status = "omitted"
+reason = "Signing keys are PEM files that generic.private-key already detects, and auth tokens have no documented format."
 
 # code-ci-packages
 [[families]]
@@ -181,7 +185,8 @@ status = "format-only"
 id = "bitbucket"
 name = "Bitbucket"
 group = "code-ci-packages"
-status = "pending"
+status = "omitted"
+reason = "Atlassian documents no prefix, length or alphabet for Bitbucket tokens, and the reference rules only match client IDs and keyword-anchored values."
 
 [[families]]
 id = "npm"
@@ -229,7 +234,8 @@ status = "covered"
 id = "travis-ci"
 name = "Travis CI"
 group = "code-ci-packages"
-status = "pending"
+status = "omitted"
+reason = "Travis CI documents only an opaque token with a placeholder, and no reference rule informed one."
 
 [[families]]
 id = "buildkite"
@@ -278,7 +284,8 @@ status = "format-only"
 id = "google-ai"
 name = "Google AI"
 group = "ai"
-status = "pending"
+status = "omitted"
+reason = "Gemini keys are Google API keys; the google.api-key rule in the gcp family is the only format Google documents."
 
 [[families]]
 id = "hugging-face"
@@ -345,7 +352,8 @@ status = "format-only"
 id = "paypal-braintree"
 name = "PayPal and Braintree"
 group = "payments"
-status = "pending"
+status = "omitted"
+reason = "PayPal and Braintree document no token prefix, length or alphabet, and no reference rule informed one."
 
 [[families]]
 id = "square"
@@ -357,7 +365,8 @@ status = "covered"
 id = "adyen"
 name = "Adyen"
 group = "payments"
-status = "pending"
+status = "omitted"
+reason = "Adyen documents the x-API-key header but no key format, and no reference rule informed one."
 
 [[families]]
 id = "checkout-com"
@@ -369,7 +378,8 @@ status = "covered"
 id = "razorpay"
 name = "Razorpay"
 group = "payments"
-status = "pending"
+status = "omitted"
+reason = "The documented rzp_ prefix marks the key ID, which is an identifier, not a secret; the key secret has no documented format."
 
 [[families]]
 id = "plaid"
@@ -381,7 +391,8 @@ status = "covered"
 id = "coinbase"
 name = "Coinbase"
 group = "payments"
-status = "pending"
+status = "omitted"
+reason = "CDP secrets are base64 or PEM with no documented prefix or length; EC PEM keys are already detected by generic.private-key."
 
 [[families]]
 id = "shopify"
@@ -454,14 +465,16 @@ status = "format-only"
 id = "microsoft-teams"
 name = "Microsoft Teams"
 group = "messaging"
-status = "pending"
+status = "omitted"
+reason = "Microsoft retired connector incoming webhooks in May 2026 and publishes no format for the replacement workflow URLs."
 
 # data
 [[families]]
 id = "mongodb-atlas"
 name = "MongoDB Atlas"
 group = "data"
-status = "pending"
+status = "omitted"
+reason = "Atlas documents only the mdb_sa_sk_ service account prefix, with no length, and no reference rule informed one."
 
 [[families]]
 id = "upstash"
@@ -497,7 +510,8 @@ status = "format-only"
 id = "snowflake"
 name = "Snowflake"
 group = "data"
-status = "pending"
+status = "omitted"
+reason = "Snowflake documents no token format; connection URLs with embedded passwords are detected by url.credentials."
 
 [[families]]
 id = "databricks"
