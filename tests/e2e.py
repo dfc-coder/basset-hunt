@@ -1034,7 +1034,7 @@ def main() -> None:
     # The baselines the project's own CI relies on hold only rule IDs and fingerprints, never a value,
     # and do not accept a new secret.
     root = Path(__file__).resolve().parent.parent
-    for name in ("vendor-secrets", "history-secrets"):
+    for name in ("history-secrets",):
         path = root / "bench" / f"{name}.baseline.json"
         document = json.loads(path.read_text())
         assert document["version"] == 1 and document["entries"], path

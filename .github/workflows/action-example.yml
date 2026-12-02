@@ -15,12 +15,12 @@ jobs:
         if: github.event.pull_request.head.repo.full_name != github.repository
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          BASELINE: ${{ github.base_ref == 'main' && 'bench/history-secrets.baseline.json' || 'bench/vendor-secrets.baseline.json' }}
+          BASELINE: bench/history-secrets.baseline.json
         run: git checkout "$BASE_SHA" -- "$BASELINE"
       - uses: ./
         with:
           version: v1.0.2
-          baseline: ${{ github.base_ref == 'main' && 'bench/history-secrets.baseline.json' || 'bench/vendor-secrets.baseline.json' }}
+          baseline: bench/history-secrets.baseline.json
           artifact-name: example-sarif
   detects-a-secret:
     runs-on: ubuntu-latest
