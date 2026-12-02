@@ -522,7 +522,7 @@ status = "pending"
 id = "datadog"
 name = "Datadog"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "sentry"
@@ -534,7 +534,7 @@ status = "format-only"
 id = "new-relic"
 name = "New Relic"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "grafana"
@@ -552,7 +552,7 @@ status = "context-only"
 id = "launchdarkly"
 name = "LaunchDarkly"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "segment"
@@ -582,19 +582,19 @@ status = "format-only"
 id = "atlassian"
 name = "Atlassian"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "notion"
 name = "Notion"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "airtable"
 name = "Airtable"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "okta"

@@ -1,0 +1,25 @@
+# Own rules: LaunchDarkly server-side SDK keys. Mobile keys ship inside apps and are not reported.
+
+[[rules]]
+id = "launchdarkly.sdk-key"
+provider = "launchdarkly"
+description = "LaunchDarkly server-side SDK key (sdk- followed by a UUID)"
+source = "https://launchdarkly.com/docs/home/account/environment/keys"
+informed_by = ["kingfisher.launchdarkly.1", "spdb-launchdarkly"]
+confidence = "medium"
+waiver = "LaunchDarkly documents the sdk- prefix for server-side keys; the UUID body is known from the reference rules"
+regex = "\\bsdk-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b"
+entropy = 3.0
+keywords = ["sdk-"]
+
+[[rules.positives]]
+before = "LD_SDK_KEY="
+secret = ["sdk-", "b4bc36dd-90f6-", "b9eb-50f3-d58a", "7120b5d5"]
+after = ""
+fires = ["launchdarkly.sdk-key"]
+
+[[rules.negatives]]
+text = ["sdk-", "not-a-uuid"]
+
+[[rules.negatives]]
+text = ["mob-", "0555749c-c72", "4-761e-1465-", "1768443139f7"]

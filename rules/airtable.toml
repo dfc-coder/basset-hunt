@@ -1,0 +1,26 @@
+# Own rules: Airtable personal access tokens.
+
+[[rules]]
+id = "airtable.personal-token"
+provider = "airtable"
+description = "Airtable personal access token (pat, 14 characters, a dot and 64 hex)"
+source = "https://support.airtable.com/articles/2111090641-airtable-api-common-troubleshooting"
+informed_by = ["airtable-personnal-access-token", "kingfisher.airtable.1"]
+confidence = "high"
+replaces = ["airtable-personnal-access-token"]
+waiver = "Airtable documents the token as an identifier, a period and a long secret, with a 14-character identifier in its placeholder"
+regex = "\\bpat[0-9A-Za-z]{14}\\.[0-9a-f]{64}\\b"
+entropy = 3.0
+keywords = ["pat"]
+
+[[rules.positives]]
+before = "AIRTABLE_TOKEN="
+secret = ["pat", "wbvlA0wi6txUXO", ".fb6b96b8eeaf7", "9abefb21445141", "7f418076853b28", "10dd0424d888fd", "52eea1351"]
+after = ""
+fires = ["airtable.personal-token"]
+
+[[rules.negatives]]
+text = ["pat", "SHORT.value"]
+
+[[rules.negatives]]
+text = ["pat", "L3q65S7SuhaY", "5i.zzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzz"]
