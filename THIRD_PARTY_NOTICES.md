@@ -14,7 +14,7 @@ Token formats (prefixes, lengths, alphabets) come from each provider's public do
 
 - Project: https://github.com/gitleaks/gitleaks
 - License: MIT. Copyright (c) 2019 Zachary Rice
-- Rules consulted: `aws-access-token`, `cloudflare-api-key`, `digitalocean-access-token`, `digitalocean-pat`, `digitalocean-refresh-token`, `gcp-api-key`, `github-app-token`, `github-fine-grained-pat`, `github-oauth`, `github-pat`, `github-refresh-token`, `heroku-api-key-v2`, `npm-access-token`, `openai-api-key`, `private-key`, `slack-bot-token`, `stripe-access-token`
+- Rules consulted: `anthropic-admin-api-key`, `anthropic-api-key`, `aws-access-token`, `cloudflare-api-key`, `digitalocean-access-token`, `digitalocean-pat`, `digitalocean-refresh-token`, `gcp-api-key`, `github-app-token`, `github-fine-grained-pat`, `github-oauth`, `github-pat`, `github-refresh-token`, `gitlab-deploy-token`, `gitlab-oauth-app-secret`, `gitlab-pat`, `gitlab-pat-routable`, `gitlab-runner-authentication-token`, `heroku-api-key-v2`, `huggingface-access-token`, `linear-api-key`, `mailgun-private-api-token`, `npm-access-token`, `openai-api-key`, `postman-api-token`, `private-key`, `pypi-upload-token`, `sendgrid-api-token`, `sentry-org-token`, `sentry-user-token`, `shopify-access-token`, `shopify-custom-access-token`, `shopify-private-app-access-token`, `slack-bot-token`, `stripe-access-token`
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
 > documentation files (the "Software"), to deal in the Software without restriction, including without
@@ -27,7 +27,7 @@ Token formats (prefixes, lengths, alphabets) come from each provider's public do
 
 - Project: https://github.com/mongodb/kingfisher
 - License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
-- Rules consulted: `kingfisher.azure.1`, `kingfisher.azurestorage.2`, `kingfisher.cloudflare.3`, `kingfisher.github.1`, `kingfisher.github.5`, `kingfisher.github.6`, `kingfisher.heroku.2`, `kingfisher.mongodb.1`, `kingfisher.mysql.1`, `kingfisher.openai.1`, `kingfisher.postgres.1`, `kingfisher.redis.1`, `kingfisher.slack.1`, `kingfisher.uri.1`
+- Rules consulted: `kingfisher.anthropic.1`, `kingfisher.anthropic.2`, `kingfisher.azure.1`, `kingfisher.azurestorage.2`, `kingfisher.cloudflare.3`, `kingfisher.dockerhub.1`, `kingfisher.dockerhub.3`, `kingfisher.github.1`, `kingfisher.github.5`, `kingfisher.github.6`, `kingfisher.gitlab.1`, `kingfisher.heroku.2`, `kingfisher.huggingface.1`, `kingfisher.linear.1`, `kingfisher.mailgun.2`, `kingfisher.mongodb.1`, `kingfisher.mysql.1`, `kingfisher.openai.1`, `kingfisher.postgres.1`, `kingfisher.postman.1`, `kingfisher.pypi.1`, `kingfisher.redis.1`, `kingfisher.sendgrid.1`, `kingfisher.slack.1`, `kingfisher.uri.1`
 
 ## Secrets Patterns DB
 
