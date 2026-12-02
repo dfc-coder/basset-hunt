@@ -1,0 +1,25 @@
+# Own rules: Fly.io macaroon access tokens.
+
+[[rules]]
+id = "flyio.access-token"
+provider = "flyio"
+description = "Fly.io access token (fm2_ macaroon, usually after FlyV1)"
+source = "https://fly.io/docs/security/tokens/"
+informed_by = ["flyio-access-token", "kingfisher.flyio.1"]
+confidence = "high"
+replaces = ["flyio-access-token"]
+waiver = "Fly.io documents fm2_ tokens sent after FlyV1 and a space"
+regex = "\\b(?:FlyV1\\s+)?fm2_[0-9A-Za-z+/=_,-]{100,}"
+keywords = ["fm2_"]
+
+[[rules.positives]]
+before = "FLY_API_TOKEN="
+secret = ["FlyV1 fm2_", "ImY6sKJDlGLNVr", "wGbzfIxbp5IeMS", "5ro0mHMmLm1bKM", "B6QtDKn3akiz87", "CQeazvT355BggA", "RSm3jdGLJdRed1", "NDinM1kLBdGQFr", "op7IojQUGj1d/s", "8ASpqG/C7/Bpoe", "uSCOd+n5bLmzUo"]
+after = ""
+fires = ["flyio.access-token"]
+
+[[rules.negatives]]
+text = ["fm2_", "SHORT"]
+
+[[rules.negatives]]
+text = ["fm1a_", "zWhpCqxcTzdC", "TcItZ/wce1y/", "W/6Elt+U2awM", "YLwf02dFWIuX", "kQ8/6Pn97PFm", "Qq+QEqVAxrP/", "kvJFxOEZovRY", "0pi9YEytP4Da", "d9WlCIXRqW0y", "myv2APDHx2N/", "76JmcLbpLyTV", "M/M0b4K1"]

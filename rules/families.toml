@@ -120,19 +120,19 @@ status = "covered"
 id = "vercel"
 name = "Vercel"
 group = "cloud"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "netlify"
 name = "Netlify"
 group = "cloud"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "fly-io"
 name = "Fly.io"
 group = "cloud"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "linode"
@@ -144,7 +144,7 @@ status = "pending"
 id = "hetzner"
 name = "Hetzner"
 group = "cloud"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "alibaba-cloud"
