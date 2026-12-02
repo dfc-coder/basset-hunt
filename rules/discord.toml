@@ -1,0 +1,33 @@
+# Own rules: Discord bot tokens.
+
+[[rules]]
+id = "discord.bot-token"
+provider = "discord"
+description = "Discord bot token (three dot-separated base64url parts) after Bot or discord"
+source = "https://docs.discord.com/developers/reference"
+informed_by = ["kingfisher.discord.2", "spdb-discordbottoken-1"]
+confidence = "medium"
+replaces = ["kingfisher.discord.2"]
+waiver = "Discord shows a bot token as three dot-separated parts after Bot in its reference page"
+regex = "(?i)\\b(?:bot\\s+|discord\\w{0,24}[\\s\"\\':=]{1,6})([MNO][0-9A-Za-z_-]{23,25}\\.[0-9A-Za-z_-]{6}\\.[0-9A-Za-z_-]{27,38})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+entropy = 3.3
+keywords = ["bot", "discord"]
+
+[[rules.positives]]
+before = "Authorization: Bot "
+secret = ["M", "pc_dO5N8iozuA8", "y3kzLRZWI.ahpg", "Ey.Ci1xjMRmYXy", "a0AGg3XwZsvIYJ", "E1"]
+after = ""
+fires = ["discord.bot-token"]
+
+[[rules.positives]]
+before = "DISCORD_TOKEN="
+secret = ["N", "2Qnn95ckGER48D", "IOtYwys6Hp.Ea5", "o1V._bAMCcCSlQ", "qgMKZ3S82wc6ah", "WZGb6B"]
+after = ""
+fires = ["discord.bot-token"]
+
+[[rules.negatives]]
+text = ["Authorizatio", "n: Bot ", "Mxxxxxxxxxxx", "xxxxxxxxxxxx", "x.short.valu", "e"]
+
+[[rules.negatives]]
+text = ["com.example.", "application.", "Service.Cont", "roller.Handl", "er"]

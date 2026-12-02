@@ -1,0 +1,25 @@
+# Own rules: Alibaba Cloud AccessKey IDs.
+
+[[rules]]
+id = "alibaba.access-key-id"
+provider = "alibaba"
+description = "Alibaba Cloud AccessKey ID (LTAI prefix)"
+source = "https://www.alibabacloud.com/help/en/sdk/developer-reference/get-started-with-alibaba-cloud-classic-sdk-for-go"
+informed_by = ["alibaba-access-key-id", "spdb-alibaba-2"]
+confidence = "medium"
+replaces = ["alibaba-access-key-id"]
+waiver = "Alibaba Cloud documents AccessKey IDs as LTAI followed by alphanumeric characters"
+regex = "\\bLTAI[0-9A-Za-z]{12,20}\\b"
+keywords = ["ltai"]
+
+[[rules.positives]]
+before = "ALIBABA_CLOUD_ACCESS_KEY_ID="
+secret = ["LTAI", "u7oaEO5BkuVGYo", "AbAVIm"]
+after = ""
+fires = ["alibaba.access-key-id"]
+
+[[rules.negatives]]
+text = ["LTAI", "SHORT"]
+
+[[rules.negatives]]
+text = ["ltai", "r4PFj4Rgxxrj", "U1Koxujc"]

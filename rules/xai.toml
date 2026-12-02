@@ -1,0 +1,27 @@
+# Own rules: xAI API keys.
+
+[[rules]]
+id = "xai.api-key"
+provider = "xai"
+description = "xAI API key (xai- followed by about 80 characters)"
+source = "https://docs.x.ai/developers/rest-api-reference/management/auth"
+informed_by = ["kingfisher.xai.1"]
+confidence = "high"
+replaces = ["kingfisher.xai.1"]
+waiver = "xAI shows API keys as xai- followed by 80 alphanumeric characters"
+regex = "\\b(xai-[0-9A-Za-z_-]{70,120})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+entropy = 3.5
+keywords = ["xai-"]
+
+[[rules.positives]]
+before = "XAI_API_KEY="
+secret = ["xai-", "zxIXCpSArinzfM", "smdR8X9ZrU4OgA", "xdwm8xQIYRqhqy", "SXFrRrPFvXiBYQ", "iUZBgkW07KALbB", "urqL90zjXs"]
+after = ""
+fires = ["xai.api-key"]
+
+[[rules.negatives]]
+text = ["xai-", "SHORT"]
+
+[[rules.negatives]]
+text = ["xai-", "abc-abc-abc-", "abc-abc-abc-", "abc-abc-abc-", "abc-abc-abc-", "abc-abc-abc-", "abc-abc-abc-", "abc-abc-abc-", "abc-abc-abc-", "abc-"]
