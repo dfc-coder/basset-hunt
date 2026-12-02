@@ -1,0 +1,26 @@
+# Own rules: Databricks personal access tokens.
+
+[[rules]]
+id = "databricks.access-token"
+provider = "databricks"
+description = "Databricks personal access token (dapi followed by 32 hex characters)"
+source = "https://docs.databricks.com/aws/en/dev-tools/databricks-sql-cli"
+informed_by = ["databricks-api-token", "kingfisher.databricks.1"]
+confidence = "medium"
+replaces = ["databricks-api-token"]
+waiver = "Databricks shows personal access tokens as dapi followed by 32 characters in its CLI example"
+regex = "\\bdapi[0-9a-f]{32}(?:-[0-9])?\\b"
+entropy = 3.0
+keywords = ["dapi"]
+
+[[rules.positives]]
+before = "DATABRICKS_TOKEN="
+secret = ["dapi", "3b9dcc31c2cb3d", "405a7b58e64641", "a329"]
+after = ""
+fires = ["databricks.access-token"]
+
+[[rules.negatives]]
+text = ["dapi", "SHORT"]
+
+[[rules.negatives]]
+text = ["dapi", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzz"]

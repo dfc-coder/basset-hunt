@@ -308,7 +308,7 @@ status = "covered"
 id = "groq"
 name = "Groq"
 group = "ai"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "deepseek"
@@ -320,13 +320,13 @@ status = "pending"
 id = "replicate"
 name = "Replicate"
 group = "ai"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "perplexity"
 name = "Perplexity"
 group = "ai"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "pinecone"
@@ -473,13 +473,13 @@ status = "pending"
 id = "supabase"
 name = "Supabase"
 group = "data"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "planetscale"
 name = "PlanetScale"
 group = "data"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "neon"
@@ -503,7 +503,7 @@ status = "pending"
 id = "databricks"
 name = "Databricks"
 group = "data"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "confluent"
