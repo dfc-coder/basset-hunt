@@ -114,7 +114,7 @@ status = "format-only"
 id = "heroku"
 name = "Heroku"
 group = "cloud"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "vercel"

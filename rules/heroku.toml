@@ -1,0 +1,34 @@
+# Own rules: Heroku OAuth tokens, prefixed with HRKU- since April 2024.
+
+[[rules]]
+id = "heroku.oauth-token"
+provider = "heroku"
+description = "Heroku OAuth access token (HRKU- prefix)"
+source = "https://devcenter.heroku.com/changelog-items/2842"
+informed_by = ["heroku-api-key-v2", "kingfisher.heroku.2"]
+confidence = "high"
+replaces = ["heroku-api-key-v2"]
+waiver = "Heroku documents the token as the HRKU- prefix followed by a UUID, which has a single hexadecimal spelling"
+regex = "\\bHRKU-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b"
+keywords = ["hrku-"]
+
+[[rules.positives]]
+before = "HEROKU_API_KEY="
+secret = ["HRKU-", "57dce771-afad-4c41-", "a8a5-d10b7fbc743c"]
+after = ""
+fires = ["heroku.oauth-token"]
+
+[[rules.positives]]
+before = "Authorization: Bearer "
+secret = ["HRKU-", "9c1e4a07-b3d2-4f58-", "8e6a-2d0b7c5f1a93"]
+after = ""
+fires = ["heroku.oauth-token"]
+
+[[rules.negatives]]
+text = ["HRKU-", "SHORT"]
+
+[[rules.negatives]]
+text = ["HRKU-", "prefixed-oauth-tokens-are-documented-in-the-dev-center-changelog"]
+
+[[rules.negatives]]
+text = ["Bearer ", "57dce771-afad-4c41-a8a5-d10b7fbc743c"]
