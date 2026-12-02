@@ -621,7 +621,9 @@ def git_abort_presence() -> None:
         git(repo, "add", "--", "a.env", "b.txt")
         git(repo, "commit", "-qm", "seed")
         blob = git(repo, "rev-parse", "HEAD:b.txt")
-        (repo / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        loose = repo / ".git" / "objects" / blob[:2] / blob[2:]
+        loose.chmod(0o600)  # Windows keeps Git objects read-only and refuses to delete them
+        loose.unlink()
         run = subprocess.run([BIN, "git", str(repo), "--format", "text"], text=True, capture_output=True, env=ENV)
         assert run.returncode == 2, run.stderr
         assert "Coverage: INCOMPLETE" in run.stdout and "scan stopped early" in run.stdout, run.stdout
