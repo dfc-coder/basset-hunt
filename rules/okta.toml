@@ -1,0 +1,32 @@
+# Own rules: Okta API tokens, anchored on the SSWS scheme or an okta key name.
+
+[[rules]]
+id = "okta.api-token"
+provider = "okta"
+description = "Okta API token (00 followed by 40 URL-safe characters) after SSWS or an okta key name"
+source = "https://developer.okta.com/docs/api/openapi/okta-management/guides/overview"
+informed_by = ["kingfisher.okta.1", "okta-access-token"]
+confidence = "medium"
+replaces = ["okta-access-token"]
+regex = "(?i)\\b(?:ssws\\s+|okta\\w{0,20}(?:token|key)\\w{0,10}[\\s\"\\':=]{1,6})(00[0-9A-Za-z_-]{40})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+entropy = 3.5
+keywords = ["ssws", "okta"]
+
+[[rules.positives]]
+before = "Authorization: SSWS "
+secret = ["00", "Ky_-zio-0l8JQH", "Fq2N8XAaU6z0b5", "9opcCttRaXFy"]
+after = ""
+fires = ["okta.api-token"]
+
+[[rules.positives]]
+before = "OKTA_API_TOKEN="
+secret = ["00", "z-ysi2mHlDDgzS", "ymkfGRAomSMUtO", "vbEl70Ru3zFq"]
+after = ""
+fires = ["okta.api-token"]
+
+[[rules.negatives]]
+text = ["Authorizatio", "n: SSWS ", "00SHORT"]
+
+[[rules.negatives]]
+text = ["API_TOKEN=", "005PXSX7lhyc", "AlcNvXC3No3-", "K0kBLiG_M7vX", "db21jJ"]

@@ -138,7 +138,7 @@ status = "format-only"
 id = "linode"
 name = "Linode"
 group = "cloud"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "hetzner"
@@ -393,7 +393,7 @@ status = "format-only"
 id = "mercado-pago"
 name = "Mercado Pago"
 group = "payments"
-status = "pending"
+status = "format-only"
 
 # messaging
 [[families]]
@@ -558,13 +558,13 @@ status = "format-only"
 id = "segment"
 name = "Segment"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "mixpanel"
 name = "Mixpanel"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "postman"
@@ -600,7 +600,7 @@ status = "format-only"
 id = "okta"
 name = "Okta"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "doppler"
