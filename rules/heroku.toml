@@ -19,7 +19,7 @@ after = ""
 fires = ["heroku.oauth-token"]
 
 [[rules.positives]]
-before = "Authorization: Bearer "
+before = "HEROKU_OAUTH_TOKEN="
 secret = ["HRKU-", "9c1e4a07-b3d2-4f58-", "8e6a-2d0b7c5f1a93"]
 after = ""
 fires = ["heroku.oauth-token"]
