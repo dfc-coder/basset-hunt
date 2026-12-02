@@ -1,0 +1,26 @@
+# Own rules: Buildkite API access tokens.
+
+[[rules]]
+id = "buildkite.access-token"
+provider = "buildkite"
+description = "Buildkite API access token (bkua_ followed by 40 hex characters)"
+source = "https://buildkite.com/docs/platform/security/tokens"
+informed_by = ["kingfisher.buildkite.1"]
+confidence = "medium"
+replaces = ["kingfisher.buildkite.1"]
+waiver = "Buildkite documents the bkua_ prefix for API access tokens; the 40-character body is known from the reference rule"
+regex = "\\bbkua_[0-9a-f]{40}\\b"
+entropy = 3.0
+keywords = ["bkua_"]
+
+[[rules.positives]]
+before = "BUILDKITE_API_TOKEN="
+secret = ["bkua_", "b1113b7e59219b", "365b8c977d7f8d", "c4e15f0c67ca"]
+after = ""
+fires = ["buildkite.access-token"]
+
+[[rules.negatives]]
+text = ["bkua_", "SHORT"]
+
+[[rules.negatives]]
+text = ["bkua_", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzz"]

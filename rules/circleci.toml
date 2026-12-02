@@ -1,0 +1,25 @@
+# Own rules: CircleCI personal API tokens.
+
+[[rules]]
+id = "circleci.personal-token"
+provider = "circleci"
+description = "CircleCI personal API token (CCIPAT_, 22 characters, underscore, 40 hex)"
+source = "https://circleci.com/changelog/new-format-for-api-access-tokens/"
+informed_by = ["kingfisher.circleci.1"]
+confidence = "high"
+replaces = ["kingfisher.circleci.1"]
+waiver = "CircleCI documents the format as CCIPAT_ followed by a base58 identifier, an underscore and 40 hex characters"
+regex = "\\bCCIPAT_[0-9A-Za-z]{22}_[0-9a-f]{40}\\b"
+keywords = ["ccipat_"]
+
+[[rules.positives]]
+before = "CIRCLE_TOKEN="
+secret = ["CCIPAT_", "z7znHIP0OJRuI0", "5yTzm34J_75f94", "5d7f634ef3e508", "ca8ef16c1bdf28", "cc4f982"]
+after = ""
+fires = ["circleci.personal-token"]
+
+[[rules.negatives]]
+text = ["CCIPAT_", "SHORT"]
+
+[[rules.negatives]]
+text = ["CCIPRJ_", "Zxd3z3GE0oQr", "RGJoYbY3Hz_3", "38780a3a3768", "f0f1b0168bbe", "e227f7498fe5", "e82"]

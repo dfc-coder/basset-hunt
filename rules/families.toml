@@ -223,7 +223,7 @@ status = "format-only"
 id = "circleci"
 name = "CircleCI"
 group = "code-ci-packages"
-status = "pending"
+status = "covered"
 
 [[families]]
 id = "travis-ci"
@@ -235,25 +235,25 @@ status = "pending"
 id = "buildkite"
 name = "Buildkite"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "codecov"
 name = "Codecov"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "sonarcloud"
 name = "SonarCloud"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "snyk"
 name = "Snyk"
 group = "code-ci-packages"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "jfrog"

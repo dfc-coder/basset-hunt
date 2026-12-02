@@ -1,0 +1,38 @@
+# Own rules: SonarQube and SonarCloud tokens.
+
+[[rules]]
+id = "sonarqube.token"
+provider = "sonarqube"
+description = "SonarQube or SonarCloud token (squ_, sqp_, sqa_ followed by 40 hex characters)"
+source = "https://docs.sonarsource.com/sonarqube-server/user-guide/managing-tokens"
+informed_by = ["kingfisher.sonarqube.1"]
+confidence = "medium"
+replaces = ["kingfisher.sonarqube.1"]
+waiver = "Single spelling: the format is a fixed prefix and a fixed-length alphanumeric body; it is known from the reference rule and the provider only confirms the prefix"
+regex = "\\bsq[pua]_[0-9a-f]{40}\\b"
+entropy = 3.0
+keywords = ["squ_", "sqp_", "sqa_"]
+
+[[rules.positives]]
+before = "SONAR_TOKEN="
+secret = ["squ_", "8692b0262827a0", "53633d45af699b", "72f5b85add64"]
+after = ""
+fires = ["sonarqube.token"]
+
+[[rules.positives]]
+before = "token="
+secret = ["sqp_", "4d826dd8b22032", "0cac9fce4d1cbc", "3c0ad868f8c8"]
+after = ""
+fires = ["sonarqube.token"]
+
+[[rules.positives]]
+before = "token="
+secret = ["sqa_", "96eea8627bcdcd", "167f745b963f25", "839779f6ccd2"]
+after = ""
+fires = ["sonarqube.token"]
+
+[[rules.negatives]]
+text = ["squ_", "SHORT"]
+
+[[rules.negatives]]
+text = ["sqz_", "5d8020ecc873", "be42c7e18314", "808da2f48e4a", "a5fd"]

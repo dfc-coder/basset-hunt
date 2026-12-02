@@ -1,0 +1,25 @@
+# Own rules: Snyk API tokens, anchored on the word snyk because the token is a bare UUID.
+
+[[rules]]
+id = "snyk.api-token"
+provider = "snyk"
+description = "Snyk API token (UUID) assigned to a snyk token or key name"
+source = "https://docs.snyk.io/developer-tools/snyk-api/authentication-for-api"
+informed_by = ["kingfisher.snyk.1", "spdb-snykkey"]
+confidence = "medium"
+replaces = ["kingfisher.snyk.1"]
+regex = "(?i)\\bsnyk[\\w.-]{0,20}(?:token|key)[\\w.-]{0,10}[\\s\"\\':=]{1,6}([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\b"
+secretGroup = 1
+keywords = ["snyk"]
+
+[[rules.positives]]
+before = "SNYK_TOKEN="
+secret = ["9f5c7b60-681e-", "a94f-86e8-e2bd", "b320712e"]
+after = ""
+fires = ["snyk.api-token"]
+
+[[rules.negatives]]
+text = ["SNYK_TOKEN=", "not-a-uuid-v", "alue"]
+
+[[rules.negatives]]
+text = ["TOKEN=", "5f1607d4-a52", "9-fbcd-9e1d-", "2bb03baa53e5"]

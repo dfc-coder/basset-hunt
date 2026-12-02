@@ -1,0 +1,25 @@
+# Own rules: Codecov upload tokens, anchored on the word codecov because the token is a bare UUID.
+
+[[rules]]
+id = "codecov.upload-token"
+provider = "codecov"
+description = "Codecov upload token (UUID) assigned to a codecov token name"
+source = "https://docs.codecov.com/docs/codecov-tokens"
+informed_by = ["kingfisher.codecov.1", "spdb-codecov-token"]
+confidence = "medium"
+replaces = ["kingfisher.codecov.1"]
+regex = "(?i)\\bcodecov[\\w.-]{0,20}token[\\w.-]{0,5}[\\s\"\\':=]{1,6}([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\b"
+secretGroup = 1
+keywords = ["codecov"]
+
+[[rules.positives]]
+before = "CODECOV_TOKEN="
+secret = ["e50a9155-82b1-", "00ff-0275-e37f", "c1bb9bd6"]
+after = ""
+fires = ["codecov.upload-token"]
+
+[[rules.negatives]]
+text = ["CODECOV_TOKEN=", "not-a-uuid-v", "alue"]
+
+[[rules.negatives]]
+text = ["TOKEN=", "e0256413-b68", "d-5546-bffe-", "4a3bd3f47edd"]
