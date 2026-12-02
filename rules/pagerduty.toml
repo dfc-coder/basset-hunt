@@ -1,0 +1,26 @@
+# Own rules: PagerDuty REST API keys, anchored on the documented Authorization header.
+
+[[rules]]
+id = "pagerduty.api-key"
+provider = "pagerduty"
+description = "PagerDuty API key in an Authorization: Token token= header"
+source = "https://docs.pagerduty.com/developer/authentication"
+informed_by = ["kingfisher.pagerduty.1", "spdb-pagerdutyapikey"]
+confidence = "medium"
+replaces = ["kingfisher.pagerduty.1"]
+regex = "(?i)\\bauthorization[:=\\s]{1,4}token\\s+token=([0-9A-Za-z_+-]{20})\\b"
+secretGroup = 1
+entropy = 3.0
+keywords = ["token="]
+
+[[rules.positives]]
+before = "Authorization: Token token="
+secret = ["qQzm8mEQO9yt6E", "sQDBCb"]
+after = ""
+fires = ["pagerduty.api-key"]
+
+[[rules.negatives]]
+text = ["Authorizatio", "n: Token tok", "en=", "SHORT"]
+
+[[rules.negatives]]
+text = ["token=", "BoFpsuBKN88S", "XHIZrr7m"]

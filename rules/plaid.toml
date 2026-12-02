@@ -1,0 +1,31 @@
+# Own rules: Plaid access and public tokens.
+
+[[rules]]
+id = "plaid.token"
+provider = "plaid"
+description = "Plaid access or public token (access-, public- plus environment and UUID)"
+source = "https://plaid.com/docs/quickstart/"
+informed_by = ["kingfisher.plaid.4", "kingfisher.plaid.5"]
+confidence = "medium"
+replaces = ["kingfisher.plaid.5"]
+waiver = "Plaid shows tokens as a type, an environment and a UUID, which has a single hexadecimal spelling"
+regex = "\\b(?:access|public)-(?:sandbox|development|production)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\b"
+keywords = ["access-", "public-"]
+
+[[rules.positives]]
+before = "\"access_token\": \""
+secret = ["access-production-", "9c1e4a07-b3d2-", "4f58-8e6a-2d0b", "7c5f1a93"]
+after = "\""
+fires = ["plaid.token"]
+
+[[rules.positives]]
+before = "\"public_token\": \""
+secret = ["public-sandbox-", "b7c20e91-a4d8-", "4f36-9e1a-0c7b", "3d2f4685"]
+after = "\""
+fires = ["plaid.token"]
+
+[[rules.negatives]]
+text = ["access-", "sandbox-SHORT"]
+
+[[rules.negatives]]
+text = ["public-", "sandbox-zzzz", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzz"]
