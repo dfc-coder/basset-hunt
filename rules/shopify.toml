@@ -1,0 +1,42 @@
+# Own rules: Shopify access tokens.
+
+[[rules]]
+id = "shopify.access-token"
+provider = "shopify"
+description = "Shopify access token (shpat_, shpca_, shppa_, shpss_)"
+source = "https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens"
+informed_by = ["shopify-access-token", "shopify-custom-access-token", "shopify-private-app-access-token"]
+confidence = "high"
+replaces = ["shopify-access-token", "shopify-custom-access-token", "shopify-private-app-access-token", "shopify-shared-secret"]
+regex = "\\bshp(?:at|ca|pa|ss)_[0-9a-fA-F]{32}\\b"
+keywords = ["shpat_", "shpca_", "shppa_", "shpss_"]
+
+[[rules.positives]]
+before = "X-Shopify-Access-Token: "
+secret = ["shpat_", "5770bb35c7234d", "a512c1a2aed69f", "495b"]
+after = ""
+fires = ["shopify.access-token"]
+
+[[rules.positives]]
+before = "token="
+secret = ["shpca_", "222d738fef197f", "b0addb29780d77", "b738"]
+after = ""
+fires = ["shopify.access-token"]
+
+[[rules.positives]]
+before = "token="
+secret = ["shppa_", "7ba33fb68193ca", "367620a8a6fc6f", "d010"]
+after = ""
+fires = ["shopify.access-token"]
+
+[[rules.positives]]
+before = "secret="
+secret = ["shpss_", "e1c33bb388fce4", "9930de8b956ec2", "dc05"]
+after = ""
+fires = ["shopify.access-token"]
+
+[[rules.negatives]]
+text = ["shpat_", "SHORT"]
+
+[[rules.negatives]]
+text = ["shpat_", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzz"]

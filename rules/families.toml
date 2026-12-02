@@ -387,7 +387,7 @@ status = "pending"
 id = "shopify"
 name = "Shopify"
 group = "payments"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "mercado-pago"
@@ -424,13 +424,13 @@ status = "pending"
 id = "sendgrid"
 name = "SendGrid"
 group = "messaging"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "mailgun"
 name = "Mailgun"
 group = "messaging"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "mailchimp"
@@ -528,7 +528,7 @@ status = "pending"
 id = "sentry"
 name = "Sentry"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "new-relic"
@@ -570,13 +570,13 @@ status = "pending"
 id = "postman"
 name = "Postman"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "linear"
 name = "Linear"
 group = "observability-saas"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "atlassian"

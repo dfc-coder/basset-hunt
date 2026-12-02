@@ -1,0 +1,25 @@
+# Own rules: SendGrid API keys.
+
+[[rules]]
+id = "sendgrid.api-key"
+provider = "sendgrid"
+description = "SendGrid API key (SG. followed by 22 and 43 characters)"
+source = "https://support.sendgrid.com/hc/en-us/articles/44146758703387-Can-I-Use-a-Reduced-Shorter-API-Key-Size-in-SendGrid"
+informed_by = ["sendgrid-api-token", "kingfisher.sendgrid.1"]
+confidence = "high"
+replaces = ["sendgrid-api-token", "kingfisher.sendgrid.1"]
+regex = "\\b(SG\\.[0-9A-Za-z_-]{22}\\.[0-9A-Za-z_-]{43})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+keywords = ["sg."]
+
+[[rules.positives]]
+before = "SENDGRID_API_KEY="
+secret = ["SG.", "UWKQtF_7qPbV9X", "oxspaDyx.uaSMb", "0KDohHXFPcBBT_", "Ch-Etyrc6Zwrpw", "Gc5Wc4KRd1"]
+after = ""
+fires = ["sendgrid.api-key"]
+
+[[rules.negatives]]
+text = ["SG.", "short.value"]
+
+[[rules.negatives]]
+text = ["SG.", "rNgJ6jAo4NJW", "qeOscFZOZ5_A", "c9qLVJW-e6-L", "5AUx1Ce-_Lw8", "9if7fES3mTA5", "Zghzzc"]

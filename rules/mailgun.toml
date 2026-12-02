@@ -1,0 +1,25 @@
+# Own rules: Mailgun private API keys, anchored on the word mailgun because key- alone is too common.
+
+[[rules]]
+id = "mailgun.api-key"
+provider = "mailgun"
+description = "Mailgun private API key (key- followed by 32 hex) near the word mailgun"
+source = "https://documentation.mailgun.com/docs/mailgun/api-reference/mg-auth"
+informed_by = ["mailgun-private-api-token", "kingfisher.mailgun.2"]
+confidence = "medium"
+replaces = ["mailgun-private-api-token", "kingfisher.mailgun.2"]
+regex = "(?i)\\bmailgun\\w{0,24}[\\s\"':=]{1,6}(key-[0-9a-f]{32})\\b"
+secretGroup = 1
+keywords = ["mailgun"]
+
+[[rules.positives]]
+before = "MAILGUN_API_KEY="
+secret = ["key-", "9cf9d50683a806", "20342f446147a5", "886b"]
+after = ""
+fires = ["mailgun.api-key"]
+
+[[rules.negatives]]
+text = ["MAILGUN_API_", "KEY=", "key-SHORT"]
+
+[[rules.negatives]]
+text = ["api_key=", "key-05ce09f2", "854c1cf7c2be", "f122a9c8483e"]
