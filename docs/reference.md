@@ -84,20 +84,24 @@ Git history mode requires a full local clone. It scans regular-file versions rea
 `--verify` and `--inventory` work with the text report: each entry shows the strongest outcome among its occurrences (`active`, `inactive`, `error` or `unsupported`) with its source (`live` or `inventory`), and `not verified` when nothing was requested, which is not the same as `inactive`.
 
 ```text
-Coverage: COMPLETE · 12 documents analyzed
+Coverage: COMPLETE · 16 documents analyzed
 Rules: 21 run (confidence medium or higher; --confidence low runs all)
-3 occurrences in 1 credential · verification not requested (add --verify)
+6 occurrences in 1 credential · verification not requested (add --verify)
 
-1  kingfisher.postgres.1  Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)
+1  database.postgres-uri  Password inside a PostgreSQL connection URI
+   url.credentials  Password in the userinfo part of a URL with any scheme
    Verification  not verified
    In HEAD       yes
    Host          loopback
-   Seen          3 occurrences · 1 file · 3 commits
-   First seen    3996d72  2026-11-02
-   Latest copy   43be18f  2026-11-27
-   Where         compose.yaml:10  (43be18f)
-                 compose.yaml:7  (3504edc)
-                 compose.yaml:4  (3996d72)
+   Seen          6 occurrences · 1 file · 3 commits
+   First seen    289fbdd  2026-11-01
+   Latest copy   997d405  2026-11-03
+   Where         compose.yaml:4  (997d405)
+                 compose.yaml:4  (997d405)
+                 compose.yaml:4  (14a3ef8)
+                 compose.yaml:4  (14a3ef8)
+                 compose.yaml:4  (289fbdd)
+                 +1 more
 ```
 
 Reading it:
@@ -118,7 +122,7 @@ Compatibility: `action.yml`, `.github/workflows/check.yml` and the example `Jenk
 
 Basset's own rules in `rules/*.toml` are compiled into the binary, with keyword routing, entropy checks and allowlists. Each rule names the reference rules it was written from in `informed_by`, and `bench/provenance.py` checks that it was not copied.
 
-Rules have static confidence levels: `high`, `medium` or `low`. Scans run `medium` and `high` rules by default; use `--confidence low` to include every rule, or `--confidence high` to run only high-confidence rules. The broad `generic-api-key` rule is `low`, so it is disabled by default and can add noisy matches when enabled.
+Rules have static confidence levels: `high`, `medium` or `low`. Scans run `medium` and `high` rules by default; use `--confidence low` to include every rule, or `--confidence high` to run only high-confidence rules. The bundled rules are all `medium` or `high`, so `--confidence low` runs the same rules as the default; a `--rules` file can add `low` rules.
 
 `basset rules` reports `catalog_rules` (the full bundled catalog) and `compiled_rules` (rules active at the selected threshold). A binary whose catalog is empty refuses to start. `basset rules --list` prints the full catalog with each rule's confidence, regardless of `--confidence`.
 
@@ -377,6 +381,6 @@ python3 tests/e2e.py target/release/basset
 
 The Python integration suite generates synthetic values and exercises the compiled CLI. `Cargo.lock` is versioned; use `--locked` for reproducible builds, installs and tests. Update the lockfile intentionally when dependencies change.
 
-Original project code is MIT-licensed. The detector library and its bundled rule sources retain their upstream licenses and notices. The optional extended rule pack and HTTP updater are disabled.
+Original project code is MIT-licensed. The detection rules are Basset's own; the catalogs they were written after, and their licenses, are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 
 [Development roadmap (Español)](docs/plan-de-actualizacion.md)

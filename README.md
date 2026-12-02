@@ -74,20 +74,24 @@ printf '%s\n' 'text to check' | basset stdin --name sample.env  # stdin
 In a terminal, `basset` prints an audit report: one entry per distinct credential, with the coverage of the scan first.
 
 ```text
-Coverage: COMPLETE · 12 documents analyzed
+Coverage: COMPLETE · 16 documents analyzed
 Rules: 21 run (confidence medium or higher; --confidence low runs all)
-3 occurrences in 1 credential · verification not requested (add --verify)
+6 occurrences in 1 credential · verification not requested (add --verify)
 
-1  kingfisher.postgres.1  Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)
+1  database.postgres-uri  Password inside a PostgreSQL connection URI
+   url.credentials  Password in the userinfo part of a URL with any scheme
    Verification  not verified
    In HEAD       yes
    Host          loopback
-   Seen          3 occurrences · 1 file · 3 commits
-   First seen    3996d72  2026-11-02
-   Latest copy   43be18f  2026-11-27
-   Where         compose.yaml:10  (43be18f)
-                 compose.yaml:7  (3504edc)
-                 compose.yaml:4  (3996d72)
+   Seen          6 occurrences · 1 file · 3 commits
+   First seen    289fbdd  2026-11-01
+   Latest copy   997d405  2026-11-03
+   Where         compose.yaml:4  (997d405)
+                 compose.yaml:4  (997d405)
+                 compose.yaml:4  (14a3ef8)
+                 compose.yaml:4  (14a3ef8)
+                 compose.yaml:4  (289fbdd)
+                 +1 more
 ```
 
 When stdout is redirected or piped (`basset git . > out.jsonl`), it prints JSON Lines instead: one finding per line, diagnostics on stderr. Choose explicitly with `--format text` or `--format jsonl`; scripts that parse the output should pass `--format jsonl`.
@@ -186,4 +190,4 @@ python3 tests/e2e.py target/release/basset
 
 ## License
 
-MIT for the project code. The detector library and its bundled rule sources keep their upstream licenses and notices.
+MIT for the project code. The detection rules are Basset's own; the catalogs they were written after, and their licenses, are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
