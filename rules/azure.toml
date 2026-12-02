@@ -1,0 +1,29 @@
+# Own rules: Azure Storage account keys. The emulator's published key is public and not reported.
+
+[[rules]]
+id = "azure.storage-account-key"
+provider = "azure"
+description = "Azure Storage account key in an AccountKey= setting (88-character base64)"
+source = "https://learn.microsoft.com/en-us/azure/storage/common/storage-configure-connection-string"
+informed_by = ["kingfisher.azurestorage.2", "kingfisher.azure.1"]
+confidence = "high"
+replaces = ["kingfisher.azurestorage.2"]
+regex = "(?i)\\baccountkey\\s*=\\s*([A-Za-z0-9+/]{86}==)"
+secretGroup = 1
+keywords = ["accountkey"]
+
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ["^Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1"]
+
+[[rules.positives]]
+before = "DefaultEndpointsProtocol=https;AccountName=storagesample;AccountKey="
+secret = ["q3Zr7LkT0mWx", "4YpD8sVn2HcJ", "bF6aGtE1uRoK", "9iXwQ5yMlCz3", "NvB7hSdP0eUj", "A4gTkO2rWxY1", "cZf8nLq6D5sE", "Hb=="]
+after = ";EndpointSuffix=core.windows.net"
+fires = ["azure.storage-account-key"]
+
+[[rules.negatives]]
+text = ["AccountKey=", "short=="]
+
+[[rules.negatives]]
+text = ["AccountKey=", "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=="]

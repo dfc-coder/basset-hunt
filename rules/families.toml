@@ -96,19 +96,19 @@ status = "pending"
 id = "azure"
 name = "Azure"
 group = "cloud"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "digitalocean"
 name = "DigitalOcean"
 group = "cloud"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "cloudflare"
 name = "Cloudflare"
 group = "cloud"
-status = "pending"
+status = "format-only"
 
 [[families]]
 id = "heroku"
