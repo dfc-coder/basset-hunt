@@ -1,0 +1,37 @@
+# Third-party notices
+
+Basset's detection rules in `rules/*.toml` were written by the Basset authors. Before writing them, the
+authors read rules from the open-source catalogs below to understand what each one detects, its format and
+the false positives it avoids. No regular expression, description or example was copied: every Basset rule
+names the reference rules it was written after in its `informed_by` field, and `bench/provenance.py` checks
+the rules against stored SHA-256 digests of those catalogs. That check finds equal regexes, structures or
+descriptions. It does not find a paraphrase. The catalogs themselves are not distributed with Basset.
+
+Token formats (prefixes, lengths, alphabets) come from each provider's public documentation, cited in the
+`source` field of the rule.
+
+## Gitleaks
+
+- Project: https://github.com/gitleaks/gitleaks
+- License: MIT. Copyright (c) 2019 Zachary Rice
+- Rules consulted: `aws-access-token`, `gcp-api-key`, `github-app-token`, `github-fine-grained-pat`, `github-oauth`, `github-pat`, `github-refresh-token`, `npm-access-token`, `openai-api-key`, `private-key`, `slack-bot-token`, `stripe-access-token`
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+> documentation files (the "Software"), to deal in the Software without restriction, including without
+> limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the
+> Software, and to permit persons to whom the Software is furnished to do so, subject to the following
+> conditions: The above copyright notice and this permission notice shall be included in all copies or
+> substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
+
+## Kingfisher
+
+- Project: https://github.com/mongodb/kingfisher
+- License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
+- Rules consulted: `kingfisher.github.1`, `kingfisher.github.5`, `kingfisher.github.6`, `kingfisher.mongodb.1`, `kingfisher.mysql.1`, `kingfisher.openai.1`, `kingfisher.postgres.1`, `kingfisher.redis.1`, `kingfisher.slack.1`, `kingfisher.uri.1`
+
+## Secrets Patterns DB
+
+- Project: https://github.com/mazen160/secrets-patterns-db, by Mazin Ahmed
+- License: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/.
+  Its README states that the TruffleHog data in the database is licensed under the AGPL.
+- Rules consulted: `spdb-aws-1`, `spdb-aws-secret-access-key`, `spdb-aws-secret-key`, `spdb-github-2`, `spdb-google-api-key`, `spdb-npm-token-1`, `spdb-slack`, `spdb-stripe-restricted-api-key`, `spdb-stripe-secret-key`, `spdb-uri`
