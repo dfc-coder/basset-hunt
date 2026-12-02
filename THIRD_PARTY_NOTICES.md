@@ -14,7 +14,7 @@ Token formats (prefixes, lengths, alphabets) come from each provider's public do
 
 - Project: https://github.com/gitleaks/gitleaks
 - License: MIT. Copyright (c) 2019 Zachary Rice
-- Rules consulted: `aws-access-token`, `gcp-api-key`, `github-app-token`, `github-fine-grained-pat`, `github-oauth`, `github-pat`, `github-refresh-token`, `npm-access-token`, `openai-api-key`, `private-key`, `slack-bot-token`, `stripe-access-token`
+- Rules consulted: `aws-access-token`, `cloudflare-api-key`, `digitalocean-access-token`, `digitalocean-pat`, `digitalocean-refresh-token`, `gcp-api-key`, `github-app-token`, `github-fine-grained-pat`, `github-oauth`, `github-pat`, `github-refresh-token`, `heroku-api-key-v2`, `npm-access-token`, `openai-api-key`, `private-key`, `slack-bot-token`, `stripe-access-token`
 
 > Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
 > documentation files (the "Software"), to deal in the Software without restriction, including without
@@ -27,11 +27,11 @@ Token formats (prefixes, lengths, alphabets) come from each provider's public do
 
 - Project: https://github.com/mongodb/kingfisher
 - License: Apache License 2.0, https://www.apache.org/licenses/LICENSE-2.0
-- Rules consulted: `kingfisher.github.1`, `kingfisher.github.5`, `kingfisher.github.6`, `kingfisher.mongodb.1`, `kingfisher.mysql.1`, `kingfisher.openai.1`, `kingfisher.postgres.1`, `kingfisher.redis.1`, `kingfisher.slack.1`, `kingfisher.uri.1`
+- Rules consulted: `kingfisher.azure.1`, `kingfisher.azurestorage.2`, `kingfisher.cloudflare.3`, `kingfisher.github.1`, `kingfisher.github.5`, `kingfisher.github.6`, `kingfisher.heroku.2`, `kingfisher.mongodb.1`, `kingfisher.mysql.1`, `kingfisher.openai.1`, `kingfisher.postgres.1`, `kingfisher.redis.1`, `kingfisher.slack.1`, `kingfisher.uri.1`
 
 ## Secrets Patterns DB
 
 - Project: https://github.com/mazen160/secrets-patterns-db, by Mazin Ahmed
 - License: Creative Commons Attribution 4.0 International, https://creativecommons.org/licenses/by/4.0/.
   Its README states that the TruffleHog data in the database is licensed under the AGPL.
-- Rules consulted: `spdb-aws-1`, `spdb-aws-secret-access-key`, `spdb-aws-secret-key`, `spdb-github-2`, `spdb-google-api-key`, `spdb-npm-token-1`, `spdb-slack`, `spdb-stripe-restricted-api-key`, `spdb-stripe-secret-key`, `spdb-uri`
+- Rules consulted: `spdb-aws-1`, `spdb-aws-secret-access-key`, `spdb-aws-secret-key`, `spdb-digitaloceantoken`, `spdb-github-2`, `spdb-google-api-key`, `spdb-npm-token-1`, `spdb-slack`, `spdb-stripe-restricted-api-key`, `spdb-stripe-secret-key`, `spdb-uri`
