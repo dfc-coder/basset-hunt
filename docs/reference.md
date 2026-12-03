@@ -11,7 +11,7 @@ Pick one. Every release ships a SHA-256 file per archive; verify it before runni
 **Binary** (Linux, macOS and Windows, on x86_64 and arm64 except Windows):
 
 ```bash
-VERSION=v1.0.2
+VERSION=v2.0.0-rc.1
 TARGET=x86_64-unknown-linux-gnu   # also aarch64-unknown-linux-gnu, x86_64-apple-darwin, aarch64-apple-darwin
 NAME=basset-${VERSION#v}-$TARGET
 curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz
@@ -36,7 +36,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: dfc-coder/basset-hunt@v1.0.2
+      - uses: dfc-coder/basset-hunt@v2.0.0-rc.1
         with:
           baseline: .basset-baseline.json   # optional
 ```
@@ -48,7 +48,7 @@ The Action downloads the release named by `version` (it defaults to the Action's
 ```yaml
 repos:
   - repo: https://github.com/dfc-coder/basset-hunt
-    rev: v1.0.2
+    rev: v2.0.0-rc.1
     hooks:
       - id: basset
 ```
@@ -343,6 +343,8 @@ repos:
 ```
 
 An installable Rust hook manifest is also included for a versioned repository.
+
+Without the pre-commit framework, `basset install-hook [REPO]` writes `.git/hooks/pre-commit` (or the directory named by `core.hooksPath`) with a script that runs `basset staged .` using the binary that installed it, then `basset` from `PATH`. If neither exists the hook blocks the commit; `git commit --no-verify` skips it. A pre-commit hook that Basset did not write is never replaced (exit 2); running the command again over its own hook is safe. Scan options such as `--verify` are rejected. There is no uninstall command: delete the file.
 
 ```bash
 ENGINE=podman   # or docker
