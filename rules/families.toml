@@ -473,8 +473,7 @@ reason = "Microsoft retired connector incoming webhooks in May 2026 and publishe
 id = "mongodb-atlas"
 name = "MongoDB Atlas"
 group = "data"
-status = "omitted"
-reason = "Atlas documents only the mdb_sa_sk_ service account prefix, with no length, and no reference rule informed one."
+status = "format-only"
 
 [[families]]
 id = "upstash"
