@@ -353,6 +353,17 @@ $ENGINE run --rm --network=none --read-only --user "$(id -u):$(id -g)" \
 
 The `Containerfile` follows the OCI image format and builds the same with Podman, Buildah and Docker (`-f Containerfile`). For rootless Podman use `--userns=keep-id` with the user option to preserve host ownership. The runtime requires read access to the mounted files. On a host with SELinux enforcing (Fedora, RHEL) the mount is denied and Git reports "not a git repository"; add `--security-opt label=disable` to the run command for a read-only scan, or `:z` to the volume if you accept relabeling the directory.
 
+### Review a pull-request artifact
+
+For a pull-request run with a base/head range, download and extract the `basset-sarif` artifact from its GitHub Actions run. Install the optional terminal tools `jq` and `gum` (for example, `brew install jq gum`), then open the extracted report from any directory:
+
+```bash
+cd /path/to/extracted-artifact
+basset view basset.sarif
+```
+
+The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 results. Its `Complete`, `Incomplete` or `Unknown` label describes the scan status recorded in the report; the viewer exits 0 when you close it, which does not mean the scan was clean. `Not verified` means no credential check was recorded, not that a credential is inactive. A push without a base/head range produces JSONL instead and does not create this artifact.
+
 ## Benchmark
 
 `bench/run.py` reports `internal-regression` results on a seeded synthetic corpus written by this project. It exercises plain files, encoded and archived data, and Git history, with remote verification disabled. Scores from this corpus are not independent evidence of detection quality, either on real code or relative to another scanner. The legacy `bench/gate.py` checks are unchanged during the transition. See [benchmark instructions](../bench/README.md) for reproduction and separate evaluation of the published release.
