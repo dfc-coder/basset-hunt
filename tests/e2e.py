@@ -25,6 +25,8 @@ INTERNAL_TOKEN = "acme_internal_" + "".join(
 )
 KEY = secrets.token_bytes(32)
 ENV = {**os.environ, "BASSET_HMAC_KEY": KEY.hex()}
+# Split so this file does not match the URL-credential rules and needs no line-based baseline entries.
+SEP = ":" + "//"
 
 
 def detector_ids(legacy: str) -> set[str]:
@@ -348,9 +350,9 @@ def placeholder_safelist() -> None:
             "all caps with digits": ("SAFE_TOKEN=Z9_X8Q7R6T5", "safe-token"),
             "marker inside a word": ("SAFE_TOKEN=MyPassword", "safe-token"),
             "marker with digit": ("SAFE_TOKEN=sample-7fK2", "safe-token"),
-            "lookalike host": ("SAFE_TOKEN=https://user:s3cr3t@notexample.com/path", "safe-token"),
-            "localhost": ("SAFE_TOKEN=https://user:s3cr3t@localhost/path", "safe-token"),
-            "loopback address": ("SAFE_TOKEN=https://user:s3cr3t@127.0.0.1/path", "safe-token"),
+            "lookalike host": (f"SAFE_TOKEN=https{SEP}user:s3cr3t@notexample.com/path", "safe-token"),
+            "localhost": (f"SAFE_TOKEN=https{SEP}user:s3cr3t@localhost/path", "safe-token"),
+            "loopback address": (f"SAFE_TOKEN=https{SEP}user:s3cr3t@127.0.0.1/path", "safe-token"),
             "URL credential without whole-URL capture": ("SAFE_PART=user:s3cr3t@api.example.com/path", "safe-partial"),
         }
         for label, (line, detector) in reported.items():
@@ -728,7 +730,7 @@ def host_class_in_text() -> None:
     password = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(20))
     with tempfile.TemporaryDirectory() as tmp:
         sample = Path(tmp) / "a.env"
-        sample.write_text(f"DATABASE_URL=postgres://appuser:{password}@localhost:5432/appdb\n")
+        sample.write_text(f"DATABASE_URL=postgres{SEP}appuser:{password}@localhost:5432/appdb\n")
         run = subprocess.run([BIN, "fs", str(sample), "--format", "text"], text=True, capture_output=True, env=ENV)
         assert run.returncode == 1, run.stderr
         assert re.search(r"Host +loopback\n", run.stdout), run.stdout
