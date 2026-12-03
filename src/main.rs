@@ -4,6 +4,7 @@ mod decode;
 mod detect;
 mod evidence;
 mod git;
+mod hook;
 #[cfg(test)]
 mod fuzz_util;
 mod inputs;
@@ -107,6 +108,8 @@ enum Source {
     Rules { #[arg(long)] list: bool },
     /// Review a local Basset SARIF report in the terminal.
     View { file: PathBuf },
+    /// Install a Git pre-commit hook that blocks commits staging a credential.
+    InstallHook { #[arg(default_value = ".")] repo: PathBuf },
     /// HMAC the exact bytes of an owner-managed value received on stdin.
     Fingerprint,
 }
@@ -493,17 +496,22 @@ fn check_format(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
 fn run() -> Result<u8> {
     let matches = Cli::command().get_matches();
     let cli = Cli::from_arg_matches(&matches)?;
-    if let Source::View { file } = &cli.command {
+    if matches!(cli.command, Source::View { .. } | Source::InstallHook { .. }) {
         const SCAN_OPTIONS: [&str; 13] = [
             "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
             "only_verified", "verify", "max_bytes", "max_decode_depth", "max_archive_depth",
             "rules", "confidence", "format",
         ];
+        let name = if matches!(cli.command, Source::View { .. }) { "view" } else { "install-hook" };
         ensure!(
             !SCAN_OPTIONS.iter().any(|id| matches.value_source(id) == Some(ValueSource::CommandLine)),
-            "scan-only options cannot be used with basset view"
+            "scan-only options cannot be used with basset {name}"
         );
-        view::run(file)?;
+        match &cli.command {
+            Source::View { file } => view::run(file)?,
+            Source::InstallHook { repo } => println!("installed the pre-commit hook at {}", hook::install(repo)?.display()),
+            _ => unreachable!("only these two commands reach here"),
+        }
         return Ok(0);
     }
     check_format(&cli, &matches)?;

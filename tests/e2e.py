@@ -412,6 +412,43 @@ def view_dispatch() -> None:
     assert scan_without_view_tools.returncode == 0 and not scan_without_view_tools.stdout
 
 
+def install_hook() -> None:
+    def install(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([BIN, *args], text=True, capture_output=True, env=ENV)
+
+    def commit(repo: Path, message: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["git", "-C", repo, "commit", "-qm", message], text=True, capture_output=True, env=ENV)
+
+    with tempfile.TemporaryDirectory() as temp:
+        repo = Path(temp) / "repo"
+        repo.mkdir()
+        init_repo(repo)
+        installed = install("install-hook", str(repo))
+        assert installed.returncode == 0, installed.stderr
+        hook = repo / ".git" / "hooks" / "pre-commit"
+        assert os.name == "nt" or os.access(hook, os.X_OK)
+        leak = repo / "deploy.env"
+        leak.write_text(f"GITHUB_TOKEN={TOKEN}\n")
+        git(repo, "add", "--", leak.name)
+        blocked = commit(repo, "leak")
+        assert blocked.returncode != 0 and TOKEN not in blocked.stdout + blocked.stderr
+        git(repo, "rm", "-qf", "--", leak.name)
+        commit_file(repo, "notes.txt", "clean")
+        assert install("install-hook", str(repo)).returncode == 0, "installing twice must work"
+
+        foreign = Path(temp) / "foreign"
+        foreign.mkdir()
+        init_repo(foreign)
+        own = foreign / ".git" / "hooks" / "pre-commit"
+        own.parent.mkdir(exist_ok=True)
+        own.write_text("#!/bin/sh\necho mine\n")
+        refused = install("install-hook", str(foreign))
+        assert refused.returncode == 2 and "already exists" in refused.stderr, refused.stderr
+        assert own.read_text() == "#!/bin/sh\necho mine\n"
+        option = install("--verify", "install-hook", str(foreign))
+        assert option.returncode == 2 and "scan-only options" in option.stderr, option.stderr
+
+
 def format_option() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         sample = Path(tmp) / "sample.env"
@@ -1678,6 +1715,7 @@ def main() -> None:
     offline_without_verify()
     verify_flag()
     placeholder_safelist()
+    install_hook()
     print("CLI integration checks passed")
 
 

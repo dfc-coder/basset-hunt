@@ -9,7 +9,7 @@ use anyhow::{Context, Result, ensure};
 
 use crate::{Audit, Location};
 
-fn git(repo: &Path) -> Command {
+pub(crate) fn git(repo: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(repo).args(["--no-pager", "--no-replace-objects"])
         .env("GIT_LITERAL_PATHSPECS", "1")
