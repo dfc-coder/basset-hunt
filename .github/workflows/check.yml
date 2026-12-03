@@ -39,6 +39,7 @@ jobs:
       - run: python3 bench/eval_sources.py
       - run: python3 tests/test_action.py
       - run: python3 tests/e2e.py target/release/basset
+      - run: python3 tests/test_confidence_recall.py target/release/basset
       - run: python3 tests/fuzz_cli.py target/release/basset 40
       - name: Scan pull request range
         if: github.event_name == 'pull_request'
