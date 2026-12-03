@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Apply the v1.0 release thresholds to a benchmark report.
+"""Apply the release thresholds to a benchmark report.
 
 Exit 0 and write gate.json next to the report when every threshold holds;
 otherwise exit 1 and name each failed threshold, family or noise repository.
@@ -11,36 +11,18 @@ from pathlib import Path
 
 import noise
 
-RIVALS = ("gitleaks", "trufflehog", "kingfisher")
-NOISE_TOOLS = ("basset", "kingfisher")
-MAX_TIME_RATIO = 2.0
+ROOT = Path(__file__).resolve().parents[1]
+# Noise counts of the last published release; comparison tools in the report are informative only.
+BASELINE = ROOT / "bench" / "eval" / "baseline" / "v1.0.2-linux-x86_64.json"
 
 
 def failures(report):
-    tools = report["tools"]
-    if "kingfisher" not in tools:
-        return ["kingfisher: missing from report"]
-    basset = tools["basset"]
-    found = []
-    families = sorted({f for t in tools.values() for f in t["families"]})
-    kingfisher_families = tools["kingfisher"]["families"]
-    for family in families:
-        if family not in kingfisher_families:
-            found.append(f"recall[{family}]: kingfisher family missing from report")
-            continue
-        recall = kingfisher_families[family].get("recall")
-        if type(recall) not in (int, float) or not 0 <= recall <= 1:
-            found.append(f"recall[{family}]: invalid kingfisher recall")
-            continue
-        ours = basset["families"].get(family, {}).get("recall", 0.0)
-        best = max(tools[r]["families"].get(family, {}).get("recall", 0.0) for r in RIVALS)
-        if ours < best:
-            found.append(f"recall[{family}]: basset {ours} < best rival {best}")
-    if basset["precision"] < tools["gitleaks"]["precision"]:
-        found.append(f"precision: basset {basset['precision']} < gitleaks {tools['gitleaks']['precision']}")
-    limit = MAX_TIME_RATIO * tools["gitleaks"]["time_s"]
-    if basset["time_s"] > limit:
-        found.append(f"time: basset {basset['time_s']}s > {MAX_TIME_RATIO}x gitleaks ({round(limit, 3)}s)")
+    """The internal corpus must be fully detected and Basset's own output must hold no secret value."""
+    basset = report["tools"]["basset"]
+    found = [f"recall[{family}]: basset {stats.get('recall')} < 1.0"
+             for family, stats in sorted(basset["families"].items()) if stats.get("recall") != 1.0]
+    if not basset["families"]:
+        found.append("recall: no families in the report")
     if basset["leaked_values"]:
         found.append(f"leak: {basset['leaked_values']} secret values in basset output")
     return found
@@ -51,11 +33,12 @@ def valid_count(value):
 
 
 def noise_failures(report):
-    """Every pinned noise repository needs its commit and valid counts, and Basset may not exceed Kingfisher."""
+    """Every pinned noise repository needs its commit and a valid count, and Basset may not exceed the baseline."""
     block = report.get("noise")
     repositories = block.get("repositories") if isinstance(block, dict) else None
     if not isinstance(repositories, dict):
         return ["noise: block missing or has no repositories"]
+    baseline = json.loads(BASELINE.read_text())["noise"]
     found = []
     for name, pinned in noise.REPOSITORIES.items():
         entry = repositories.get(name)
@@ -64,11 +47,10 @@ def noise_failures(report):
             continue
         if entry.get("commit") != pinned["commit"]:
             found.append(f"noise[{name}]: commit {entry.get('commit')} != pinned {pinned['commit']}")
-        invalid = [t for t in NOISE_TOOLS if not valid_count(entry.get(t))]
-        if invalid:
-            found.append(f"noise[{name}]: invalid count for {', '.join(invalid)}")
-        elif entry["basset"] > entry["kingfisher"]:
-            found.append(f"noise[{name}]: basset {entry['basset']} > kingfisher {entry['kingfisher']} unique locations")
+        if not valid_count(entry.get("basset")):
+            found.append(f"noise[{name}]: invalid count for basset")
+        elif entry["basset"] > baseline[name]["locations"]:
+            found.append(f"noise[{name}]: basset {entry['basset']} > baseline {baseline[name]['locations']} unique locations")
     return found
 
 

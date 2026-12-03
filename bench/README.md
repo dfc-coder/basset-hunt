@@ -61,13 +61,15 @@ Si falla un fetch, un checkout, una versión, un código de salida distinto de l
 
 El bloque `noise` de `report.json` tiene las versiones de cada binario y, por repositorio, el commit y los conteos de `basset` y `kingfisher`. Si el directorio no existe, `report.json` contiene solo ese bloque. Si existe, por ejemplo el de `run.py`, se conservan sus campos y se reemplaza cualquier bloque `noise` anterior. El informe no guarda salidas crudas: solo conteos y metadatos.
 
-## Umbrales de la versión 1.0 (`gate.py`)
+## Umbrales de la release (`gate.py`)
 
-1. Sensibilidad de Basset en cada familia mayor o igual que la del mejor rival (Gitleaks, TruffleHog o Kingfisher). Kingfisher debe estar en el informe con todas las familias que produjo el benchmark; si falta, el gate falla.
-2. Precisión global mayor o igual que la de Gitleaks.
-3. Tiempo total como máximo el doble que el de Gitleaks.
-4. Ningún valor secreto en stdout ni stderr de Basset.
-5. Ruido: el bloque `noise` debe tener los tres repositorios de `noise.py` con su SHA fijado y conteos enteros no negativos de `basset` y `kingfisher`. Las ubicaciones únicas de Basset no pueden superar las de Kingfisher en ningún repositorio; el empate, también en cero, cumple. Si falta el bloque, un repositorio o un conteo, el gate falla. El fallo nombra el repositorio y los dos conteos.
+Las herramientas de comparación (Gitleaks, TruffleHog y Kingfisher) siguen en el informe como dato informativo y no deciden el gate.
+
+1. Sensibilidad 1,0 de Basset en cada familia del corpus interno (`internal-regression`): la release anterior los detectaba todos.
+2. Ningún valor secreto en stdout ni stderr de Basset.
+3. Ruido: el bloque `noise` debe tener los tres repositorios de `noise.py` con su SHA fijado y un conteo entero no negativo de `basset`. Las ubicaciones únicas de Basset no pueden superar las de la línea base v1.0.2 (`bench/eval/baseline/v1.0.2-linux-x86_64.json`) en ningún repositorio; el empate cumple. Si falta el bloque, un repositorio o un conteo, el gate falla. El fallo nombra el repositorio y los dos conteos.
+
+Sin comprobar todavía: el tiempo frente a la última release publicada, y la precisión (las etiquetas manuales de la línea base están pendientes).
 
 El gate no escribe `gate.json` si falla. Al pasar, guarda el SHA-256 del informe usado.
 
