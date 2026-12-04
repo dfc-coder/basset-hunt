@@ -7,6 +7,11 @@ use anyhow::{Context, Result};
 
 use super::{Entry, escape, location_text, seen, verification_text};
 
+/// The policy every report response carries: scripts and external loads are forbidden.
+pub(crate) const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'";
+/// The marker that identifies a Basset HTML report.
+pub(crate) const GENERATOR: &str = "<meta name=\"generator\" content=\"basset-report\">";
+
 /// Escapes text from scanned content for an HTML text node or a quoted attribute.
 pub(crate) fn esc(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -67,9 +72,8 @@ pub(crate) fn document(header: &str, entries: &[&Entry]) -> String {
         .collect();
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
-         <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n\
-         <meta name=\"generator\" content=\"basset-report\">\n<title>Basset report</title>\n\
-         </head>\n<body>\n<h1>Basset report</h1>\n<pre>{}</pre>\n{cards}</body>\n</html>\n",
+         <meta http-equiv=\"Content-Security-Policy\" content=\"{CSP}\">\n{GENERATOR}\n\
+         <title>Basset report</title>\n</head>\n<body>\n<h1>Basset report</h1>\n<pre>{}</pre>\n{cards}</body>\n</html>\n",
         esc(header)
     )
 }

@@ -11,6 +11,7 @@ mod inputs;
 mod report;
 mod safelist;
 mod sarif;
+mod serve;
 mod verify;
 mod view;
 
@@ -111,6 +112,8 @@ enum Source {
     Rules { #[arg(long)] list: bool },
     /// Review a local Basset SARIF report in the terminal.
     View { file: PathBuf },
+    /// Serve one HTML report on 127.0.0.1 until interrupted.
+    Serve { file: PathBuf, #[arg(long)] port: Option<u16> },
     /// Install a Git pre-commit hook that blocks commits staging a credential.
     InstallHook { #[arg(default_value = ".")] repo: PathBuf },
     /// HMAC the exact bytes of an owner-managed value received on stdin.
@@ -515,21 +518,26 @@ fn check_format(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
 fn run() -> Result<u8> {
     let matches = Cli::command().get_matches();
     let cli = Cli::from_arg_matches(&matches)?;
-    if matches!(cli.command, Source::View { .. } | Source::InstallHook { .. }) {
+    if matches!(cli.command, Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }) {
         const SCAN_OPTIONS: [&str; 14] = [
             "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
             "only_verified", "verify", "max_bytes", "max_decode_depth", "max_archive_depth",
             "rules", "confidence", "format", "output",
         ];
-        let name = if matches!(cli.command, Source::View { .. }) { "view" } else { "install-hook" };
+        let name = match cli.command {
+            Source::View { .. } => "view",
+            Source::Serve { .. } => "serve",
+            _ => "install-hook",
+        };
         ensure!(
             !SCAN_OPTIONS.iter().any(|id| matches.value_source(id) == Some(ValueSource::CommandLine)),
             "scan-only options cannot be used with basset {name}"
         );
         match &cli.command {
             Source::View { file } => view::run(file)?,
+            Source::Serve { file, port } => serve::run(file, *port)?,
             Source::InstallHook { repo } => println!("installed the pre-commit hook at {}", hook::install(repo)?.display()),
-            _ => unreachable!("only these two commands reach here"),
+            _ => unreachable!("only these commands reach here"),
         }
         return Ok(0);
     }
