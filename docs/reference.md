@@ -395,7 +395,7 @@ The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 resu
 
 ## Benchmark
 
-`bench/run.py` reports `internal-regression` results on a seeded synthetic corpus written by this project. It exercises plain files, encoded and archived data, and Git history, with remote verification disabled. Scores from this corpus are not independent evidence of detection quality, either on real code or relative to another scanner. The legacy `bench/gate.py` checks are unchanged during the transition. See [benchmark instructions](../bench/README.md) for reproduction and separate evaluation of the published release.
+`bench/run.py` runs only Basset, without remote verification, on a seeded synthetic corpus (`internal-regression`) covering plain files, encoded and archived data, and Git history. The release gate checks this corpus, the pinned noise baseline, and that Basset does not print secret values. Synthetic scores are not evidence of accuracy on real code. See [benchmark instructions](../bench/README.md) for reproduction and independent evaluation.
 
 ## Known limitations
 

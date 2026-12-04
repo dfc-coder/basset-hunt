@@ -22,17 +22,14 @@ def tool(recall, time_s=0.1, leaked=0):
 
 
 def noise_block(extra=0):
-    repositories = {name: {"commit": spec["commit"], "basset": BASELINE[name]["locations"] + extra, "kingfisher": 0}
+    repositories = {name: {"commit": spec["commit"], "basset": BASELINE[name]["locations"] + extra}
                     for name, spec in noise.REPOSITORIES.items()}
-    return {"versions": {"basset": "1.0.2", "kingfisher": "2.20.0"}, "repositories": repositories}
+    return {"versions": {"basset": "1.0.2"}, "repositories": repositories}
 
 
-def report(basset=None, rivals=None):
+def report(basset=None):
     basset = basset or tool({"token": 1.0, "api-key": 1.0})
-    rivals = rivals or tool({"token": 1.0, "api-key": 1.0})
-    return {"corpus": "internal-regression",
-            "tools": {"basset": basset, "gitleaks": rivals, "trufflehog": rivals, "kingfisher": rivals},
-            "noise": noise_block()}
+    return {"corpus": "internal-regression", "tools": {"basset": basset}, "noise": noise_block()}
 
 
 class GateTests(unittest.TestCase):
@@ -44,9 +41,8 @@ class GateTests(unittest.TestCase):
             gate_file = Path(tmp) / "gate.json"
             return result, json.loads(gate_file.read_text()) if gate_file.exists() else None
 
-    def test_pass_records_report_whatever_the_rivals_do(self) -> None:
-        data = report(rivals=tool({"token": 1.0, "api-key": 1.0}, time_s=0.001))
-        del data["tools"]["kingfisher"]
+    def test_pass_records_basset_report(self) -> None:
+        data = report()
         result, record = self.run_gate(data)
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertTrue(record["passed"])
