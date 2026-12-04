@@ -979,6 +979,30 @@ def coverage_scope() -> None:
             assert "No credentials found" not in run.stdout, run.stdout
 
 
+def html_write_failure_leaves_no_file() -> None:
+    """A write that fails midway must exit 2 and leave no partial report behind."""
+    if os.name != "posix":
+        return
+    import resource
+    import signal
+
+    def small_file_limit() -> None:
+        # Ignore SIGXFSZ so the write fails with EFBIG instead of killing the process.
+        resource.setrlimit(resource.RLIMIT_FSIZE, (300, 300))
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        sample = Path(tmp) / "sample.env"
+        sample.write_text(f"TOKEN={TOKEN}\n")
+        report = Path(tmp) / "report.html"
+        run = subprocess.run(
+            [BIN, "fs", str(sample), "--format", "html", "--output", str(report)],
+            text=True, capture_output=True, env=ENV, preexec_fn=small_file_limit,
+        )
+        assert run.returncode == 2 and not report.exists(), (run.returncode, report.exists(), run.stderr)
+        assert_no_fragment(run.stderr, TOKEN)
+
+
 def serve_refuses_fifo() -> None:
     """A named pipe must be refused with exit 2, not opened: opening it would wait for a writer."""
     if not hasattr(os, "mkfifo"):
@@ -1001,6 +1025,7 @@ def main() -> None:
     html_cards()
     html_verification_and_head()
     serve_refuses_fifo()
+    html_write_failure_leaves_no_file()
     coverage_header()
     report_locations()
     git_presence_and_dates()
