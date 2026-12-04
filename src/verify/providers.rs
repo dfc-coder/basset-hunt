@@ -148,8 +148,50 @@ impl Verifier for GitHub {
             },
             None => Group { kind: "token scopes", state: GroupState::NotDetermined, names: Vec::new() },
         };
-        Some(Radius { account: Some(login), groups: vec![scope_group] })
+        let repositories = self.repositories(&headers);
+        Some(Radius { account: Some(login), groups: vec![scope_group, repositories] })
     }
+}
+
+/// Repositories the token can reach, five pages at most, each with its highest permission.
+const REPO_PAGES: u32 = 5;
+const REPO_PAGE_SIZE: usize = 100;
+const REPO_NAMES: usize = 100;
+const PERMISSIONS: [&str; 5] = ["admin", "maintain", "push", "triage", "pull"];
+
+impl GitHub {
+    fn repositories(&self, headers: &[(&str, &str)]) -> Group {
+        let undetermined = Group { kind: "repositories", state: GroupState::NotDetermined, names: Vec::new() };
+        let mut names = Vec::new();
+        let mut full_last_page = false;
+        for page in 1..=REPO_PAGES {
+            let url = format!("{}/user/repos?per_page={REPO_PAGE_SIZE}&page={page}", self.base);
+            let Some(response) = self.http.get_limited(&url, headers, 1024 * 1024) else { return undetermined };
+            if response.status != 200 {
+                return undetermined;
+            }
+            let Ok(items) = serde_json::from_slice::<Vec<serde_json::Value>>(&response.body) else {
+                return undetermined;
+            };
+            names.extend(items.iter().filter_map(repository_line));
+            full_last_page = items.len() == REPO_PAGE_SIZE;
+            if !full_last_page {
+                break;
+            }
+        }
+        // More names than we keep, or a full last page that may have more behind it.
+        let state = if names.len() > REPO_NAMES || full_last_page { GroupState::Truncated } else { GroupState::Listed };
+        names.truncate(REPO_NAMES);
+        Group { kind: "repositories", state, names }
+    }
+}
+
+/// `owner/name (permission)` for one listed repository, or `None` when it names no permission.
+fn repository_line(item: &serde_json::Value) -> Option<String> {
+    let name = item.get("full_name")?.as_str()?;
+    let permissions = item.get("permissions")?;
+    let level = PERMISSIONS.iter().find(|level| permissions.get(**level).and_then(|value| value.as_bool()) == Some(true))?;
+    Some(format!("{name} ({level})"))
 }
 
 pub(super) fn github(http: &Rc<Http>, base: &str) -> GitHub {
@@ -324,6 +366,30 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn github_radius_lists_account_scopes_and_repositories_or_marks_them_undetermined() {
+        let repos = r#"[
+            {"full_name":"octo/a","permissions":{"admin":false,"maintain":false,"push":true,"triage":true,"pull":true}},
+            {"full_name":"octo/b","permissions":{"admin":true,"maintain":true,"push":true,"triage":true,"pull":true}},
+            {"full_name":"org/c","permissions":{"admin":false,"maintain":false,"push":false,"triage":false,"pull":true}}
+        ]"#;
+        let server = Server::start(vec![
+            Reply::new(200, r#"{"login":"octo"}"#).header("X-OAuth-Scopes", "repo, read:org"),
+            Reply::new(200, repos),
+        ]);
+        let candidate = Candidate { secret: SECRET.as_bytes(), document: b"" };
+        let radius = github(&Rc::new(Http::new()), &server.base).radius(&candidate).expect("a radius");
+        assert_eq!(radius.account.as_deref(), Some("octo"));
+        assert_eq!(radius.groups[0].names, ["repo", "read:org"]);
+        assert_eq!(radius.groups[1].names, ["octo/a (push)", "octo/b (admin)", "org/c (pull)"]);
+
+        let denied = Server::start(vec![Reply::new(200, r#"{"login":"octo"}"#), Reply::new(403, "forbidden")]);
+        let radius = github(&Rc::new(Http::new()), &denied.base).radius(&candidate).expect("a radius");
+        assert_eq!(radius.groups[1].kind, "repositories");
+        assert_eq!(radius.groups[1].state, crate::verify::GroupState::NotDetermined);
+        assert!(radius.groups[1].names.is_empty());
+    }
+
     fn github_contract_and_outcomes() {
         let server = Server::start(vec![
             Reply::new(200, "{\"login\":\"x\"}"),

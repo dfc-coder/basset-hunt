@@ -74,8 +74,6 @@ pub(crate) struct Group {
     pub(crate) names: Vec<String>,
 }
 
-// shortcut: Truncated is built by the GitHub repository listing, drop this allow with it.
-#[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum GroupState {
     Listed,
