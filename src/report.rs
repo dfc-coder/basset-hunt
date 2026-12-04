@@ -150,8 +150,6 @@ pub(crate) struct Entry {
     /// The strongest verification outcome among the occurrences, with its source.
     verification: Option<(&'static str, &'static str)>,
     /// What the credential reaches, when `--blast-radius` mapped it.
-    // shortcut: the html map reads this field in its own change, drop the allow then.
-    #[allow(dead_code)]
     pub(crate) radius: Option<verify::Radius>,
     pub(crate) first: Location,
     /// Commit dates (`2026-11-27`) of the first and latest copies, when Git could give them.

@@ -719,7 +719,7 @@ fn run() -> Result<u8> {
             let header =
                 report::header(audit.documents, &audit.skipped, &scope, audit.baselined, &collector);
             match cli.output.as_deref() {
-                Some(path) => report::html::write(path, &report::html::document(&header, &collector.ordered()))?,
+                Some(path) => report::html::write(path, &report::html::document(&header, &collector.ordered(), cli.blast_radius))?,
                 None => {
                     let entries: Vec<String> = collector.ordered().into_iter().enumerate()
                         .map(|(index, entry)| report::render_entry(index + 1, entry))
