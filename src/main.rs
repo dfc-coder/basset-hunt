@@ -65,6 +65,9 @@ struct Cli {
     /// Output format. `auto` is the default for the destination; SARIF needs `git-range`.
     #[arg(long, global = true, value_enum, default_value = "auto")]
     format: OutputFormat,
+    /// File written by `--format html`. It must not exist and is readable only by its owner.
+    #[arg(long, global = true, value_name = "FILE")]
+    output: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -88,7 +91,7 @@ impl From<ConfidenceLevel> for Confidence {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum OutputFormat { Auto, Jsonl, Text, Sarif }
+enum OutputFormat { Auto, Jsonl, Text, Sarif, Html }
 
 #[derive(Subcommand)]
 enum Source {
@@ -490,6 +493,22 @@ fn check_format(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
     if cli.format == OutputFormat::Sarif && !matches!(cli.command, Source::GitRange { .. }) {
         return Err(anyhow::anyhow!("sarif output requires git-range"));
     }
+    let html = cli.format == OutputFormat::Html;
+    if html && cli.output.is_none() {
+        return Err(anyhow::anyhow!("--format html requires --output FILE"));
+    }
+    ensure!(
+        !(html && cli.write_baseline.is_some()),
+        "--format html cannot be combined with --write-baseline"
+    );
+    if let Some(path) = cli.output.as_deref() {
+        ensure!(html, "--output requires --format html");
+        ensure!(
+            std::fs::symlink_metadata(path).is_err(),
+            "{} already exists; choose a new --output file",
+            path.display()
+        );
+    }
     Ok(())
 }
 
@@ -497,10 +516,10 @@ fn run() -> Result<u8> {
     let matches = Cli::command().get_matches();
     let cli = Cli::from_arg_matches(&matches)?;
     if matches!(cli.command, Source::View { .. } | Source::InstallHook { .. }) {
-        const SCAN_OPTIONS: [&str; 13] = [
+        const SCAN_OPTIONS: [&str; 14] = [
             "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
             "only_verified", "verify", "max_bytes", "max_decode_depth", "max_archive_depth",
-            "rules", "confidence", "format",
+            "rules", "confidence", "format", "output",
         ];
         let name = if matches!(cli.command, Source::View { .. }) { "view" } else { "install-hook" };
         ensure!(
@@ -520,8 +539,10 @@ fn run() -> Result<u8> {
         OutputFormat::Text => true,
         // Records is a machine stream, so it keeps JSONL even on a terminal.
         OutputFormat::Auto => !matches!(cli.command, Source::Records) && io::stdout().is_terminal(),
-        OutputFormat::Jsonl | OutputFormat::Sarif => false,
+        OutputFormat::Jsonl | OutputFormat::Sarif | OutputFormat::Html => false,
     };
+    // Text and HTML both group findings by credential, so both keep the collector.
+    let grouped_output = text_output || cli.format == OutputFormat::Html;
     if (cli.write_baseline.is_some() || cli.baseline.is_some())
         && matches!(cli.command, Source::Fingerprint | Source::Rules { .. })
     {
@@ -610,7 +631,7 @@ fn run() -> Result<u8> {
         limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
         max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, field: None, out: BufWriter::new(io::stdout().lock()),
         sarif: sarif_output.then(sarif::Writer::default),
-        report: text_output.then(report::Collector::new),
+        report: grouped_output.then(report::Collector::new),
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
         baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(), not_read: BTreeMap::new(),
     };
@@ -670,14 +691,19 @@ fn run() -> Result<u8> {
             let header = report::baseline_header(audit.documents, &audit.skipped, &scope, written);
             writeln!(audit.out, "{header}")?;
         } else {
-            let entries: Vec<String> = collector.ordered().into_iter().enumerate()
-                .map(|(index, entry)| report::render_entry(index + 1, entry))
-                .collect();
             let header =
                 report::header(audit.documents, &audit.skipped, &scope, audit.baselined, &collector);
-            writeln!(audit.out, "{header}")?;
-            if !entries.is_empty() {
-                writeln!(audit.out, "\n{}", entries.join("\n\n"))?;
+            match cli.output.as_deref() {
+                Some(path) => report::html::write(path, &report::html::document(&header))?,
+                None => {
+                    let entries: Vec<String> = collector.ordered().into_iter().enumerate()
+                        .map(|(index, entry)| report::render_entry(index + 1, entry))
+                        .collect();
+                    writeln!(audit.out, "{header}")?;
+                    if !entries.is_empty() {
+                        writeln!(audit.out, "\n{}", entries.join("\n\n"))?;
+                    }
+                }
             }
         }
     }
@@ -687,7 +713,7 @@ fn run() -> Result<u8> {
         ensure!(audit.incomplete == 0, "cannot write a baseline from an incomplete scan");
         baseline.write(&path)?;
     }
-    if !text_output {
+    if !grouped_output {
         eprintln!("{}", json!({"documents":audit.documents, "candidates":audit.candidates,
             "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete}));
     }

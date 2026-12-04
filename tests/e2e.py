@@ -497,6 +497,35 @@ def text_format() -> None:
         assert len(wheres) == 2 and "sample.env:1" in wheres[0] and "sample.env:2" in wheres[1], run.stdout
 
 
+def html_output() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        sample = Path(tmp) / "sample.env"
+        sample.write_text(f"TOKEN={TOKEN}\n")
+        report = Path(tmp) / "report.html"
+        run = subprocess.run(
+            [BIN, "fs", str(sample), "--format", "html", "--output", str(report)],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert run.returncode == 1 and run.stdout == "", (run.returncode, run.stderr)
+        assert_no_fragment(run.stderr, TOKEN)
+        if os.name == "posix":
+            assert report.stat().st_mode & 0o777 == 0o600, oct(report.stat().st_mode)
+        html = report.read_text(encoding="utf-8")
+        assert '<meta name="generator" content="basset-report">' in html, html
+        assert "Coverage: COMPLETE" in html and TOKEN not in html
+
+        missing = subprocess.run(
+            [BIN, "fs", str(sample), "--format", "html"], text=True, capture_output=True, env=ENV,
+        )
+        assert missing.returncode == 2 and "--output" in missing.stderr and not missing.stdout, missing.stderr
+        again = subprocess.run(
+            [BIN, "fs", str(sample), "--format", "html", "--output", str(report)],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert again.returncode == 2 and "already exists" in again.stderr, again.stderr
+        assert report.read_text(encoding="utf-8") == html, "an existing report must be left untouched"
+
+
 def coverage_header() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -876,6 +905,7 @@ def main() -> None:
     coverage_scope()
     baseline_in_text()
     text_format()
+    html_output()
     coverage_header()
     report_locations()
     git_presence_and_dates()
