@@ -526,6 +526,30 @@ def html_output() -> None:
         assert report.read_text(encoding="utf-8") == html, "an existing report must be left untouched"
 
 
+def html_cards() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "project"
+        root.mkdir()
+        hostile = "<img src=x onerror=alert(1)>.env"
+        for name in ("a.env", "b.env", hostile):
+            (root / name).write_text(f"TOKEN={TOKEN}\n")
+        report = Path(tmp) / "report.html"
+        run = subprocess.run(
+            [BIN, "fs", str(root), "--format", "html", "--output", str(report)],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert run.returncode == 1 and run.stdout == "", (run.returncode, run.stderr)
+        html = report.read_text(encoding="utf-8")
+        assert_no_fragment(run.stderr, TOKEN)
+        assert_no_fragment(html, TOKEN)
+        assert hashlib.sha256(TOKEN.encode()).hexdigest() not in html, "digest exposed"
+        assert html.count('<section class="credential">') == 1, html
+        assert html.count('<li class="location">') == 3, html
+        assert "&lt;img src=x onerror=alert(1)&gt;.env" in html and hostile not in html, html
+        assert not re.search(r"<[^>]*\s(src|href)\s*=", html), "external reference in a tag"
+        assert "url(" not in html, "external reference in a style"
+
+
 def coverage_header() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -906,6 +930,7 @@ def main() -> None:
     baseline_in_text()
     text_format()
     html_output()
+    html_cards()
     coverage_header()
     report_locations()
     git_presence_and_dates()

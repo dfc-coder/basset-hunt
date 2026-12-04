@@ -5,6 +5,8 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
+use super::{Entry, escape, location_text, seen};
+
 /// Escapes text from scanned content for an HTML text node or a quoted attribute.
 pub(crate) fn esc(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -21,13 +23,48 @@ pub(crate) fn esc(text: &str) -> String {
     out
 }
 
-/// The whole document. `header` is the coverage block the text report opens with.
-pub(crate) fn document(header: &str) -> String {
+/// One credential: its detectors, how often it was seen, and its most recent locations first.
+fn card(index: usize, entry: &Entry) -> String {
+    let mut detectors: String = entry
+        .detectors
+        .iter()
+        .map(|detector| {
+            format!("<li><code>{}</code> {}</li>", esc(&escape(&detector.id)), esc(&escape(&detector.description)))
+        })
+        .collect();
+    if entry.more_detectors {
+        detectors.push_str("<li>+more detectors</li>");
+    }
+    let mut locations: String = entry
+        .recent
+        .iter()
+        .rev()
+        .map(|location| format!("<li class=\"location\"><code>{}</code></li>", esc(&location_text(location))))
+        .collect();
+    let omitted = entry.occurrences - entry.recent.len() as u64;
+    if omitted > 0 {
+        locations.push_str(&format!("<li>+{omitted} more</li>"));
+    }
+    format!(
+        "<section class=\"credential\">\n<h2>{index}</h2>\n<ul class=\"detectors\">{detectors}</ul>\n\
+         <p>{}</p>\n<ul class=\"locations\">{locations}</ul>\n</section>\n",
+        esc(&seen(entry))
+    )
+}
+
+/// The whole document. `header` is the coverage block the text report opens with; `entries`
+/// are in the order the text report lists them.
+pub(crate) fn document(header: &str, entries: &[&Entry]) -> String {
+    let cards: String = entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| card(index + 1, entry))
+        .collect();
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">\n\
          <meta name=\"generator\" content=\"basset-report\">\n<title>Basset report</title>\n\
-         </head>\n<body>\n<h1>Basset report</h1>\n<pre>{}</pre>\n</body>\n</html>\n",
+         </head>\n<body>\n<h1>Basset report</h1>\n<pre>{}</pre>\n{cards}</body>\n</html>\n",
         esc(header)
     )
 }
