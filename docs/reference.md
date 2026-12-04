@@ -11,7 +11,7 @@ Pick one. Every release ships a SHA-256 file per archive; verify it before runni
 **Binary** (Linux, macOS and Windows, on x86_64 and arm64 except Windows):
 
 ```bash
-VERSION=v2.0.0-rc.1
+VERSION=v0.2.0-beta.1
 TARGET=x86_64-unknown-linux-gnu   # also aarch64-unknown-linux-gnu, x86_64-apple-darwin, aarch64-apple-darwin
 NAME=basset-${VERSION#v}-$TARGET
 curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz
@@ -36,7 +36,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: dfc-coder/basset-hunt@v2.0.0-rc.1
+      - uses: dfc-coder/basset-hunt@v0.2.0-beta.1
         with:
           baseline: .basset-baseline.json   # optional
 ```
@@ -48,7 +48,7 @@ The Action downloads the release named by `version` (it defaults to the Action's
 ```yaml
 repos:
   - repo: https://github.com/dfc-coder/basset-hunt
-    rev: v2.0.0-rc.1
+    rev: v0.2.0-beta.1
     hooks:
       - id: basset
 ```
@@ -380,9 +380,8 @@ The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 resu
 - **Baselines are positional.** A secret that moves to another line reappears, and the same secret in many blob revisions needs one entry per location. In SARIF, two archive entries of one file at the same line and column share a location fingerprint.
 - **SARIF for commit metadata has no file location** (see Commit metadata), so some viewers may not show those results.
 - **Windows is covered by the end-to-end suite in CI. macOS and arm64 builds are compiled and smoke-tested** (they report the rule count) but do not run the end-to-end suite.
-- **Fewer rules than v1.0.2.** The catalog has 101 rules, all written for Basset. The v1.0.2 catalog had 988 rules from third parties, which were removed, so expect fewer findings (some credential types are no longer detected, such as the generic high-entropy key) until more families ship. Rules whose provider publishes no example are checked only against examples written by this project.
+- **Limited catalog.** The catalog has 101 rules, all written for Basset; some credential types are not detected, such as the generic high-entropy key, until more families ship. Rules whose provider publishes no example are checked only against examples written by this project.
 - **Detection quality is not fully measured.** Precision on real repositories has not been measured with manual labels, so the false-positive rate of the new rules is unknown. Recall on provider-documented examples covers only the families whose provider publishes one.
-- **Rule IDs changed.** Baselines and SARIF files made with v1.0.2 may not match: a baseline entry still applies when the new rule starts its match at the same path, line and column, and otherwise the finding is reported again. Regenerate baselines with `--write-baseline`; SARIF rule IDs and fingerprints changed with the IDs.
 - **Security assessment scope.** Parsers were fuzzed with seeded mutation (not coverage-guided) and the binary was tested against hostile inputs; see `docs/security-assessment.md` for evidence, findings and what was not covered. Nothing here is a certification or a claim of OWASP compliance.
 
 ## Development and license

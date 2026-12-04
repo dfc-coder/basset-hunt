@@ -9,7 +9,7 @@
 Linux x86_64 (other systems, a container or a source build: [reference](docs/reference.md#install)):
 
 ```bash
-VERSION=v2.0.0-rc.1
+VERSION=v0.2.0-beta.1
 NAME=basset-${VERSION#v}-x86_64-unknown-linux-gnu
 curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz
 curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz.sha256
@@ -51,7 +51,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: dfc-coder/basset-hunt@v2.0.0-rc.1
+      - uses: dfc-coder/basset-hunt@v0.2.0-beta.1
 ```
 
 The job fails when it finds a credential or cannot finish the scan.
@@ -68,8 +68,7 @@ Coverage: COMPLETE · 16 documents analyzed
 
 - It has 101 rules for 87 credential families: AWS, GCP, Azure, GitHub, GitLab, Stripe, OpenAI, Anthropic, Slack, database URLs, private keys and more. `basset rules --list` shows them.
 - It does **not** detect generic passwords or random-looking keys with no known provider format.
-- It has fewer rules than v1.0.2, and its false-positive rate on real code has not been measured. Use it as a safety net next to other controls, not as the only one.
-- Baselines and SARIF files from v1.0.2 may need to be regenerated, because rule IDs changed.
+- This is a beta: its false-positive rate on real code has not been measured. Use it as a safety net next to other controls, not as the only one.
 
 ## More
 
