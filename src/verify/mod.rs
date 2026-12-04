@@ -209,12 +209,17 @@ impl Http {
     }
 
     pub(crate) fn get(&self, url: &str, headers: &[(&str, &str)]) -> Option<Response> {
+        self.get_limited(url, headers, MAX_BODY_BYTES)
+    }
+
+    /// Like `get`, but reads at most `limit` body bytes for this call.
+    pub(crate) fn get_limited(&self, url: &str, headers: &[(&str, &str)], limit: u64) -> Option<Response> {
         self.acquire(url);
         let mut request = self.agent.get(url);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        Self::finish(request.call())
+        Self::finish(request.call(), limit)
     }
 
     pub(crate) fn post(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Option<Response> {
@@ -223,13 +228,13 @@ impl Http {
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        Self::finish(request.send(body))
+        Self::finish(request.send(body), MAX_BODY_BYTES)
     }
 
     /// Any transport failure or redirect yields `None`; callers map it to `Error`. The status is the
     /// verdict, so a body larger than `MAX_BODY_BYTES` (a live key's list of models) is truncated, not
     /// refused: callers that parse the body treat a cut-off one as unparseable, which is also `Error`.
-    fn finish(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Option<Response> {
+    fn finish(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>, limit: u64) -> Option<Response> {
         use std::io::Read;
         let response = result.ok()?;
         let status = response.status().as_u16();
@@ -237,7 +242,7 @@ impl Http {
             return None;
         }
         let mut body = Vec::new();
-        response.into_body().into_reader().take(MAX_BODY_BYTES).read_to_end(&mut body).ok()?;
+        response.into_body().into_reader().take(limit).read_to_end(&mut body).ok()?;
         Some(Response { status, body })
     }
 }
@@ -387,6 +392,20 @@ mod tests {
         assert_eq!(seen[0].header("authorization"), Some("Bearer abc"));
         assert_eq!(seen[1].request_line, "POST /x HTTP/1.1");
         assert_eq!(seen[1].body, "a=b");
+    }
+
+    #[test]
+    fn body_limit_is_per_call() {
+        let big = "x".repeat(200 * 1024);
+        let server = Server::start(vec![
+            Reply::new(200, &big),
+            Reply::new(200, &big),
+        ]);
+        let http = Http::new();
+        let wide = http.get_limited(&format!("{}/a", server.base), &[], 1024 * 1024).unwrap();
+        assert_eq!(wide.body.len(), big.len());
+        let default = http.get(&format!("{}/b", server.base), &[]).unwrap();
+        assert_eq!(default.body.len(), 8 * 1024);
     }
 
     #[test]
