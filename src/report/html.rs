@@ -123,7 +123,10 @@ fn radius_details(radius: &Radius) -> String {
 fn radius_section(entry: &Entry, requested: bool) -> String {
     match (&entry.radius, requested) {
         (Some(radius), _) => format!("<figure>\n{}</figure>\n{}", radius_map(radius), radius_details(radius)),
-        (None, true) => "<p class=\"no-map\">Blast radius not mapped: the credential is not verified active, or no provider maps it.</p>\n".to_owned(),
+        (None, true) if entry.verification.is_some_and(|(outcome, _)| outcome == "active") => {
+            "<p class=\"no-map\">Blast radius not mapped: no provider map covers this active credential.</p>\n".to_owned()
+        }
+        (None, true) => "<p class=\"no-map\">Blast radius not mapped: the credential is not verified active.</p>\n".to_owned(),
         (None, false) => String::new(),
     }
 }
