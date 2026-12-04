@@ -48,6 +48,9 @@ struct Cli {
     /// Ask each credential's provider whether it is still active. Sends the value to that provider only.
     #[arg(long, global = true)]
     verify: bool,
+    /// Map what each verified credential can reach. Needs --verify and --format html.
+    #[arg(long, global = true)]
+    blast_radius: bool,
     /// Maximum bytes per document. Oversized inputs cause exit 2.
     #[arg(long, global = true, default_value_t = 8388608, value_parser = clap::value_parser!(u64).range(1..=268435456))]
     max_bytes: u64,
@@ -497,6 +500,12 @@ fn check_format(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
         return Err(anyhow::anyhow!("sarif output requires git-range"));
     }
     let html = cli.format == OutputFormat::Html;
+    if cli.blast_radius {
+        ensure!(
+            cli.verify && html,
+            "--blast-radius requires --verify and --format html"
+        );
+    }
     if html && cli.output.is_none() {
         return Err(anyhow::anyhow!("--format html requires --output FILE"));
     }
@@ -519,9 +528,9 @@ fn run() -> Result<u8> {
     let matches = Cli::command().get_matches();
     let cli = Cli::from_arg_matches(&matches)?;
     if matches!(cli.command, Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }) {
-        const SCAN_OPTIONS: [&str; 14] = [
+        const SCAN_OPTIONS: [&str; 15] = [
             "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
-            "only_verified", "verify", "max_bytes", "max_decode_depth", "max_archive_depth",
+            "only_verified", "verify", "blast_radius", "max_bytes", "max_decode_depth", "max_archive_depth",
             "rules", "confidence", "format", "output",
         ];
         let name = match cli.command {

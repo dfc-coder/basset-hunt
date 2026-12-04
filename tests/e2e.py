@@ -253,6 +253,32 @@ def offline_without_verify() -> None:
     raise AssertionError("a scan without --verify opened a network connection")
 
 
+def blast_radius_flags() -> None:
+    """--blast-radius needs --verify and --format html; without both it exits 2 before any connection."""
+    import socket
+    with tempfile.TemporaryDirectory() as tmp:
+        cases = [
+            ["--blast-radius", "--format", "jsonl"],
+            ["--blast-radius", "--verify", "--format", "jsonl"],
+            ["--blast-radius", "--format", "html", "--output", str(Path(tmp) / "r.html")],
+        ]
+        for flags in cases:
+            listener = socket.socket()
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(8)
+            listener.settimeout(2.0)
+            env = proxied_env(listener.getsockname()[1])
+            run = subprocess.run([BIN, "stdin", *flags], input=f"GITHUB_TOKEN={TOKEN}\n", text=True,
+                                 capture_output=True, env=env)
+            assert run.returncode == 2 and "--blast-radius requires --verify and --format html" in run.stderr, (flags, run.returncode, run.stderr)
+            try:
+                listener.accept()
+            except socket.timeout:
+                listener.close()
+                continue
+            raise AssertionError(f"{flags} opened a network connection")
+
+
 def proxied_env(port: int) -> dict:
     proxy = f"http://127.0.0.1:{port}"
     return {**ENV, "ALL_PROXY": proxy, "HTTPS_PROXY": proxy, "HTTP_PROXY": proxy, "https_proxy": proxy}
@@ -1866,6 +1892,7 @@ def main() -> None:
     binaries_in_range()
     offline_without_verify()
     verify_flag()
+    blast_radius_flags()
     placeholder_safelist()
     install_hook()
     print("CLI integration checks passed")
