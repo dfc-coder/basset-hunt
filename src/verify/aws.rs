@@ -102,11 +102,45 @@ struct Pair {
 pub(super) struct Sts {
     http: Rc<Http>,
     base: String,
+    iam: String,
+    s3: String,
     working: RefCell<Option<Pair>>,
 }
 
+const IAM_BASE: &str = "https://iam.amazonaws.com";
+const S3_BASE: &str = "https://s3.amazonaws.com";
+
 pub(super) fn sts(http: &Rc<Http>, base: &str) -> Sts {
-    Sts { http: Rc::clone(http), base: base.to_owned(), working: RefCell::new(None) }
+    Sts {
+        http: Rc::clone(http),
+        base: base.to_owned(),
+        iam: IAM_BASE.to_owned(),
+        s3: S3_BASE.to_owned(),
+        working: RefCell::new(None),
+    }
+}
+
+#[cfg(test)]
+impl Sts {
+    fn with_endpoints(mut self, iam: &str, s3: &str) -> Self {
+        self.iam = iam.to_owned();
+        self.s3 = s3.to_owned();
+        self
+    }
+}
+
+/// Every `<tag>` value in order; enough for the fixed AWS responses read here.
+fn xml_values<'a>(body: &'a str, tag: &str) -> Vec<&'a str> {
+    let close = format!("</{tag}>");
+    body.split(format!("<{tag}>").as_str())
+        .skip(1)
+        .filter_map(|rest| rest.split_once(close.as_str()).map(|(value, _)| value))
+        .collect()
+}
+
+/// A user name that needs no form encoding; anything else stays undetermined.
+fn plain_user(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
 }
 
 /// The text of the first `<tag>` element; enough for the fixed AWS responses read here.
@@ -118,15 +152,15 @@ fn xml_tag<'a>(body: &'a str, tag: &str) -> Option<&'a str> {
 }
 
 impl Sts {
-    /// One signed `GetCallerIdentity`; `None` when the request itself failed.
-    fn signed_call(&self, key_id: &str, secret: &str, amz_date: &str) -> Option<Response> {
-        let host = self.base.split_once("://").map_or(self.base.as_str(), |(_, rest)| rest);
+    /// One signed POST with a form body to `base` for `service`; `None` when the request itself failed.
+    fn signed_post(&self, base: &str, service: &str, body: &str, key_id: &str, secret: &str, amz_date: &str) -> Option<Response> {
+        let host = base.split_once("://").map_or(base, |(_, rest)| rest);
         let content_type = "application/x-www-form-urlencoded; charset=utf-8";
         let canonical = format!(
             "POST\n/\n\ncontent-type:{content_type}\nhost:{host}\nx-amz-date:{amz_date}\n\ncontent-type;host;x-amz-date\n{}",
-            sha256_hex(BODY)
+            sha256_hex(body)
         );
-        let authorization = authorization(key_id, secret, amz_date, REGION, SERVICE, &canonical, "content-type;host;x-amz-date");
+        let authorization = authorization(key_id, secret, amz_date, REGION, service, &canonical, "content-type;host;x-amz-date");
         let headers = [
             ("Content-Type", content_type),
             ("X-Amz-Date", amz_date),
@@ -134,7 +168,12 @@ impl Sts {
             ("Accept", "text/xml"),
             ("User-Agent", "basset-hunt"),
         ];
-        self.http.post(&format!("{}/", self.base), &headers, BODY)
+        self.http.post(&format!("{base}/"), &headers, body)
+    }
+
+    /// One signed `GetCallerIdentity`; `None` when the request itself failed.
+    fn signed_call(&self, key_id: &str, secret: &str, amz_date: &str) -> Option<Response> {
+        self.signed_post(&self.base, SERVICE, BODY, key_id, secret, amz_date)
     }
 
     fn attempt(&self, key_id: &str, secret: &str, amz_date: &str) -> Attempt {
@@ -194,14 +233,65 @@ impl Verifier for Sts {
         if access_key_id(candidate.secret) != Some(pair.key_id.as_str()) {
             return None;
         }
+        let (account, arn) = self.identity(&pair)?;
+        let principal = Group { kind: "principal", state: GroupState::Listed, names: vec![arn.clone()] };
+        let policies = self.attached_policies(&pair, &arn);
+        let buckets = self.buckets(&pair);
+        Some(Radius { account: Some(account), groups: vec![principal, policies, buckets] })
+    }
+}
+
+impl Sts {
+    fn identity(&self, pair: &Pair) -> Option<(String, String)> {
         let response = self.signed_call(&pair.key_id, &pair.secret, &amz_date_now())?;
         if response.status != 200 {
             return None;
         }
         let body = String::from_utf8_lossy(&response.body);
-        let account = xml_tag(&body, "Account")?.to_owned();
-        let arn = xml_tag(&body, "Arn")?.to_owned();
-        Some(Radius { account: Some(account), groups: vec![Group { kind: "principal", state: GroupState::Listed, names: vec![arn] }] })
+        Some((xml_tag(&body, "Account")?.to_owned(), xml_tag(&body, "Arn")?.to_owned()))
+    }
+
+    /// Only for an IAM user: a role or a session has no user name to list by.
+    fn attached_policies(&self, pair: &Pair, arn: &str) -> Group {
+        let undetermined = Group { kind: "attached policies", state: GroupState::NotDetermined, names: Vec::new() };
+        let Some((_, path)) = arn.split_once(":user/") else { return undetermined };
+        let user = path.rsplit('/').next().unwrap_or(path);
+        if !plain_user(user) {
+            return undetermined;
+        }
+        let body = format!("Action=ListAttachedUserPolicies&Version=2010-05-08&UserName={user}");
+        let Some(response) = self.signed_post(&self.iam, "iam", &body, &pair.key_id, &pair.secret, &amz_date_now()) else {
+            return undetermined;
+        };
+        if response.status != 200 {
+            return undetermined;
+        }
+        let text = String::from_utf8_lossy(&response.body);
+        let state = if xml_values(&text, "IsTruncated").contains(&"true") { GroupState::Truncated } else { GroupState::Listed };
+        Group { kind: "attached policies", state, names: xml_values(&text, "PolicyName").into_iter().map(str::to_owned).collect() }
+    }
+
+    fn buckets(&self, pair: &Pair) -> Group {
+        let undetermined = Group { kind: "buckets", state: GroupState::NotDetermined, names: Vec::new() };
+        let host = self.s3.split_once("://").map_or(self.s3.as_str(), |(_, rest)| rest);
+        let amz_date = amz_date_now();
+        let payload = sha256_hex("");
+        let canonical = format!(
+            "GET\n/\n\nhost:{host}\nx-amz-content-sha256:{payload}\nx-amz-date:{amz_date}\n\nhost;x-amz-content-sha256;x-amz-date\n{payload}"
+        );
+        let authorization = authorization(&pair.key_id, &pair.secret, &amz_date, REGION, "s3", &canonical, "host;x-amz-content-sha256;x-amz-date");
+        let headers = [
+            ("X-Amz-Date", amz_date.as_str()),
+            ("X-Amz-Content-Sha256", payload.as_str()),
+            ("Authorization", authorization.as_str()),
+            ("User-Agent", "basset-hunt"),
+        ];
+        let Some(response) = self.http.get(&format!("{}/", self.s3), &headers) else { return undetermined };
+        if response.status != 200 {
+            return undetermined;
+        }
+        let text = String::from_utf8_lossy(&response.body);
+        Group { kind: "buckets", state: GroupState::Listed, names: xml_values(&text, "Name").into_iter().map(str::to_owned).collect() }
     }
 }
 
@@ -351,6 +441,39 @@ mod tests {
 
         assert!(verifier.radius(&candidate).is_none(), "the working pair is consumed by the first radius");
         assert_eq!(server.requests().len(), 4);
+    }
+
+    #[test]
+    fn a_user_lists_its_policies_and_buckets_and_a_refused_listing_stays_undetermined() {
+        let document = format!("{KEY_ID}\n{LONG_SECRET}\n");
+        let identity = "<GetCallerIdentityResponse><GetCallerIdentityResult><Arn>arn:aws:iam::123456789012:user/alice</Arn><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>";
+        let policies = "<ListAttachedUserPoliciesResponse><ListAttachedUserPoliciesResult><AttachedPolicies><member><PolicyName>ReadOnly</PolicyName></member><member><PolicyName>Logs</PolicyName></member></AttachedPolicies><IsTruncated>false</IsTruncated></ListAttachedUserPoliciesResult></ListAttachedUserPoliciesResponse>";
+        let buckets = "<ListAllMyBucketsResult><Owner><DisplayName>alice</DisplayName></Owner><Buckets><Bucket><Name>logs</Name></Bucket><Bucket><Name>backups</Name></Bucket><Bucket><Name>site</Name></Bucket></Buckets></ListAllMyBucketsResult>";
+        let candidate = Candidate { secret: KEY_ID.as_bytes(), document: document.as_bytes() };
+
+        let server = Server::start(vec![
+            Reply::new(200, "<GetCallerIdentityResponse/>"), // verification
+            Reply::new(200, identity),
+            Reply::new(200, policies),
+            Reply::new(200, buckets),
+        ]);
+        let verifier = sts(&Rc::new(Http::new()), &server.base).with_endpoints(&server.base, &server.base);
+        assert_eq!(verifier.verify(&candidate), Status::Active);
+        let radius = verifier.radius(&candidate).expect("a radius");
+        assert_eq!(radius.groups[1].names, ["ReadOnly", "Logs"]);
+        assert_eq!(radius.groups[2].names, ["logs", "backups", "site"]);
+
+        let refused = Server::start(vec![
+            Reply::new(200, "<GetCallerIdentityResponse/>"),
+            Reply::new(200, identity),
+            Reply::new(200, policies),
+            Reply::new(403, "<Error><Code>AccessDenied</Code></Error>"),
+        ]);
+        let verifier = sts(&Rc::new(Http::new()), &refused.base).with_endpoints(&refused.base, &refused.base);
+        assert_eq!(verifier.verify(&candidate), Status::Active);
+        let radius = verifier.radius(&candidate).expect("a radius");
+        assert_eq!(radius.groups[1].names, ["ReadOnly", "Logs"], "the other listings are kept");
+        assert_eq!(radius.groups[2].state, crate::verify::GroupState::NotDetermined);
     }
 
     #[test]
