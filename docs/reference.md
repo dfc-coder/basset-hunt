@@ -236,13 +236,13 @@ Any other family, including Slack webhooks, Stripe publishable keys and Azure se
 
 `--blast-radius` adds to `--verify` a map of what an **active** credential can reach, drawn in the HTML report. It needs `--verify` and `--format html --output FILE`; without them Basset exits 2 before it scans. Only GitHub tokens and AWS access keys are mapped; other providers show a note that nothing is mapped.
 
-For GitHub it makes two kinds of read-only request: `GET /user` (login and the `X-OAuth-Scopes` header) and `GET /user/repos` for up to five pages of 100. The map shows at most 100 repositories, each with the highest permission the token reports, and says `100+` when more exist. Fine-grained tokens send no scope header, so their scopes are not reported.
+For GitHub it makes two kinds of read-only request: `GET /user` (login and the `X-OAuth-Scopes` header) and `GET /user/repos` for up to five pages of 100. The map shows at most 100 repositories, each with the highest permission the token reports, and says `100+` when more exist. Each listing is read up to 1 MiB: a GitHub page larger than that cannot be parsed, so its group shows `not determined`; a larger AWS listing shows `100+`. Fine-grained tokens send no scope header, so their scopes are not reported.
 
 For AWS it signs three read-only calls with the key, sent to `sts.amazonaws.com`, `iam.amazonaws.com` and `s3.amazonaws.com`: `sts:GetCallerIdentity` (account and ARN), `iam:ListAttachedUserPolicies` (only when the ARN is an IAM user; a role or session shows `not determined`) and `s3:ListBuckets`. It lists names only. It does not evaluate policies, so an attached policy name does not say what the key may do.
 
 A `not determined` group means the request was refused, timed out or could not be read; it does not mean the credential has no access.
 
-The map shows what the provider lists for the credential, not its effective permissions. Use it only on credentials that belong to your organization. Repository and scope names appear only in the HTML report, never in JSON Lines, text, SARIF or stderr, and the file is as sensitive as the `--format html` report (`0600`, paths and names inside).
+The map shows what the provider lists for the credential, not its effective permissions. Use it only on credentials that belong to your organization. Account IDs, principal ARNs, repository, scope, policy and bucket names appear only in the HTML report, never in JSON Lines, text, SARIF or stderr, and the file is as sensitive as the `--format html` report (`0600`, paths and names inside).
 
 ```bash
 basset fs . --verify --blast-radius --format html --output radius.html
