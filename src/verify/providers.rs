@@ -365,7 +365,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn github_radius_lists_account_scopes_and_repositories_or_marks_them_undetermined() {
         let repos = r#"[
             {"full_name":"octo/a","permissions":{"admin":false,"maintain":false,"push":true,"triage":true,"pull":true}},
