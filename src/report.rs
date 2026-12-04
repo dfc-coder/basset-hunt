@@ -547,10 +547,7 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
     if entry.more_detectors {
         lines.push("   +more detectors".to_owned());
     }
-    lines.push(row("Verification", &match entry.verification {
-        Some((outcome, source)) => format!("{outcome} ({source})"),
-        None => "not verified".to_owned(),
-    }));
+    lines.push(row("Verification", &verification_text(entry)));
     if let Some(presence) = entry.in_head {
         lines.push(row("In HEAD", presence.label()));
     }
@@ -573,6 +570,14 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
         lines.push(row("", &format!("+{omitted} more")));
     }
     lines.join("\n")
+}
+
+/// The verification outcome as both reports show it, e.g. `active (live)`.
+fn verification_text(entry: &Entry) -> String {
+    match entry.verification {
+        Some((outcome, source)) => format!("{outcome} ({source})"),
+        None => "not verified".to_owned(),
+    }
 }
 
 fn row(label: &str, value: &str) -> String {

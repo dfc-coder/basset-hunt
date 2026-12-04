@@ -550,6 +550,59 @@ def html_cards() -> None:
         assert "url(" not in html, "external reference in a style"
 
 
+def html_verification_and_head() -> None:
+    """The card states the same verification and HEAD presence as the text report."""
+    import html as html_text
+    import socket
+    import threading
+
+    def refusing_proxy() -> int:
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+
+        def serve() -> None:
+            connection, _ = listener.accept()
+            connection.recv(4096)
+            connection.close()
+            listener.close()
+
+        threading.Thread(target=serve, daemon=True).start()
+        return listener.getsockname()[1]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        init_repo(repo)
+        (repo / "kept.env").write_text(f"TOKEN={TOKEN}\n")
+        git(repo, "add", "--", "kept.env")
+        git(repo, "commit", "-qm", "add config")
+
+        text_run = subprocess.run(
+            [BIN, "git", str(repo), "--verify", "--format", "text"],
+            text=True, capture_output=True, env=proxied_env(refusing_proxy()), timeout=60,
+        )
+        report = Path(tmp) / "report.html"
+        html_run = subprocess.run(
+            [BIN, "git", str(repo), "--verify", "--format", "html", "--output", str(report)],
+            text=True, capture_output=True, env=proxied_env(refusing_proxy()), timeout=60,
+        )
+        for run in (text_run, html_run):
+            assert run.returncode == 1, run.stderr
+            assert_no_fragment(run.stdout + run.stderr, TOKEN)
+        page = report.read_text(encoding="utf-8")
+        assert_no_fragment(page, TOKEN)
+
+        verification = re.search(r"^   Verification +(.+)$", text_run.stdout, re.M).group(1)
+        head = re.search(r"^   In HEAD +(\S+)$", text_run.stdout, re.M).group(1)
+        assert verification == "error (live)" and head == "yes", text_run.stdout
+        card_verification = re.search(r"<dt>Verification</dt><dd>(.*?)</dd>", page)
+        card_head = re.search(r"<dt>In HEAD</dt><dd>(.*?)</dd>", page)
+        assert card_verification and card_head, page
+        assert html_text.unescape(card_verification.group(1)) == verification, page
+        assert html_text.unescape(card_head.group(1)) == head, page
+
+
 def coverage_header() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -931,6 +984,7 @@ def main() -> None:
     text_format()
     html_output()
     html_cards()
+    html_verification_and_head()
     coverage_header()
     report_locations()
     git_presence_and_dates()

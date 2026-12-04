@@ -5,7 +5,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use super::{Entry, escape, location_text, seen};
+use super::{Entry, escape, location_text, seen, verification_text};
 
 /// Escapes text from scanned content for an HTML text node or a quoted attribute.
 pub(crate) fn esc(text: &str) -> String {
@@ -45,10 +45,15 @@ fn card(index: usize, entry: &Entry) -> String {
     if omitted > 0 {
         locations.push_str(&format!("<li>+{omitted} more</li>"));
     }
+    // Same order as the text report: verification, presence in HEAD, then how often it was seen.
+    let mut facts = format!("<dt>Verification</dt><dd>{}</dd>", esc(&verification_text(entry)));
+    if let Some(presence) = entry.in_head {
+        facts.push_str(&format!("<dt>In HEAD</dt><dd>{}</dd>", presence.label()));
+    }
+    facts.push_str(&format!("<dt>Seen</dt><dd>{}</dd>", esc(&seen(entry))));
     format!(
         "<section class=\"credential\">\n<h2>{index}</h2>\n<ul class=\"detectors\">{detectors}</ul>\n\
-         <p>{}</p>\n<ul class=\"locations\">{locations}</ul>\n</section>\n",
-        esc(&seen(entry))
+         <dl>{facts}</dl>\n<ul class=\"locations\">{locations}</ul>\n</section>\n"
     )
 }
 
