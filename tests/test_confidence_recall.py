@@ -3,7 +3,6 @@
 The corpus comes from bench/generate.py and is scored with bench/run.py, so the
 labels and matching rules are the benchmark's own. Usage: test_confidence_recall.py <basset>.
 """
-import importlib.util
 import json
 from pathlib import Path
 import shutil
@@ -12,9 +11,10 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("bench_run", ROOT / "bench" / "run.py")
-bench_run = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(bench_run)
+sys.path.insert(0, str(ROOT / "bench"))
+import run as bench_run  # noqa: E402
+from eval import recall  # noqa: E402
+from eval_vectors import load_all  # noqa: E402
 
 BIN = Path(sys.argv[1]).resolve()
 SEED = 1
@@ -66,7 +66,10 @@ def main():
 
         assert detected_by_threshold["default"] == detected_by_threshold["low"]
 
-    print(f"confidence recall checks passed: {POSITIVE_CASES} positives at default and low")
+    family = "authorization-header"
+    authorization = recall(str(BIN), {family: load_all()[family]})["scoring"][family]
+    assert authorization["detected"] == authorization["vectors"] == 3, authorization["missed"]
+    print(f"confidence recall checks passed: {POSITIVE_CASES} synthetic positives and 3 Authorization vectors")
 
 
 if __name__ == "__main__":
