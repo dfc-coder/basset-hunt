@@ -5,7 +5,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
-use super::{Entry, escape, location_text, seen, verification_text};
+use super::{Entry, commit_text, escape, location_text, seen, verification_text};
 
 /// The policy every report response carries: scripts and external loads are forbidden.
 pub(crate) const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'";
@@ -50,12 +50,23 @@ fn card(index: usize, entry: &Entry) -> String {
     if omitted > 0 {
         locations.push_str(&format!("<li>+{omitted} more</li>"));
     }
-    // Same order as the text report: verification, presence in HEAD, then how often it was seen.
+    // The same rows, in the same order, as the text report.
     let mut facts = format!("<dt>Verification</dt><dd>{}</dd>", esc(&verification_text(entry)));
     if let Some(presence) = entry.in_head {
         facts.push_str(&format!("<dt>In HEAD</dt><dd>{}</dd>", presence.label()));
     }
+    if let Some(host) = entry.host {
+        facts.push_str(&format!("<dt>Host</dt><dd>{}</dd>", host.label()));
+    }
     facts.push_str(&format!("<dt>Seen</dt><dd>{}</dd>", esc(&seen(entry))));
+    if let Some(first) = entry.first.revision.as_deref() {
+        let value = commit_text(first, entry.first_date.as_deref());
+        facts.push_str(&format!("<dt>First seen</dt><dd>{}</dd>", esc(&value)));
+    }
+    if let Some(latest) = entry.latest_copy().and_then(|location| location.revision.as_deref()) {
+        let value = commit_text(latest, entry.latest_date.as_deref());
+        facts.push_str(&format!("<dt>Latest copy</dt><dd>{}</dd>", esc(&value)));
+    }
     format!(
         "<section class=\"credential\">\n<h2>{index}</h2>\n<ul class=\"detectors\">{detectors}</ul>\n\
          <dl>{facts}</dl>\n<ul class=\"locations\">{locations}</ul>\n</section>\n"

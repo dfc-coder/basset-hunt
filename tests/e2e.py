@@ -601,6 +601,10 @@ def html_verification_and_head() -> None:
         assert card_verification and card_head, page
         assert html_text.unescape(card_verification.group(1)) == verification, page
         assert html_text.unescape(card_head.group(1)) == head, page
+        for label in ("First seen", "Latest copy"):
+            text_value = re.search(rf"^   {label} +(.+)$", text_run.stdout, re.M).group(1)
+            card_value = re.search(rf"<dt>{label}</dt><dd>(.*?)</dd>", page)
+            assert card_value and html_text.unescape(card_value.group(1)) == text_value, (label, page)
 
 
 def coverage_header() -> None:
