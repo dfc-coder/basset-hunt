@@ -27,8 +27,10 @@ pub(crate) fn run(path: &Path, port: Option<u16>) -> Result<()> {
 
 /// Reads the report once, so later requests never touch the file again.
 fn load(path: &Path) -> Result<Vec<u8>> {
+    // Checked before opening: opening a named pipe waits for a writer that may never come.
+    let kind = std::fs::metadata(path).with_context(|| format!("opening {}", path.display()))?;
+    ensure!(kind.is_file(), "{} is not a regular file", path.display());
     let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    ensure!(file.metadata()?.is_file(), "{} is not a regular file", path.display());
     let mut bytes = Vec::new();
     file.take(MAX_REPORT_BYTES + 1).read_to_end(&mut bytes)?;
     ensure!(bytes.len() as u64 <= MAX_REPORT_BYTES, "{} exceeds 64 MiB", path.display());

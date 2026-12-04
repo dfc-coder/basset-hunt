@@ -975,6 +975,17 @@ def coverage_scope() -> None:
             assert "No credentials found" not in run.stdout, run.stdout
 
 
+def serve_refuses_fifo() -> None:
+    """A named pipe must be refused with exit 2, not opened: opening it would wait for a writer."""
+    if not hasattr(os, "mkfifo"):
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        pipe = Path(tmp) / "report.html"
+        os.mkfifo(pipe)
+        run = subprocess.run([BIN, "serve", str(pipe)], text=True, capture_output=True, env=ENV, timeout=5)
+        assert run.returncode == 2 and "not a regular file" in run.stderr, (run.returncode, run.stderr)
+
+
 def main() -> None:
     # RUSAGE_CHILDREN is the peak of all children, so measure before any larger scans.
     startup_budget()
@@ -985,6 +996,7 @@ def main() -> None:
     html_output()
     html_cards()
     html_verification_and_head()
+    serve_refuses_fifo()
     coverage_header()
     report_locations()
     git_presence_and_dates()
