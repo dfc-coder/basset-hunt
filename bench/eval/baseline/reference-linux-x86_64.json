@@ -1,10 +1,13 @@
 {
   "binary": {
     "rules": {
-      "compiled_rules": 988,
-      "engine": "secrets_scanner/0.2.3"
+      "catalog_rules": 101,
+      "compiled_rules": 99,
+      "engine": "basset/0.2.0-beta.1"
     },
-    "version": "1.0.2"
+    "version": "0.2.0-beta.1",
+    "source_commit": "1d26352099cc345a4c269bc85b1fcf97efaf5fb3",
+    "sha256": "e45c6652246e1be680af0284071f0276deca70fa26ef637496f20b8c3dbaebe7"
   },
   "families": {
     "internal_regression": {
@@ -19,12 +22,9 @@
         "vectors": 1
       },
       "amqp-connection": {
-        "detected": 0,
-        "missed": [
-          "amqp-rabbitmq-passw-encoded-1",
-          "amqp-rabbitmq-pass-1"
-        ],
-        "recall": 0.0,
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 2
       },
       "authorization-header": {
@@ -38,50 +38,68 @@
         "vectors": 3
       },
       "aws": {
-        "detected": 0,
+        "detected": 1,
         "missed": [
-          "aws-docs-access-key-1",
           "aws-docs-secret-key-1"
         ],
-        "recall": 0.0,
+        "recall": 0.5,
         "vectors": 2
       },
       "checkout-com": {
-        "detected": 0,
-        "missed": [
-          "checkout-com-docs-sandbox-secret-key-1"
-        ],
-        "recall": 0.0,
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "circleci": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "confluent": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 1
       },
       "credential-files": {
-        "detected": 0,
-        "missed": [
-          "credfile-curl-netrc-sample-1",
-          "credfile-npmrc-authtoken-mytoken-1"
-        ],
-        "recall": 0.0,
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 2
       },
       "discord": {
-        "detected": 0,
-        "missed": [
-          "discord-docs-bot-token-header-1"
-        ],
-        "recall": 0.0,
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 1
       },
       "doppler": {
-        "detected": 0,
-        "missed": [
-          "doppler-docs-service-token-1",
-          "doppler-docs-service-account-token-1",
-          "doppler-docs-cli-token-1"
-        ],
-        "recall": 0.0,
+        "detected": 3,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 3
       },
+      "gcp": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
       "grafana": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "heroku": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "jwt": {
         "detected": 1,
         "missed": [],
         "recall": 1.0,
@@ -94,11 +112,9 @@
         "vectors": 1
       },
       "neon": {
-        "detected": 0,
-        "missed": [
-          "neon-docs-connection-string-password-1"
-        ],
-        "recall": 0.0,
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 1
       },
       "onepassword": {
@@ -108,27 +124,27 @@
         "vectors": 1
       },
       "pagerduty": {
-        "detected": 0,
-        "missed": [
-          "pagerduty-docs-token-header-1"
-        ],
-        "recall": 0.0,
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 1
       },
       "plaid": {
-        "detected": 0,
-        "missed": [
-          "plaid-quickstart-sandbox-public-token-1"
-        ],
-        "recall": 0.0,
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 1
       },
+      "planetscale": {
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 2
+      },
       "postgres-connection": {
-        "detected": 0,
-        "missed": [
-          "postgres-libpq-uri-secret-1"
-        ],
-        "recall": 0.0,
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 1
       },
       "postmark": {
@@ -145,6 +161,12 @@
         "recall": 1.0,
         "vectors": 1
       },
+      "redis-connection": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
       "rubygems": {
         "detected": 2,
         "missed": [],
@@ -152,27 +174,27 @@
         "vectors": 2
       },
       "slack": {
-        "detected": 0,
-        "missed": [
-          "slack-docs-user-token-long-1"
-        ],
-        "recall": 0.0,
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 1
       },
+      "square": {
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 2
+      },
       "telegram": {
-        "detected": 0,
-        "missed": [
-          "telegram-bot-api-token-url-1"
-        ],
-        "recall": 0.0,
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 1
       },
       "url-credentials": {
-        "detected": 1,
-        "missed": [
-          "url-amqp-pass-1"
-        ],
-        "recall": 0.5,
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 2
       },
       "xai": {
@@ -184,8 +206,9 @@
     },
     "statuses": {
       "context-only": 4,
-      "covered": 18,
-      "pending": 78
+      "covered": 26,
+      "format-only": 57,
+      "omitted": 13
     }
   },
   "limits": [
@@ -198,32 +221,34 @@
   "noise": {
     "django/django": {
       "commit": "47fe39af56ecd0ad73b9c7562511015e96b91b80",
-      "findings": 294,
-      "locations": 252,
+      "findings": 6,
+      "locations": 5,
       "mode": "fs"
     },
     "rails/rails": {
       "commit": "3f290b759c8e2ffe7c257951b1255740751355e4",
-      "findings": 86,
-      "locations": 78,
+      "findings": 34,
+      "locations": 21,
       "mode": "fs"
     },
     "schollz/croc": {
       "commit": "91f07e7cecf0dce2951f3f58a5c6313f3b69ef8d",
-      "findings": 323,
-      "locations": 189,
+      "findings": 0,
+      "locations": 0,
       "mode": "git"
     }
   },
   "precision": {
-    "false_positive": 100,
-    "findings": 703,
-    "precision": 0.0,
-    "sampled": 100,
+    "false_positive": 0,
+    "findings": 40,
+    "precision": 1.0,
+    "sampled": 40,
     "seed": 1,
-    "true_positive": 0,
+    "true_positive": 40,
     "unknown": 0,
-    "unlabeled": 100
+    "unlabeled": 0,
+    "reviewer": "Diego Cano",
+    "review_date": "2026-12-04"
   },
   "schema": 1
 }

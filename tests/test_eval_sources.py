@@ -25,7 +25,7 @@ def repository(**changes):
 
 
 def binary(**changes):
-    source = {"id": "basset-v1.0.2", "kind": "binary", "origin": "third-party-repository",
+    source = {"id": "reference-binary", "kind": "binary", "origin": "third-party-repository",
               "license": "MIT", "retrieved": "2026-12-01", "url": "https://example.invalid/basset", "sha256": DIGEST}
     source.update(changes)
     return {key: value for key, value in source.items() if value is not None}
@@ -60,9 +60,9 @@ class ManifestTests(unittest.TestCase):
             "repository without pin": (repository(noise=None), "owner/repo", "commit"),
             "short commit": (repository(noise=None, url="https://example.invalid/r.git", commit="abc123"),
                              "owner/repo", "commit"),
-            "binary without digest": (binary(sha256=None), "basset-v1.0.2", "sha256"),
-            "short digest": (binary(sha256="abc"), "basset-v1.0.2", "sha256"),
-            "binary without url": (binary(url=None), "basset-v1.0.2", "url"),
+            "binary without digest": (binary(sha256=None), "reference-binary", "sha256"),
+            "short digest": (binary(sha256="abc"), "reference-binary", "sha256"),
+            "binary without url": (binary(url=None), "reference-binary", "url"),
             "id missing": (repository(id=None), "?", "id"),
         }
         for label, (source, name, field) in cases.items():

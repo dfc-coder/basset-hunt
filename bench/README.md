@@ -37,46 +37,39 @@ Si falla la descarga, no coincide el SHA o el escaneo es incompleto, no se publi
 
 ## Umbrales de la release (`gate.py`)
 
-1. Sensibilidad 1,0 de Basset en cada familia del corpus interno (`internal-regression`): la release anterior los detectaba todos.
+1. Sensibilidad 1,0 de Basset en cada familia del corpus interno (`internal-regression`).
 2. Ningún valor secreto en stdout ni stderr de Basset.
-3. Ruido: el bloque `noise` debe tener los tres repositorios de `noise.py` con su SHA fijado y un conteo entero no negativo de `basset`. Las ubicaciones únicas de Basset no pueden superar las de la línea base v1.0.2 (`bench/eval/baseline/v1.0.2-linux-x86_64.json`) en ningún repositorio; el empate cumple. Si falta el bloque, un repositorio o un conteo, el gate falla. El fallo nombra el repositorio y los dos conteos.
+3. Ruido: el bloque `noise` debe tener los tres repositorios de `noise.py` con su SHA fijado y un conteo entero no negativo de `basset`. Los topes son los de [`reference-linux-x86_64.json`](eval/baseline/reference-linux-x86_64.json): croc 0, Rails 21 y Django 5. Si falta el bloque, un repositorio o un conteo, el gate falla. Al superar un tope, el fallo nombra el repositorio y los dos conteos.
 
-Sin comprobar todavía: el tiempo frente a la última release publicada, y la precisión (las etiquetas manuales de la línea base están pendientes).
+El gate todavía no compara el rendimiento ni la precisión de la candidata con la referencia.
 
 El gate no escribe `gate.json` si falla. Al pasar, guarda el SHA-256 del informe usado.
 
-## Evaluación independiente de la release v1.0.2 (Linux x86_64)
+## Línea base de evaluación independiente (Linux x86_64)
 
-Informe agregado reproducible del archivo publicado de [Basset v1.0.2](https://github.com/dfc-coder/basset-hunt/releases/tag/v1.0.2), no de un binario compilado desde `develop`. El archivo solo contiene métricas agregadas; el muestreo de 100 hallazgos sin etiqueta fue provisional, no una clasificación manual. No se verificaron credenciales ni se guardaron valores de hallazgos. Esta medición usa lectura estática de los repositorios públicos fijados en `noise.py`.
+La referencia es Basset `0.2.0-beta.1`, compilado desde el commit `1d26352099cc345a4c269bc85b1fcf97efaf5fb3`. El informe agregado registra ese commit y el SHA-256 del binario medido; una recompilación con otro toolchain no tiene por qué dar el mismo SHA-256. Diego Cano clasificó los 40 hallazgos de la referencia como `true-positive`. El 100 % describe ese conjunto, no otros repositorios ni la vigencia de credenciales; no hubo verificación remota.
 
-Desde la raíz del repositorio, reproduce `bench/eval/baseline/v1.0.2-linux-x86_64.json` con semilla 1:
+Desde la raíz del repositorio, compilá la referencia en un clon temporal y ejecutá la evaluación con semilla 1:
 
 ```bash
-(
-  set -e
-  work=$(mktemp -d)
-  asset=basset-1.0.2-x86_64-unknown-linux-gnu.tar.gz
-  url=https://github.com/dfc-coder/basset-hunt/releases/download/v1.0.2/$asset
-  curl -fsSL "$url" -o "$work/$asset"
-  echo "55a63cea41a7f257d66e7f226353cc21aec321c96f49e64197dbb400730a9750  $work/$asset" | sha256sum -c -
-  tar -xzf "$work/$asset" -C "$work" "${asset%.tar.gz}/basset"
-  basset="$work/${asset%.tar.gz}/basset"
-  echo "3cec4e0cb8049d4af9875198068f8c599f497cd4fd4dadd3b2b36a028a851821  $basset" | sha256sum -c -
-  python3 bench/eval.py "$work/report.json" --binary "$basset" --seed 1 --sample-out "$work/sample.json"
-  diff -u bench/eval/baseline/v1.0.2-linux-x86_64.json "$work/report.json"
-  printf 'Temporary sample: %s/sample.json\n' "$work"
-)
+set -e
+work=$(mktemp -d)
+git clone --quiet --no-local --no-checkout . "$work/reference"
+git -C "$work/reference" checkout --quiet --detach 1d26352099cc345a4c269bc85b1fcf97efaf5fb3
+cargo build --manifest-path "$work/reference/Cargo.toml" --release --locked --target-dir "$work/target"
+reference="$work/target/release/basset"
+(cd "$work/reference" && python3 bench/eval.py "$work/report.json" --binary "$reference" --seed 1)
 ```
 
-El SHA-256 del archivo se valida **antes de extraer**; `tar` solo extrae el ejecutable, cuyo propio SHA-256 también se comprueba. El informe registra 9/31 vectores documentados, 703 hallazgos y 703 claves con repo, ruta, línea, columna, regla y revisión; ubicaciones únicas: croc 189, Rails 78 y Django 252. Sin etiquetas publicadas, la muestra reporta 100 sin etiquetar como falsos positivos provisionales y precisión 0,0; la clasificación manual corresponde a la tarea 1.16 y no se inventó para esta referencia. Conserve `sample.json` solo en el directorio temporal, nunca en el repositorio.
+Esto reproduce la medición de ruido y detección. Para recalcular la precisión, añadí `--labels /ruta/privada/etiquetas.json` a la evaluación. Conservá los listados de hallazgos y las etiquetas detalladas fuera del repositorio; solo se versionan métricas agregadas.
 
 ## Medición de rendimiento (`throughput.py`)
 
-Con el binario publicado verificado arriba, compilá la candidata y ejecutá:
+Con la referencia compilada arriba, compilá la candidata y medí ambos binarios en la misma máquina:
 
 ```bash
 cargo build --release --locked
-python3 bench/throughput.py /ruta/al/basset-v1.0.2 target/release/basset
+python3 bench/throughput.py "$reference" target/release/basset
 ```
 
 El informe incluye los hashes de ambos binarios y la mediana de tres ejecuciones alternadas en la misma máquina. Mide MB/s de entrada lógica: archivos de la instantánea o blobs Git únicos, sin sumar metadatos ni bytes extraídos de archivos codificados o comprimidos. El umbral es **0,8× en cada repositorio fijado y en la entrada con palabras genéricas**. El control sintético del mismo tamaño es informativo; la comparación no aísla el tiempo de una sola regla.

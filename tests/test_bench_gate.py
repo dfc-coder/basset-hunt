@@ -24,7 +24,7 @@ def tool(recall, time_s=0.1, leaked=0):
 def noise_block(extra=0):
     repositories = {name: {"commit": spec["commit"], "basset": BASELINE[name]["locations"] + extra}
                     for name, spec in noise.REPOSITORIES.items()}
-    return {"versions": {"basset": "1.0.2"}, "repositories": repositories}
+    return {"versions": {"basset": "0.2.0-beta.1"}, "repositories": repositories}
 
 
 def report(basset=None):
@@ -54,7 +54,10 @@ class GateTests(unittest.TestCase):
         result, record = self.run_gate(data)
         self.assertEqual(result.returncode, 1)
         self.assertIsNone(record)
-        for expected in ("recall[token]: basset 0.95 < 1.0", "leak: 1", "noise[rails/rails]: basset 79 > baseline 78"):
+        for expected in ("recall[token]: basset 0.95 < 1.0", "leak: 1",
+                         "noise[schollz/croc]: basset 1 > baseline 0",
+                         "noise[rails/rails]: basset 22 > baseline 21",
+                         "noise[django/django]: basset 6 > baseline 5"):
             self.assertIn(expected, result.stdout)
         self.assertNotIn("recall[api-key]", result.stdout)
 

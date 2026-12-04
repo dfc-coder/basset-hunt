@@ -63,7 +63,7 @@ class CorpusRunTests(unittest.TestCase):
         return {"local/remote": {"url": self.url, "commit": sha or self.sha, "mode": mode}}
 
     def basset(self, script):
-        return fake_tool(self.tmp, "basset", f"case \"$1\" in --version) echo 'basset 1.0.2'; exit 0;; esac\n{script}")
+        return fake_tool(self.tmp, "basset", f"case \"$1\" in --version) echo 'basset 0.2.0-beta.1'; exit 0;; esac\n{script}")
 
     def test_unavailable_pinned_sha_aborts_without_report(self) -> None:
         out = self.tmp / "out"
@@ -100,7 +100,7 @@ class CorpusRunTests(unittest.TestCase):
         noise.run_noise(out, basset, self.repositories())
         report = json.loads((out / "report.json").read_text())
         self.assertEqual(sorted(report), ["noise"])
-        self.assertEqual(report["noise"]["versions"], {"basset": "1.0.2"})
+        self.assertEqual(report["noise"]["versions"], {"basset": "0.2.0-beta.1"})
         self.assertEqual(report["noise"]["repositories"], {"local/remote": {"commit": self.sha, "basset": 1}})
 
 

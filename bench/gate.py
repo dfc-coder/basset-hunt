@@ -12,8 +12,7 @@ from pathlib import Path
 import noise
 
 ROOT = Path(__file__).resolve().parents[1]
-# Noise counts of the last published release.
-BASELINE = ROOT / "bench" / "eval" / "baseline" / "v1.0.2-linux-x86_64.json"
+BASELINE = ROOT / "bench" / "eval" / "baseline" / "reference-linux-x86_64.json"
 
 
 def failures(report):
