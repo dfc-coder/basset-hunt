@@ -73,5 +73,5 @@ Coverage: COMPLETE · 16 documents analyzed
 ## More
 
 - [Reference](docs/reference.md): every option, live verification of credentials (`--verify`), baselines, custom rules, containers, the SARIF viewer and limitations.
-- [Security assessment](docs/security-assessment.md) and [roadmap](docs/plan-de-actualizacion.md) (Español).
+- [Security assessment](docs/security-assessment.md).
 - Develop: `cargo build --release --locked && cargo test --locked`. License: MIT; the rules are Basset's own, see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

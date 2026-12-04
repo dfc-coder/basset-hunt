@@ -423,5 +423,3 @@ python3 tests/e2e.py target/release/basset
 The Python integration suite generates synthetic values and exercises the compiled CLI. `Cargo.lock` is versioned; use `--locked` for reproducible builds, installs and tests. Update the lockfile intentionally when dependencies change.
 
 Original project code is MIT-licensed. The detection rules are Basset's own; the catalogs they were written after, and their licenses, are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
-
-[Development roadmap (Español)](docs/plan-de-actualizacion.md)
