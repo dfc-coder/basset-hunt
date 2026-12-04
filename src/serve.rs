@@ -4,6 +4,7 @@ use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 
@@ -11,6 +12,8 @@ use crate::report::html::{CSP, GENERATOR};
 
 const MAX_REPORT_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_HEAD_BYTES: usize = 8 * 1024;
+/// Time allowed to receive a complete request head, counted from the connection's start.
+const HEAD_DEADLINE: Duration = Duration::from_secs(5);
 
 pub(crate) fn run(path: &Path, port: Option<u16>) -> Result<()> {
     let report = load(path)?;
@@ -43,20 +46,24 @@ fn bind(port: Option<u16>) -> Result<TcpListener> {
 }
 
 fn serve(listener: &TcpListener, report: &[u8]) -> Result<()> {
+    let port = listener.local_addr()?.port();
     for stream in listener.incoming() {
         // A connection that fails only ends itself; the next client is served as usual.
         if let Ok(mut stream) = stream {
-            let _ = handle(&mut stream, report);
+            let _ = handle(&mut stream, port, report);
         }
     }
     Ok(())
 }
 
-fn handle(stream: &mut TcpStream, report: &[u8]) -> io::Result<()> {
-    let head = read_head(stream)?;
-    let line = head.split(|&byte| byte == b'\n').next().unwrap_or_default();
-    let line = std::str::from_utf8(line).unwrap_or_default().trim_end();
-    let mut parts = line.split(' ');
+fn handle(stream: &mut TcpStream, port: u16, report: &[u8]) -> io::Result<()> {
+    // An incomplete head gets no reply at all: the connection just closes.
+    let Some(head) = read_head(stream)? else { return Ok(()) };
+    let head = String::from_utf8_lossy(&head);
+    if !host_allowed(&head, port) {
+        return respond(stream, "421 Misdirected Request", &[]);
+    }
+    let mut parts = head.lines().next().unwrap_or_default().split(' ');
     match (parts.next(), parts.next()) {
         (Some("GET"), Some("/")) => respond(stream, "200 OK", report),
         (Some("GET"), Some(_)) => respond(stream, "404 Not Found", &[]),
@@ -65,18 +72,41 @@ fn handle(stream: &mut TcpStream, report: &[u8]) -> io::Result<()> {
     }
 }
 
-/// Reads up to the end of the request head, or to the size limit, whichever comes first.
-fn read_head(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
+/// Only the loopback names of this listener's own port reach the report. A page on another
+/// site cannot read it by pointing its own name at 127.0.0.1.
+fn host_allowed(head: &str, port: u16) -> bool {
+    let hosts: Vec<&str> = head
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.eq_ignore_ascii_case("host"))
+        .map(|(_, value)| value.trim())
+        .collect();
+    matches!(hosts.as_slice(), [host] if *host == format!("127.0.0.1:{port}") || *host == format!("localhost:{port}"))
+}
+
+/// Reads up to the end of the request head. `None` when the head is not complete within
+/// `MAX_HEAD_BYTES` or `HEAD_DEADLINE`, or the client closed first.
+fn read_head(stream: &mut TcpStream) -> io::Result<Option<Vec<u8>>> {
+    let deadline = Instant::now() + HEAD_DEADLINE;
     let mut head = Vec::new();
     let mut chunk = [0u8; 1024];
-    while head.len() < MAX_HEAD_BYTES && !head.windows(4).any(|window| window == b"\r\n\r\n") {
-        let read = stream.read(&mut chunk)?;
+    loop {
+        if head.windows(4).any(|window| window == b"\r\n\r\n") {
+            return Ok(Some(head));
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let room = (MAX_HEAD_BYTES - head.len()).min(chunk.len());
+        if remaining.is_zero() || room == 0 {
+            return Ok(None);
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        let read = stream.read(&mut chunk[..room])?;
         if read == 0 {
-            break;
+            return Ok(None);
         }
         head.extend_from_slice(&chunk[..read]);
     }
-    Ok(head)
 }
 
 fn respond(stream: &mut TcpStream, status: &str, body: &[u8]) -> io::Result<()> {
@@ -97,9 +127,9 @@ mod tests {
     use super::{bind, serve};
     use crate::report::html::GENERATOR;
 
-    fn get(port: u16, target: &str) -> String {
+    fn get(port: u16, host: &str, target: &str) -> String {
         let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
-        write!(stream, "GET {target} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").expect("send");
+        write!(stream, "GET {target} HTTP/1.1\r\nHost: {host}\r\n\r\n").expect("send");
         let mut reply = String::new();
         stream.read_to_string(&mut reply).expect("read reply");
         reply
@@ -112,7 +142,7 @@ mod tests {
         let port = listener.local_addr().expect("local address").port();
         std::thread::spawn(move || serve(&listener, &report));
 
-        let reply = get(port, "/");
+        let reply = get(port, &format!("127.0.0.1:{port}"), "/");
         assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
         assert!(reply.contains("Content-Type: text/html; charset=utf-8\r\n"), "{reply}");
         assert!(reply.contains("Content-Security-Policy: default-src 'none'"), "{reply}");
@@ -120,7 +150,11 @@ mod tests {
         assert!(reply.contains("Cache-Control: no-store\r\n"), "{reply}");
         assert!(reply.ends_with(&format!("<html>{GENERATOR}</html>")), "{reply}");
 
-        let traversal = get(port, "/../../etc/passwd");
+        let traversal = get(port, &format!("127.0.0.1:{port}"), "/../../etc/passwd");
         assert!(traversal.starts_with("HTTP/1.1 404 Not Found\r\n"), "{traversal}");
+
+        let foreign = get(port, &format!("attacker.example:{port}"), "/");
+        assert!(foreign.starts_with("HTTP/1.1 421 Misdirected Request\r\n"), "{foreign}");
+        assert!(!foreign.contains(GENERATOR), "{foreign}");
     }
 }
