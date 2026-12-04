@@ -79,7 +79,9 @@ Git history mode requires a full local clone. It scans regular-file versions rea
 
 ## Output formats and the audit report
 
-`--format auto|jsonl|text|sarif` is accepted by `fs`, `stdin`, `git`, `staged` and `git-range`. `auto`, the default, resolves to `text` when stdout is a terminal and to `jsonl` otherwise, so redirected or piped output, stderr and exit codes are the same as before. `sarif` is only valid for `git-range`. `records`, `rules`, `fingerprint` and `view` reject an explicit `--format`. To get JSON Lines in a terminal, pass `--format jsonl`.
+`--format auto|jsonl|text|sarif|html` is accepted by `fs`, `stdin`, `git`, `staged` and `git-range`. `auto`, the default, resolves to `text` when stdout is a terminal and to `jsonl` otherwise, so redirected or piped output, stderr and exit codes are the same as before. `sarif` is only valid for `git-range`. `records`, `rules`, `fingerprint` and `view` reject an explicit `--format`. To get JSON Lines in a terminal, pass `--format jsonl`.
+
+`--format html --output FILE` writes the coverage and one card per credential to a new HTML file, and stdout stays empty. The exit codes are the same as the text report's. `--output` is required with `html` and is rejected otherwise; `html` cannot be combined with `--write-baseline`. An existing `FILE` is never replaced: Basset exits 2 before scanning. The file is created readable only by its owner, has no script and loads nothing external, and shows the same verification and `In HEAD` facts as the text report. It never holds a credential value or a digest of one, but it does hold paths, entry names, commit IDs and rule names. Treat it as sensitive and share it only where those may go. It is also written when the scan is incomplete (exit 2), with the reasons in its coverage block.
 
 `--verify` and `--inventory` work with the text report: each entry shows the strongest outcome among its occurrences (`active`, `inactive`, `error` or `unsupported`) with its source (`live` or `inventory`), and `not verified` when nothing was requested, which is not the same as `inactive`.
 
