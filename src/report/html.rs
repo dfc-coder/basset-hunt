@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use super::{Entry, commit_text, escape, location_text, seen, verification_text};
 
 /// The policy every report response carries: scripts and external loads are forbidden.
-pub(crate) const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'";
+pub(crate) const CSP: &str = "default-src 'none'";
 /// The marker that identifies a Basset HTML report.
 pub(crate) const GENERATOR: &str = "<meta name=\"generator\" content=\"basset-report\">";
 
