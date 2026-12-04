@@ -1,12 +1,13 @@
 //! AWS: `sts:GetCallerIdentity` signed with SigV4. The verifier needs the access key ID and
 //! its secret key, so the secret is looked for next to the ID in the same document.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
-use super::{Candidate, Http, Status, Verifier};
+use super::{Candidate, Group, GroupState, Http, Radius, Response, Status, Verifier};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -92,17 +93,33 @@ enum Attempt {
     Error,
 }
 
+/// The key ID and secret that last signed as active; `radius` takes them once.
+struct Pair {
+    key_id: String,
+    secret: String,
+}
+
 pub(super) struct Sts {
     http: Rc<Http>,
     base: String,
+    working: RefCell<Option<Pair>>,
 }
 
 pub(super) fn sts(http: &Rc<Http>, base: &str) -> Sts {
-    Sts { http: Rc::clone(http), base: base.to_owned() }
+    Sts { http: Rc::clone(http), base: base.to_owned(), working: RefCell::new(None) }
+}
+
+/// The text of the first `<tag>` element; enough for the fixed AWS responses read here.
+fn xml_tag<'a>(body: &'a str, tag: &str) -> Option<&'a str> {
+    let open = format!("<{tag}>");
+    let start = body.find(&open)? + open.len();
+    let end = body[start..].find(&format!("</{tag}>"))? + start;
+    Some(&body[start..end])
 }
 
 impl Sts {
-    fn attempt(&self, key_id: &str, secret: &str, amz_date: &str) -> Attempt {
+    /// One signed `GetCallerIdentity`; `None` when the request itself failed.
+    fn signed_call(&self, key_id: &str, secret: &str, amz_date: &str) -> Option<Response> {
         let host = self.base.split_once("://").map_or(self.base.as_str(), |(_, rest)| rest);
         let content_type = "application/x-www-form-urlencoded; charset=utf-8";
         let canonical = format!(
@@ -117,7 +134,11 @@ impl Sts {
             ("Accept", "text/xml"),
             ("User-Agent", "basset-hunt"),
         ];
-        let Some(response) = self.http.post(&format!("{}/", self.base), &headers, BODY) else {
+        self.http.post(&format!("{}/", self.base), &headers, BODY)
+    }
+
+    fn attempt(&self, key_id: &str, secret: &str, amz_date: &str) -> Attempt {
+        let Some(response) = self.signed_call(key_id, secret, amz_date) else {
             return Attempt::Error;
         };
         let body = String::from_utf8_lossy(&response.body);
@@ -138,6 +159,8 @@ impl Verifier for Sts {
     }
 
     fn verify(&self, candidate: &Candidate<'_>) -> Status {
+        // shortcut: the pair stays until the next AWS check or the end of the run even without --blast-radius; pass the flag down to drop it at once.
+        self.working.take();
         let Some(key_id) = access_key_id(candidate.secret) else { return Status::Unsupported };
         let secrets = secret_candidates(candidate.document, key_id);
         if secrets.is_empty() {
@@ -153,7 +176,10 @@ impl Verifier for Sts {
                 outcome = self.attempt(key_id, secret, &amz_date);
             }
             match outcome {
-                Attempt::Active => return Status::Active,
+                Attempt::Active => {
+                    *self.working.borrow_mut() = Some(Pair { key_id: key_id.to_owned(), secret: secret.to_string() });
+                    return Status::Active;
+                }
                 Attempt::UnknownKey => return Status::Inactive,
                 Attempt::WrongSecret => wrong += 1,
                 Attempt::Error => return Status::Error,
@@ -161,6 +187,21 @@ impl Verifier for Sts {
         }
         // The ID exists but no secret next to it signs for it: this pair is not a working credential.
         if wrong == secrets.len() { Status::Inactive } else { Status::Error }
+    }
+
+    fn radius(&self, candidate: &Candidate<'_>) -> Option<Radius> {
+        let pair = self.working.borrow_mut().take()?;
+        if access_key_id(candidate.secret) != Some(pair.key_id.as_str()) {
+            return None;
+        }
+        let response = self.signed_call(&pair.key_id, &pair.secret, &amz_date_now())?;
+        if response.status != 200 {
+            return None;
+        }
+        let body = String::from_utf8_lossy(&response.body);
+        let account = xml_tag(&body, "Account")?.to_owned();
+        let arn = xml_tag(&body, "Arn")?.to_owned();
+        Some(Radius { account: Some(account), groups: vec![Group { kind: "principal", state: GroupState::Listed, names: vec![arn] }] })
     }
 }
 
@@ -286,6 +327,30 @@ mod tests {
         ]);
         assert_eq!(check(&sts(&Rc::new(Http::new()), &race.base), &document), Status::Active);
         assert_eq!(race.requests().len(), 4);
+    }
+
+    #[test]
+    fn the_working_pair_gives_the_identity_once() {
+        let document = format!("{KEY_ID}\n{OTHER_SECRET}\n{LONG_SECRET}\n");
+        let identity = "<GetCallerIdentityResponse><GetCallerIdentityResult><Arn>arn:aws:iam::123456789012:user/alice</Arn><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>";
+        let server = Server::start(vec![
+            Reply::new(403, BAD_SIGNATURE), // wrong candidate
+            Reply::new(403, BAD_SIGNATURE), // wrong candidate, resubmitted
+            Reply::new(200, "<GetCallerIdentityResponse/>"), // valid candidate
+            Reply::new(200, identity), // GetCallerIdentity with the working pair
+        ]);
+        let verifier = sts(&Rc::new(Http::new()), &server.base);
+        let candidate = Candidate { secret: KEY_ID.as_bytes(), document: document.as_bytes() };
+        assert_eq!(verifier.verify(&candidate), Status::Active);
+
+        let radius = verifier.radius(&candidate).expect("the identity of the working pair");
+        assert_eq!(radius.account.as_deref(), Some("123456789012"));
+        assert_eq!(radius.groups[0].names, ["arn:aws:iam::123456789012:user/alice"]);
+        let signed_identity = &server.requests()[3];
+        assert!(signed_identity.header("authorization").unwrap().starts_with(&format!("AWS4-HMAC-SHA256 Credential={KEY_ID}/")));
+
+        assert!(verifier.radius(&candidate).is_none(), "the working pair is consumed by the first radius");
+        assert_eq!(server.requests().len(), 4);
     }
 
     #[test]
