@@ -153,13 +153,14 @@ impl Engine {
         status
     }
 
-    /// Asked only for a value that is `Active`; a value seen again reuses the answer, map included.
+    /// Only for a value `check` has just found `Active`: it reads the answer, never asks again, and
+    /// a value seen again reuses the map.
     pub(crate) fn radius(&mut self, rule_id: &str, candidate: &Candidate<'_>) -> Option<Radius> {
-        if self.check(rule_id, candidate) != Status::Active {
-            return None;
-        }
         let route = self.routes.iter().find(|route| (route.matches)(rule_id))?;
         let key = self.key(route.provider, candidate.secret, &route.verifier.cache_context(candidate));
+        if self.answers.get(&key) != Some(&Status::Active) {
+            return None;
+        }
         if let Some(radius) = self.radii.get(&key) {
             return radius.clone();
         }
@@ -589,6 +590,7 @@ mod tests {
             verifier: Box::new(Mapped(calls.clone(), Status::Active)),
         }]);
         for _ in 0..3 {
+            assert_eq!(engine.check("mock-a", &candidate(b"same")), Status::Active);
             assert!(engine.radius("mock-a", &candidate(b"same")).is_some());
         }
         assert_eq!(calls.get(), 1);
@@ -599,8 +601,16 @@ mod tests {
             matches: |rule| rule.starts_with("mock-"),
             verifier: Box::new(Mapped(inactive.clone(), Status::Inactive)),
         }]);
+        assert_eq!(dead.check("mock-a", &candidate(b"same")), Status::Inactive);
         assert!(dead.radius("mock-a", &candidate(b"same")).is_none());
         assert_eq!(inactive.get(), 0);
+
+        // A failed check is not cached, but asking for the radius must not verify the value again.
+        let errors = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut flaky = self::engine(&errors, Status::Error);
+        assert_eq!(flaky.check("mock-a", &candidate(b"v")), Status::Error);
+        assert!(flaky.radius("mock-a", &candidate(b"v")).is_none());
+        assert_eq!(errors.get(), 1, "the radius must not send a second verification");
     }
 
     /// AWS answers depend on the secret found next to the key ID, not only on the ID, so a result
