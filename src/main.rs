@@ -167,6 +167,7 @@ pub struct Audit<W> {
     /// Rules below `high` whose candidates the placeholder safe-list may discard.
     safelist_rule_ids: HashSet<String>,
     verifier: Option<verify::Engine>,
+    blast_radius: bool,
     now: u64,
     max_age: u64,
     limit: u64,
@@ -349,12 +350,17 @@ impl<W: Write> Audit<W> {
             let digest = self.key.as_ref().filter(|_| !raw.is_empty())
                 .map(|key| evidence::fingerprint(key, raw));
             let (status, record) = self.inventory.lookup(digest.as_deref(), self.now, self.max_age);
+            let mut radius = None;
             let (status, verification) = match &mut self.verifier {
                 Some(_) if status == "verified" => {
                     (status, Some(verify::Verification { status: "active", source: "inventory" }))
                 }
                 Some(engine) if !raw.is_empty() => {
-                    let live = engine.check(hit.rule_id, &verify::Candidate { secret: raw, document: bytes });
+                    let candidate = verify::Candidate { secret: raw, document: bytes };
+                    let live = engine.check(hit.rule_id, &candidate);
+                    if self.blast_radius {
+                        radius = engine.radius(hit.rule_id, &candidate);
+                    }
                     (verify::effective_status(status, live),
                      Some(verify::Verification { status: live.as_str(), source: "live" }))
                 }
@@ -384,6 +390,7 @@ impl<W: Write> Audit<W> {
                     encoding,
                     verification: outcome,
                     field: self.field,
+                    radius: radius.as_ref(),
                 });
                 self.emitted += 1;
             } else if let Some(sarif) = &mut self.sarif {
@@ -644,7 +651,8 @@ fn run() -> Result<u8> {
         .map(|rule| rule.id.clone())
         .collect();
     let mut audit = Audit {
-        engine, key, inventory, verified_only, safelist_rule_ids, verifier: cli.verify.then(verify::Engine::new), now, max_age: cli.max_age_seconds,
+        engine, key, inventory, verified_only, safelist_rule_ids, verifier: cli.verify.then(verify::Engine::new),
+        blast_radius: cli.blast_radius, now, max_age: cli.max_age_seconds,
         limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
         max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, field: None, out: BufWriter::new(io::stdout().lock()),
         sarif: sarif_output.then(sarif::Writer::default),

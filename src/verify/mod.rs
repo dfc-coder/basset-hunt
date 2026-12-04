@@ -53,6 +53,36 @@ pub(crate) trait Verifier {
     fn cache_context(&self, _candidate: &Candidate<'_>) -> Vec<u8> {
         Vec::new()
     }
+
+    /// Read-only lookups of what an active credential reaches. `None` means no map for this provider.
+    fn radius(&self, _candidate: &Candidate<'_>) -> Option<Radius> {
+        None
+    }
+}
+
+/// What a verified credential can reach, grouped by kind of resource (`--blast-radius`).
+// shortcut: no verifier returns a radius yet, drop this allow with the first one.
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Radius {
+    pub(crate) account: Option<String>,
+    pub(crate) groups: Vec<Group>,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Group {
+    pub(crate) kind: &'static str,
+    pub(crate) state: GroupState,
+    pub(crate) names: Vec<String>,
+}
+
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum GroupState {
+    Listed,
+    Truncated,
+    NotDetermined,
 }
 
 struct Route {
@@ -85,6 +115,7 @@ pub(crate) fn provider_for_rule(rule: &str) -> Option<&'static str> {
 pub(crate) struct Engine {
     routes: Vec<Route>,
     answers: HashMap<[u8; 32], Status>,
+    radii: HashMap<[u8; 32], Option<Radius>>,
     salt: [u64; 2],
 }
 
@@ -101,7 +132,12 @@ impl Engine {
 
     fn with_routes(routes: Vec<Route>) -> Self {
         let state = RandomState::new();
-        Self { routes, answers: HashMap::new(), salt: [state.hash_one(0u8), state.hash_one(1u8)] }
+        Self {
+            routes,
+            answers: HashMap::new(),
+            radii: HashMap::new(),
+            salt: [state.hash_one(0u8), state.hash_one(1u8)],
+        }
     }
 
     /// `Unsupported` families make no request. A value seen again in this run reuses the
@@ -119,6 +155,21 @@ impl Engine {
             self.answers.insert(key, status);
         }
         status
+    }
+
+    /// Asked only for a value that is `Active`; a value seen again reuses the answer, map included.
+    pub(crate) fn radius(&mut self, rule_id: &str, candidate: &Candidate<'_>) -> Option<Radius> {
+        if self.check(rule_id, candidate) != Status::Active {
+            return None;
+        }
+        let route = self.routes.iter().find(|route| (route.matches)(rule_id))?;
+        let key = self.key(route.provider, candidate.secret, &route.verifier.cache_context(candidate));
+        if let Some(radius) = self.radii.get(&key) {
+            return radius.clone();
+        }
+        let radius = route.verifier.radius(candidate);
+        self.radii.insert(key, radius.clone());
+        radius
     }
 
     /// Salted so the table is useless outside this process; it is never printed.
@@ -376,7 +427,7 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::testing::{Reply, Server};
-    use super::{Candidate, Engine, Http, Route, Status, Verifier, effective_status};
+    use super::{Candidate, Engine, Http, Radius, Route, Status, Verifier, effective_status};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -511,6 +562,42 @@ mod tests {
         flaky.check("mock-a", &candidate(b"v"));
         flaky.check("mock-a", &candidate(b"v"));
         assert_eq!(errors.get(), 2, "an error is transient and must not be cached");
+    }
+
+    struct Mapped(std::rc::Rc<std::cell::Cell<usize>>, Status);
+
+    impl Verifier for Mapped {
+        fn verify(&self, _: &Candidate<'_>) -> Status {
+            self.1
+        }
+
+        fn radius(&self, _: &Candidate<'_>) -> Option<Radius> {
+            self.0.set(self.0.get() + 1);
+            Some(Radius { account: None, groups: Vec::new() })
+        }
+    }
+
+    #[test]
+    fn a_radius_is_read_once_per_active_value_and_never_for_an_inactive_one() {
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut engine = Engine::with_routes(vec![Route {
+            provider: "mock",
+            matches: |rule| rule.starts_with("mock-"),
+            verifier: Box::new(Mapped(calls.clone(), Status::Active)),
+        }]);
+        for _ in 0..3 {
+            assert!(engine.radius("mock-a", &candidate(b"same")).is_some());
+        }
+        assert_eq!(calls.get(), 1);
+
+        let inactive = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut dead = Engine::with_routes(vec![Route {
+            provider: "mock",
+            matches: |rule| rule.starts_with("mock-"),
+            verifier: Box::new(Mapped(inactive.clone(), Status::Inactive)),
+        }]);
+        assert!(dead.radius("mock-a", &candidate(b"same")).is_none());
+        assert_eq!(inactive.get(), 0);
     }
 
     /// AWS answers depend on the secret found next to the key ID, not only on the ID, so a result

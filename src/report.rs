@@ -9,6 +9,7 @@ mod host;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 
+use crate::verify;
 use host::HostClass;
 use sha2::{Digest, Sha256};
 
@@ -32,6 +33,8 @@ pub(crate) struct Occurrence<'a> {
     pub(crate) verification: Option<(&'static str, &'static str)>,
     /// Commit metadata field (`message`, `notes`, ...), or `None` for file content.
     pub(crate) field: Option<&'a str>,
+    /// What the credential reaches, when `--blast-radius` mapped it.
+    pub(crate) radius: Option<&'a verify::Radius>,
 }
 
 #[derive(Debug, Clone)]
@@ -146,6 +149,10 @@ pub(crate) struct Entry {
     pub(crate) in_head: Option<Presence>,
     /// The strongest verification outcome among the occurrences, with its source.
     verification: Option<(&'static str, &'static str)>,
+    /// What the credential reaches, when `--blast-radius` mapped it.
+    // shortcut: the html map reads this field in its own change, drop the allow then.
+    #[allow(dead_code)]
+    pub(crate) radius: Option<verify::Radius>,
     pub(crate) first: Location,
     /// Commit dates (`2026-11-27`) of the first and latest copies, when Git could give them.
     first_date: Option<String>,
@@ -257,6 +264,9 @@ impl Collector {
                 self.entries.len() - 1
             }
         };
+        if self.entries[position].radius.is_none() {
+            self.entries[position].radius = occurrence.radius.cloned();
+        }
         self.entries[position].record(occurrence, &self.hasher);
     }
 
@@ -307,6 +317,7 @@ impl Entry {
             versions: Distinct::default(),
             in_head: None,
             verification: None,
+            radius: None,
             first: Location::new(occurrence),
             first_date: None,
             latest_date: None,
@@ -658,6 +669,7 @@ mod tests {
             encoding: None,
             verification: None,
             field: None,
+            radius: None,
         }
     }
 
@@ -823,6 +835,7 @@ mod tests {
             encoding: None,
             verification: None,
             field: None,
+            radius: None,
         }
     }
 
@@ -1012,6 +1025,7 @@ mod tests {
                 encoding: None,
                 verification: None,
                 field: None,
+                radius: None,
             },
         );
         let shown = render_entry(1, &collector.entries()[0]);
