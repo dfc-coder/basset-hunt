@@ -79,7 +79,7 @@ Git history mode requires a full local clone. It scans regular-file versions rea
 
 ## Output formats and the audit report
 
-`--format auto|jsonl|text|sarif|html` is accepted by `fs`, `stdin`, `git`, `staged` and `git-range`. `auto`, the default, resolves to `text` when stdout is a terminal and to `jsonl` otherwise, so redirected or piped output, stderr and exit codes are the same as before. `sarif` is only valid for `git-range`. `records`, `rules`, `fingerprint` and `view` reject an explicit `--format`. To get JSON Lines in a terminal, pass `--format jsonl`.
+`--format auto|jsonl|text|sarif|html` is accepted by `fs`, `stdin`, `git`, `staged` and `git-range`. `auto`, the default, resolves to `text` when stdout is a terminal and to `jsonl` otherwise, so redirected or piped output, stderr and exit codes are the same as before. `sarif` is only valid for `git-range`. `records`, `rules`, `fingerprint`, `view` and `serve` reject an explicit `--format`. To get JSON Lines in a terminal, pass `--format jsonl`.
 
 `--format html --output FILE` writes the coverage and one card per credential to a new HTML file, and stdout stays empty. The exit codes are the same as the text report's. `--output` is required with `html` and is rejected otherwise; `html` cannot be combined with `--write-baseline`. An existing `FILE` is never replaced: Basset exits 2 before scanning. The file is created readable only by its owner, has no script and loads nothing external, and shows the same verification and `In HEAD` facts as the text report. It never holds a credential value or a digest of one, but it does hold paths, entry names, commit IDs and rule names. Treat it as sensitive and share it only where those may go. It is also written when the scan is incomplete (exit 2), with the reasons in its coverage block.
 
@@ -119,6 +119,15 @@ Reading it:
 - **Untrusted text** from scanned content (paths, entry names, commit fields) is shown with controls, line breaks, bidirectional and invisible characters as visible escapes. The report holds paths, commit IDs and rule names but never values: protect it like the JSONL output.
 
 Compatibility: `action.yml`, `.github/workflows/check.yml` and the example `Jenkinsfile` pin `--format jsonl`. That needs a `basset` that knows `--format` on `git`; an older binary exits 2.
+
+### Open an HTML report in a browser
+
+`basset serve FILE [--port N]` shows one HTML report written by `--format html` to the local browser. It reads the file once, listens on `127.0.0.1` only (`--port` defaults to a free port), prints the address and runs until interrupted. It never opens a browser by itself: open the printed URL. Only `GET /` is served; other paths get 404 and other methods 405. Requests must name `127.0.0.1:<port>` or `localhost:<port>` in `Host`, so a page on another site cannot read the report through a name that points at 127.0.0.1. Other hosts get 421. A request head that is not complete within 8 KiB and 5 seconds is closed without a reply. A busy port exits 2 and names `--port`. `serve` accepts only a basset HTML report up to 64 MiB and rejects scan options. The report is served as-is, with a script-free policy and `no-store`, so it still contains the paths and identifiers described above.
+
+```bash
+basset fs . --format html --output report.html
+basset serve report.html
+```
 
 ## Detection and triage
 
