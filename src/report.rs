@@ -823,8 +823,8 @@ mod tests {
 
     fn url_occurrence(line: usize, revision: &str) -> Occurrence<'_> {
         Occurrence {
-            rule_id: "kingfisher.postgres.1",
-            description: "Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)",
+            rule_id: "database.postgres-uri",
+            description: "Password inside a PostgreSQL connection URI",
             path: "compose.yaml",
             entry: None,
             line,
@@ -852,7 +852,7 @@ mod tests {
         let shown = render_entry(1, &collector.entries()[0]);
         assert_eq!(
             shown,
-            "1  kingfisher.postgres.1  Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)\n\
+            "1  database.postgres-uri  Password inside a PostgreSQL connection URI\n\
              \x20\x20\x20Verification  not verified\n\
              \x20\x20\x20Host          loopback\n\
              \x20\x20\x20Seen          2 occurrences · 1 file · 2 commits\n\
