@@ -148,7 +148,7 @@ impl Verifier for GitHub {
                 let names = value.split(',').map(|scope| scope.trim().to_owned()).filter(|scope| !scope.is_empty());
                 group("token scopes", names.collect(), false)
             }
-            None => Group { kind: "token scopes", state: GroupState::NotDetermined, names: Vec::new() },
+            None => Group { kind: "token scopes", state: GroupState::NotReported, names: Vec::new() },
         };
         let repositories = self.repositories(&headers);
         Some(Radius { account: Some(login), groups: vec![scopes, repositories] })
@@ -383,6 +383,7 @@ mod tests {
 
         let denied = Server::start(vec![Reply::new(200, r#"{"login":"octo"}"#), Reply::new(403, "forbidden")]);
         let radius = github(&Rc::new(Http::new()), &denied.base).radius(&candidate).expect("a radius");
+        assert_eq!(radius.groups[0].state, crate::verify::GroupState::NotReported, "no scope header: not reported, not failed");
         assert_eq!(radius.groups[1].kind, "repositories");
         assert_eq!(radius.groups[1].state, crate::verify::GroupState::NotDetermined);
         assert!(radius.groups[1].names.is_empty());

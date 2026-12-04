@@ -48,6 +48,7 @@ fn group_label(group: &Group) -> String {
     match group.state {
         GroupState::Listed => format!("{}: {}", group.kind, group.names.len()),
         GroupState::Truncated => format!("{}: {}+", group.kind, group.names.len()),
+        GroupState::NotReported => format!("{}: not reported", group.kind),
         GroupState::NotDetermined => format!("{}: not determined", group.kind),
     }
 }

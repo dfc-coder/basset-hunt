@@ -102,6 +102,8 @@ pub(crate) struct Group {
 pub(crate) enum GroupState {
     Listed,
     Truncated,
+    /// The provider does not send this fact (no scope header); not a failed lookup.
+    NotReported,
     NotDetermined,
 }
 
