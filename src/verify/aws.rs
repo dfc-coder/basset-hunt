@@ -7,7 +7,7 @@ use std::rc::Rc;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
-use super::{Candidate, Group, GroupState, Http, Radius, Response, Status, Verifier};
+use super::{Candidate, Group, GroupState, Http, LISTING_LIMIT, Radius, Response, Status, Verifier, group, undetermined};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -138,6 +138,10 @@ fn xml_values<'a>(body: &'a str, tag: &str) -> Vec<&'a str> {
         .collect()
 }
 
+fn names(text: &str, tag: &str) -> Vec<String> {
+    xml_values(text, tag).into_iter().map(str::to_owned).collect()
+}
+
 /// A user name that needs no form encoding; anything else stays undetermined.
 fn plain_user(name: &str) -> bool {
     !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
@@ -168,7 +172,7 @@ impl Sts {
             ("Accept", "text/xml"),
             ("User-Agent", "basset-hunt"),
         ];
-        self.http.post(&format!("{base}/"), &headers, body)
+        self.http.post_limited(&format!("{base}/"), &headers, body, LISTING_LIMIT)
     }
 
     /// One signed `GetCallerIdentity`; `None` when the request itself failed.
@@ -191,6 +195,10 @@ impl Sts {
 }
 
 impl Verifier for Sts {
+    fn forget(&self) {
+        self.working.take();
+    }
+
     /// The answer depends on which strings near the ID are tried as the secret.
     fn cache_context(&self, candidate: &Candidate<'_>) -> Vec<u8> {
         let Some(key_id) = access_key_id(candidate.secret) else { return Vec::new() };
@@ -198,8 +206,6 @@ impl Verifier for Sts {
     }
 
     fn verify(&self, candidate: &Candidate<'_>) -> Status {
-        // shortcut: the pair stays until the next AWS check or the end of the run even without --blast-radius; pass the flag down to drop it at once.
-        self.working.take();
         let Some(key_id) = access_key_id(candidate.secret) else { return Status::Unsupported };
         let secrets = secret_candidates(candidate.document, key_id);
         if secrets.is_empty() {
@@ -233,8 +239,10 @@ impl Verifier for Sts {
         if access_key_id(candidate.secret) != Some(pair.key_id.as_str()) {
             return None;
         }
-        let (account, arn) = self.identity(&pair)?;
-        let principal = Group { kind: "principal", state: GroupState::Listed, names: vec![arn.clone()] };
+        let Some((account, arn)) = self.identity(&pair) else {
+            return Some(undetermined(&["principal", "attached policies", "buckets"]));
+        };
+        let principal = group("principal", vec![arn.clone()], false);
         let policies = self.attached_policies(&pair, &arn);
         let buckets = self.buckets(&pair);
         Some(Radius { account: Some(account), groups: vec![principal, policies, buckets] })
@@ -267,8 +275,8 @@ impl Sts {
             return undetermined;
         }
         let text = String::from_utf8_lossy(&response.body);
-        let state = if xml_values(&text, "IsTruncated").contains(&"true") { GroupState::Truncated } else { GroupState::Listed };
-        Group { kind: "attached policies", state, names: xml_values(&text, "PolicyName").into_iter().map(str::to_owned).collect() }
+        let more = xml_values(&text, "IsTruncated").contains(&"true") || response.body.len() as u64 >= LISTING_LIMIT;
+        group("attached policies", names(&text, "PolicyName"), more)
     }
 
     fn buckets(&self, pair: &Pair) -> Group {
@@ -286,12 +294,14 @@ impl Sts {
             ("Authorization", authorization.as_str()),
             ("User-Agent", "basset-hunt"),
         ];
-        let Some(response) = self.http.get(&format!("{}/", self.s3), &headers) else { return undetermined };
+        let Some(response) = self.http.get_limited(&format!("{}/", self.s3), &headers, LISTING_LIMIT) else {
+            return undetermined;
+        };
         if response.status != 200 {
             return undetermined;
         }
         let text = String::from_utf8_lossy(&response.body);
-        Group { kind: "buckets", state: GroupState::Listed, names: xml_values(&text, "Name").into_iter().map(str::to_owned).collect() }
+        group("buckets", names(&text, "Name"), response.body.len() as u64 >= LISTING_LIMIT)
     }
 }
 
@@ -474,6 +484,22 @@ mod tests {
         let radius = verifier.radius(&candidate).expect("a radius");
         assert_eq!(radius.groups[1].names, ["ReadOnly", "Logs"], "the other listings are kept");
         assert_eq!(radius.groups[2].state, crate::verify::GroupState::NotDetermined);
+
+        // About 21 KiB: read whole it has 150 names; cut at 8 KiB it would keep fewer than 100 and read as complete.
+        let many: String = (0..150).map(|index| format!("<Bucket><Name>bucket-{index:03}-{}</Name></Bucket>", "x".repeat(110))).collect();
+        let long = format!("<ListAllMyBucketsResult><Buckets>{many}</Buckets></ListAllMyBucketsResult>");
+        let server = Server::start(vec![
+            Reply::new(200, "<GetCallerIdentityResponse/>"),
+            Reply::new(200, identity),
+            Reply::new(200, policies),
+            Reply::new(200, &long),
+        ]);
+        let verifier = sts(&Rc::new(Http::new()), &server.base).with_endpoints(&server.base, &server.base);
+        assert_eq!(verifier.verify(&candidate), Status::Active);
+        let radius = verifier.radius(&candidate).expect("a radius");
+        assert_eq!(radius.groups[2].state, crate::verify::GroupState::Truncated);
+        assert_eq!(radius.groups[2].names.len(), 100);
+        assert!(radius.groups[2].names[0].starts_with("bucket-000-"));
     }
 
     #[test]

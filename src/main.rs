@@ -651,7 +651,7 @@ fn run() -> Result<u8> {
         .map(|rule| rule.id.clone())
         .collect();
     let mut audit = Audit {
-        engine, key, inventory, verified_only, safelist_rule_ids, verifier: cli.verify.then(verify::Engine::new),
+        engine, key, inventory, verified_only, safelist_rule_ids, verifier: cli.verify.then(|| verify::Engine::new(cli.blast_radius)),
         blast_radius: cli.blast_radius, now, max_age: cli.max_age_seconds,
         limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
         max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, field: None, out: BufWriter::new(io::stdout().lock()),

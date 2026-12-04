@@ -48,7 +48,7 @@ pub(crate) struct Location {
 }
 
 /// Bounds what is retained for display. Counting uses the full text, so clipped names still differ.
-fn clip(text: &str) -> String {
+pub(crate) fn clip(text: &str) -> String {
     if text.len() <= MAX_TEXT {
         return text.to_owned();
     }

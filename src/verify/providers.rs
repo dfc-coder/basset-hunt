@@ -5,7 +5,7 @@ use std::rc::Rc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
-use super::{Candidate, Group, GroupState, Http, Radius, Status, Verifier};
+use super::{Candidate, Group, GroupState, Http, LISTING_LIMIT, Radius, Status, Verifier, group, undetermined};
 
 const USER_AGENT: (&str, &str) = ("User-Agent", "basset-hunt");
 
@@ -132,31 +132,32 @@ impl Verifier for GitHub {
         let token = token(candidate.secret)?;
         let credential = format!("Bearer {token}");
         let headers = [USER_AGENT, ("Authorization", credential.as_str()), ("Accept", "application/vnd.github+json")];
-        let user = self.http.get(&format!("{}/user", self.base), &headers)?;
-        if user.status != 200 {
-            return None;
-        }
-        let account = serde_json::from_slice::<serde_json::Value>(&user.body).ok()?;
-        let login = account.get("login")?.as_str()?.to_owned();
+        let kinds = ["token scopes", "repositories"];
+        let Some(user) = self.http.get(&format!("{}/user", self.base), &headers).filter(|user| user.status == 200) else {
+            return Some(undetermined(&kinds));
+        };
+        let Some(login) = serde_json::from_slice::<serde_json::Value>(&user.body)
+            .ok()
+            .and_then(|account| account.get("login")?.as_str().map(str::to_owned))
+        else {
+            return Some(undetermined(&kinds));
+        };
         // Fine-grained tokens send no scope header, so their scopes are not reported.
-        let scopes = user.headers.iter().find(|(name, _)| name == "x-oauth-scopes");
-        let scope_group = match scopes {
-            Some((_, value)) => Group {
-                kind: "token scopes",
-                state: GroupState::Listed,
-                names: value.split(',').map(|scope| scope.trim().to_owned()).filter(|scope| !scope.is_empty()).collect(),
-            },
+        let scopes = match user.headers.iter().find(|(name, _)| name == "x-oauth-scopes") {
+            Some((_, value)) => {
+                let names = value.split(',').map(|scope| scope.trim().to_owned()).filter(|scope| !scope.is_empty());
+                group("token scopes", names.collect(), false)
+            }
             None => Group { kind: "token scopes", state: GroupState::NotDetermined, names: Vec::new() },
         };
         let repositories = self.repositories(&headers);
-        Some(Radius { account: Some(login), groups: vec![scope_group, repositories] })
+        Some(Radius { account: Some(login), groups: vec![scopes, repositories] })
     }
 }
 
 /// Repositories the token can reach, five pages at most, each with its highest permission.
 const REPO_PAGES: u32 = 5;
 const REPO_PAGE_SIZE: usize = 100;
-const REPO_NAMES: usize = 100;
 const PERMISSIONS: [&str; 5] = ["admin", "maintain", "push", "triage", "pull"];
 
 impl GitHub {
@@ -166,7 +167,7 @@ impl GitHub {
         let mut full_last_page = false;
         for page in 1..=REPO_PAGES {
             let url = format!("{}/user/repos?per_page={REPO_PAGE_SIZE}&page={page}", self.base);
-            let Some(response) = self.http.get_limited(&url, headers, 1024 * 1024) else { return undetermined };
+            let Some(response) = self.http.get_limited(&url, headers, LISTING_LIMIT) else { return undetermined };
             if response.status != 200 {
                 return undetermined;
             }
@@ -179,10 +180,8 @@ impl GitHub {
                 break;
             }
         }
-        // More names than we keep, or a full last page that may have more behind it.
-        let state = if names.len() > REPO_NAMES || full_last_page { GroupState::Truncated } else { GroupState::Listed };
-        names.truncate(REPO_NAMES);
-        Group { kind: "repositories", state, names }
+        // A full last page may have more repositories behind it, past the five pages read.
+        group("repositories", names, full_last_page)
     }
 }
 
@@ -388,8 +387,14 @@ mod tests {
         assert_eq!(radius.groups[1].kind, "repositories");
         assert_eq!(radius.groups[1].state, crate::verify::GroupState::NotDetermined);
         assert!(radius.groups[1].names.is_empty());
+
+        let refused_user = Server::start(vec![Reply::new(403, "forbidden")]);
+        let radius = github(&Rc::new(Http::new()), &refused_user.base).radius(&candidate).expect("a radius");
+        assert!(radius.account.is_none());
+        assert!(radius.groups.iter().all(|group| group.state == crate::verify::GroupState::NotDetermined));
     }
 
+    #[test]
     fn github_contract_and_outcomes() {
         let server = Server::start(vec![
             Reply::new(200, "{\"login\":\"x\"}"),

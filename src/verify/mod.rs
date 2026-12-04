@@ -58,6 +58,30 @@ pub(crate) trait Verifier {
     fn radius(&self, _candidate: &Candidate<'_>) -> Option<Radius> {
         None
     }
+
+    /// Drops anything `verify` kept for `radius`, when no radius will be asked.
+    fn forget(&self) {}
+}
+
+/// Most names a group keeps; the rest make the group `Truncated`.
+pub(crate) const MAX_GROUP_NAMES: usize = 100;
+/// Largest listing read in one response, so a long list is cut at a known size, not silently.
+pub(crate) const LISTING_LIMIT: u64 = 1024 * 1024;
+
+/// A group from a provider's names. `more` says the provider had names it did not send.
+pub(crate) fn group(kind: &'static str, names: Vec<String>, more: bool) -> Group {
+    let state = if more || names.len() > MAX_GROUP_NAMES { GroupState::Truncated } else { GroupState::Listed };
+    let names = names.iter().take(MAX_GROUP_NAMES).map(|name| crate::report::clip(name)).collect();
+    Group { kind, state, names }
+}
+
+/// What the radius says when the provider does not answer: every group not determined.
+pub(crate) fn undetermined(kinds: &[&'static str]) -> Radius {
+    let groups = kinds
+        .iter()
+        .map(|&kind| Group { kind, state: GroupState::NotDetermined, names: Vec::new() })
+        .collect();
+    Radius { account: None, groups }
 }
 
 /// What a verified credential can reach, grouped by kind of resource (`--blast-radius`).
@@ -112,18 +136,21 @@ pub(crate) struct Engine {
     routes: Vec<Route>,
     answers: HashMap<[u8; 32], Status>,
     radii: HashMap<[u8; 32], Option<Radius>>,
+    /// False unless `--blast-radius`: verifiers then keep nothing a radius would need.
+    keep_radius: bool,
     salt: [u64; 2],
 }
 
 impl Engine {
     /// The live verifiers, each pinned to its provider's official HTTPS host.
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(keep_radius: bool) -> Self {
         let http = Rc::new(Http::new());
-        Self::with_routes(LIVE_ROUTES.iter().map(|&(provider, matches, build)| Route {
+        let routes = LIVE_ROUTES.iter().map(|&(provider, matches, build)| Route {
             provider,
             matches,
             verifier: build(&http),
-        }).collect())
+        });
+        Self { keep_radius, ..Self::with_routes(routes.collect()) }
     }
 
     fn with_routes(routes: Vec<Route>) -> Self {
@@ -132,6 +159,7 @@ impl Engine {
             routes,
             answers: HashMap::new(),
             radii: HashMap::new(),
+            keep_radius: true,
             salt: [state.hash_one(0u8), state.hash_one(1u8)],
         }
     }
@@ -147,6 +175,9 @@ impl Engine {
             return *status;
         }
         let status = route.verifier.verify(candidate);
+        if !self.keep_radius {
+            route.verifier.forget();
+        }
         if status != Status::Error {
             self.answers.insert(key, status);
         }
@@ -273,12 +304,17 @@ impl Http {
     }
 
     pub(crate) fn post(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Option<Response> {
+        self.post_limited(url, headers, body, MAX_BODY_BYTES)
+    }
+
+    /// Like `post`, but reads at most `limit` body bytes for this call.
+    pub(crate) fn post_limited(&self, url: &str, headers: &[(&str, &str)], body: &str, limit: u64) -> Option<Response> {
         self.acquire(url);
         let mut request = self.agent.post(url);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        Self::finish(request.send(body), MAX_BODY_BYTES)
+        Self::finish(request.send(body), limit)
     }
 
     /// Any transport failure or redirect yields `None`; callers map it to `Error`. The status is the
@@ -547,7 +583,7 @@ mod tests {
         let mut engine = engine(&calls, Status::Active);
         assert_eq!(engine.check("other-rule", &candidate(b"s")), Status::Unsupported);
         assert_eq!(calls.get(), 0);
-        assert_eq!(Engine::new().check("slack-webhook-url", &candidate(b"s")), Status::Unsupported);
+        assert_eq!(Engine::new(false).check("slack-webhook-url", &candidate(b"s")), Status::Unsupported);
     }
 
     #[test]
