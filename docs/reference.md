@@ -232,6 +232,16 @@ Any other family, including Slack webhooks, Stripe publishable keys and Azure se
 - **Keep it out of untrusted jobs.** Verification contacts third parties with real credentials; do not enable it for pull requests from forks.
 - **Not validated against live providers yet.** The requests follow each provider's documentation and are covered by contract tests against a local server, not by tests against the real services.
 
+### Blast radius map (`--blast-radius`)
+
+`--blast-radius` adds to `--verify` a map of what an **active** GitHub token can reach, drawn in the HTML report. It needs `--verify` and `--format html --output FILE`; without them Basset exits 2 before it scans. For GitHub it makes two kinds of read-only request: `GET /user` (login and the `X-OAuth-Scopes` header) and `GET /user/repos` for up to five pages of 100. The map shows at most 100 repositories, each with the highest permission the token reports, and says `100+` when more exist. A `not determined` group means the request was refused, timed out or could not be read; it does not mean the token has no access. Fine-grained tokens send no scope header, so their scopes are not reported.
+
+The map shows what GitHub lists for the token, not its effective permissions. Use it only on credentials that belong to your organization. Repository and scope names appear only in the HTML report, never in JSON Lines, text, SARIF or stderr, and the file is as sensitive as the `--format html` report (`0600`, paths and names inside).
+
+```bash
+basset fs . --verify --blast-radius --format html --output radius.html
+```
+
 ### Accepting reviewed historical findings with a baseline
 
 A baseline accepts only findings whose detector and location fingerprint match an entry. Generate one after reviewing the existing findings:
