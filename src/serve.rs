@@ -14,6 +14,8 @@ const MAX_REPORT_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_HEAD_BYTES: usize = 8 * 1024;
 /// Time allowed to receive a complete request head, counted from the connection's start.
 const HEAD_DEADLINE: Duration = Duration::from_secs(5);
+/// Time allowed to deliver one whole response, so a client that stops reading cannot hold the server.
+const RESPONSE_DEADLINE: Duration = Duration::from_secs(10);
 
 pub(crate) fn run(path: &Path, port: Option<u16>) -> Result<()> {
     let report = load(path)?;
@@ -112,13 +114,31 @@ fn read_head(stream: &mut TcpStream) -> io::Result<Option<Vec<u8>>> {
 }
 
 fn respond(stream: &mut TcpStream, status: &str, body: &[u8]) -> io::Result<()> {
-    write!(
-        stream,
+    let deadline = Instant::now() + RESPONSE_DEADLINE;
+    let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Security-Policy: {CSP}\r\n\
          X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
-    )?;
-    stream.write_all(body)
+    );
+    write_until(stream, head.as_bytes(), deadline)?;
+    write_until(stream, body, deadline)
+}
+
+/// Writes all of `bytes` before `deadline`. A per-call timeout would restart on every partial write.
+fn write_until(stream: &mut TcpStream, mut bytes: &[u8], deadline: Instant) -> io::Result<()> {
+    while !bytes.is_empty() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        stream.set_write_timeout(Some(remaining))?;
+        let written = stream.write(bytes)?;
+        if written == 0 {
+            return Err(io::ErrorKind::WriteZero.into());
+        }
+        bytes = &bytes[written..];
+    }
+    Ok(())
 }
 
 #[cfg(test)]
