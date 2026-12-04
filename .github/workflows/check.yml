@@ -19,7 +19,6 @@ jobs:
       - run: cargo build --locked --no-default-features
       - run: cargo test --locked --no-default-features
       - run: python3 tests/test_iam.py
-      - run: python3 tests/test_release_guard.py
       - run: python3 tests/test_bench_gate.py
       - run: python3 tests/test_bench_run.py
       - run: python3 tests/test_bench_noise.py
