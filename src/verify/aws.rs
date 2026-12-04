@@ -50,7 +50,7 @@ pub(super) fn authorization(
 }
 
 pub(super) fn aws_access_token(rule: &str) -> bool {
-    matches!(rule, "aws-access-token" | "aws.access-key-id")
+    rule == "aws.access-key-id"
 }
 
 /// Long-term access key IDs only: temporary `ASIA` keys also need a session token.
@@ -372,8 +372,7 @@ mod tests {
 
     #[test]
     fn routes_only_the_access_key_rule() {
-        assert!(aws_access_token("aws-access-token") && aws_access_token("aws.access-key-id"));
-        assert!(!aws_access_token("kingfisher.aws.2") && !aws_access_token("github-pat"));
+        assert!(aws_access_token("aws.access-key-id") && !aws_access_token("aws.secret-access-key"));
     }
 
     #[test]

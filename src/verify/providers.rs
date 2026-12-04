@@ -10,44 +10,34 @@ use super::{Candidate, Group, GroupState, Http, LISTING_LIMIT, Radius, Status, V
 const USER_AGENT: (&str, &str) = ("User-Agent", "basset-hunt");
 
 pub(super) fn github_pat(rule: &str) -> bool {
-    matches!(
-        rule,
-        "github-pat" | "github-fine-grained-pat" | "github-oauth" | "github.pat" | "github.fine-grained-pat" | "github.oauth-token"
-    )
+    matches!(rule, "github.pat" | "github.fine-grained-pat" | "github.oauth-token")
 }
 
 pub(super) fn gitlab_pat(rule: &str) -> bool {
-    matches!(rule, "gitlab-pat" | "gitlab-pat-routable" | "gitlab.access-token")
+    matches!(rule, "gitlab.access-token")
 }
 
 /// Bot, user and legacy tokens work with `auth.test`. App-level, configuration and webhook
 /// secrets do not, and a webhook can only be tested by posting a message, so they stay out.
 pub(super) fn slack_token(rule: &str) -> bool {
-    matches!(
-        rule,
-        "slack-bot-token" | "slack-user-token" | "slack-legacy-bot-token" | "slack-legacy-token"
-            | "slack-legacy-workspace-token" | "slack.bot-user-token"
-    )
+    rule == "slack.bot-user-token"
 }
 
 pub(super) fn openai_key(rule: &str) -> bool {
-    matches!(
-        rule,
-        "openai-api-key" | "kingfisher.openai.1" | "kingfisher.openai.2" | "kingfisher.openai.3" | "openai.api-key"
-    )
+    rule == "openai.api-key"
 }
 
 /// Admin keys use other endpoints and are left out.
 pub(super) fn anthropic_key(rule: &str) -> bool {
-    matches!(rule, "anthropic-api-key" | "kingfisher.anthropic.1" | "anthropic.api-key")
+    rule == "anthropic.api-key"
 }
 
 pub(super) fn google_key(rule: &str) -> bool {
-    matches!(rule, "gcp-api-key" | "kingfisher.gcp.1" | "google.api-key")
+    rule == "google.api-key"
 }
 
 pub(super) fn npm_token(rule: &str) -> bool {
-    matches!(rule, "npm-access-token" | "kingfisher.npm.2" | "npm.access-token")
+    rule == "npm.access-token"
 }
 
 /// Azure DevOps personal access tokens. Other Azure secrets need more than one value
@@ -58,7 +48,7 @@ pub(super) fn azure_devops_pat(rule: &str) -> bool {
 
 /// Secret keys only: a publishable key is public by design.
 pub(super) fn stripe_key(rule: &str) -> bool {
-    matches!(rule, "stripe-access-token" | "stripe.secret-key")
+    rule == "stripe.secret-key"
 }
 
 /// A token is sent in a header, so only plain token characters are accepted. Some detectors capture
@@ -443,12 +433,9 @@ mod tests {
 
     #[test]
     fn rules_are_routed_to_the_right_provider() {
-        assert!(github_pat("github-pat") && github_pat("github-fine-grained-pat") && github_pat("github-oauth"));
         assert!(github_pat("github.pat") && github_pat("github.fine-grained-pat") && github_pat("github.oauth-token"));
         assert!(!github_pat("github.app-token") && !github_pat("github.refresh-token"));
-        assert!(!github_pat("github-app-token") && !github_pat("gitlab-pat"));
-        assert!(gitlab_pat("gitlab-pat") && gitlab_pat("gitlab-pat-routable"));
-        assert!(!gitlab_pat("gitlab-ptt") && !gitlab_pat("github-pat"));
+        assert!(gitlab_pat("gitlab.access-token") && !gitlab_pat("gitlab.service-token") && !gitlab_pat("github.pat"));
     }
     #[test]
     fn stripe_contract_and_outcomes() {
@@ -493,10 +480,8 @@ mod tests {
 
     #[test]
     fn slack_and_stripe_rules_are_routed_narrowly() {
-        assert!(slack_token("slack-bot-token") && slack_token("slack-user-token") && slack_token("slack-legacy-token"));
         assert!(slack_token("slack.bot-user-token") && !slack_token("slack.app-token"));
-        assert!(!slack_token("slack-webhook-url") && !slack_token("slack-app-token") && !slack_token("kingfisher.slack.4"));
-        assert!(stripe_key("stripe-access-token") && stripe_key("stripe.secret-key") && !stripe_key("kingfisher.stripe.1") && !stripe_key("stripe.restricted-key"));
+        assert!(stripe_key("stripe.secret-key") && !stripe_key("stripe.restricted-key"));
     }
     fn join(parts: &[&str]) -> String {
         parts.concat()
@@ -546,11 +531,9 @@ mod tests {
 
     #[test]
     fn ai_and_google_rules_are_routed_narrowly() {
-        assert!(super::openai_key("openai-api-key") && super::openai_key("kingfisher.openai.3") && super::openai_key("openai.api-key"));
-        assert!(!super::openai_key("kingfisher.azureopenai.1"));
-        assert!(super::anthropic_key("anthropic-api-key") && !super::anthropic_key("anthropic-admin-api-key"));
-        assert!(!super::anthropic_key("kingfisher.anthropic.2"));
-        assert!(super::google_key("gcp-api-key") && !super::google_key("kingfisher.gcp.3") && super::google_key("google.api-key"));
+        assert!(super::openai_key("openai.api-key"));
+        assert!(super::anthropic_key("anthropic.api-key") && !super::anthropic_key("anthropic.admin-key"));
+        assert!(super::google_key("google.api-key"));
     }
     #[test]
     fn npm_contract_and_outcomes() {
@@ -585,8 +568,8 @@ mod tests {
 
     #[test]
     fn npm_and_azure_rules_are_routed_narrowly() {
-        assert!(super::npm_token("npm-access-token") && super::npm_token("kingfisher.npm.2") && super::npm_token("npm.access-token"));
+        assert!(super::npm_token("npm.access-token"));
         assert!(super::azure_devops_pat("kingfisher.azure.devops.2"));
-        assert!(!super::azure_devops_pat("azure-ad-client-secret") && !super::azure_devops_pat("kingfisher.azure.1"));
+        assert!(!super::azure_devops_pat("azure.ad-client-secret"));
     }
 }

@@ -585,7 +585,7 @@ mod tests {
         let mut engine = engine(&calls, Status::Active);
         assert_eq!(engine.check("other-rule", &candidate(b"s")), Status::Unsupported);
         assert_eq!(calls.get(), 0);
-        assert_eq!(Engine::new(false).check("slack-webhook-url", &candidate(b"s")), Status::Unsupported);
+        assert_eq!(Engine::new(false).check("slack.app-token", &candidate(b"s")), Status::Unsupported);
     }
 
     #[test]
@@ -666,7 +666,7 @@ mod tests {
         let only_id = format!("aws_access_key_id = {ID}\n");
         let pair = format!("aws_access_key_id = {ID}\naws_secret_access_key = {SECRET}\n");
         let check = |engine: &mut Engine, document: &str| {
-            engine.check("aws-access-token", &Candidate { secret: ID.as_bytes(), document: document.as_bytes() })
+            engine.check("aws.access-key-id", &Candidate { secret: ID.as_bytes(), document: document.as_bytes() })
         };
         assert_eq!(check(&mut engine, &only_id), Status::Unsupported);
         assert_eq!(check(&mut engine, &pair), Status::Active, "the first answer was reused");
