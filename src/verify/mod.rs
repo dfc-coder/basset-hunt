@@ -61,15 +61,12 @@ pub(crate) trait Verifier {
 }
 
 /// What a verified credential can reach, grouped by kind of resource (`--blast-radius`).
-// shortcut: no verifier returns a radius yet, drop this allow with the first one.
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Radius {
     pub(crate) account: Option<String>,
     pub(crate) groups: Vec<Group>,
 }
 
-#[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Group {
     pub(crate) kind: &'static str,
@@ -77,6 +74,7 @@ pub(crate) struct Group {
     pub(crate) names: Vec<String>,
 }
 
+// shortcut: Truncated is built by the GitHub repository listing, drop this allow with it.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum GroupState {
@@ -201,6 +199,8 @@ pub(crate) struct Verification {
 
 pub(crate) struct Response {
     pub(crate) status: u16,
+    /// Names are lowercase, as the HTTP client reports them.
+    pub(crate) headers: Vec<(String, String)>,
     pub(crate) body: Vec<u8>,
 }
 
@@ -292,9 +292,14 @@ impl Http {
         if (300..400).contains(&status) {
             return None;
         }
+        let headers = response
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.as_str().to_owned(), String::from_utf8_lossy(value.as_bytes()).into_owned()))
+            .collect();
         let mut body = Vec::new();
         response.into_body().into_reader().take(limit).read_to_end(&mut body).ok()?;
-        Some(Response { status, body })
+        Some(Response { status, headers, body })
     }
 }
 

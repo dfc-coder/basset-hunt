@@ -5,7 +5,7 @@ use std::rc::Rc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
-use super::{Candidate, Http, Status, Verifier};
+use super::{Candidate, Group, GroupState, Http, Radius, Status, Verifier};
 
 const USER_AGENT: (&str, &str) = ("User-Agent", "basset-hunt");
 
@@ -116,13 +116,53 @@ impl Verifier for Probe {
     }
 }
 
-pub(super) fn github(http: &Rc<Http>, base: &str) -> Probe {
-    Probe {
+/// GitHub: the probe decides whether the token is active; the radius lists what it reaches.
+pub(super) struct GitHub {
+    probe: Probe,
+    http: Rc<Http>,
+    base: String,
+}
+
+impl Verifier for GitHub {
+    fn verify(&self, candidate: &Candidate<'_>) -> Status {
+        self.probe.verify(candidate)
+    }
+
+    fn radius(&self, candidate: &Candidate<'_>) -> Option<Radius> {
+        let token = token(candidate.secret)?;
+        let credential = format!("Bearer {token}");
+        let headers = [USER_AGENT, ("Authorization", credential.as_str()), ("Accept", "application/vnd.github+json")];
+        let user = self.http.get(&format!("{}/user", self.base), &headers)?;
+        if user.status != 200 {
+            return None;
+        }
+        let account = serde_json::from_slice::<serde_json::Value>(&user.body).ok()?;
+        let login = account.get("login")?.as_str()?.to_owned();
+        // Fine-grained tokens send no scope header, so their scopes are not reported.
+        let scopes = user.headers.iter().find(|(name, _)| name == "x-oauth-scopes");
+        let scope_group = match scopes {
+            Some((_, value)) => Group {
+                kind: "token scopes",
+                state: GroupState::Listed,
+                names: value.split(',').map(|scope| scope.trim().to_owned()).filter(|scope| !scope.is_empty()).collect(),
+            },
+            None => Group { kind: "token scopes", state: GroupState::NotDetermined, names: Vec::new() },
+        };
+        Some(Radius { account: Some(login), groups: vec![scope_group] })
+    }
+}
+
+pub(super) fn github(http: &Rc<Http>, base: &str) -> GitHub {
+    GitHub {
+        probe: Probe {
+            http: Rc::clone(http),
+            url: format!("{base}/user"),
+            auth: Auth::Bearer,
+            headers: &[("Accept", "application/vnd.github+json"), ("X-GitHub-Api-Version", "2022-11-28")],
+            inactive: &[401],
+        },
         http: Rc::clone(http),
-        url: format!("{base}/user"),
-        auth: Auth::Bearer,
-        headers: &[("Accept", "application/vnd.github+json"), ("X-GitHub-Api-Version", "2022-11-28")],
-        inactive: &[401],
+        base: base.to_owned(),
     }
 }
 
