@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "family": "doppler",
+  "vectors": [
+    {
+      "id": "doppler-docs-service-token-1",
+      "origin": "provider-documented",
+      "before": "Example: `",
+      "secret": [
+        "dp.st.",
+        "dev.bA",
+        "qhcVzr",
+        "hy5cRH",
+        "kOlNTc",
+        "0Ve6w5",
+        "NUDCpc",
+        "utm8vG",
+        "E9myi"
+      ],
+      "after": "`",
+      "source": "https://docs.doppler.com/reference/auth-token-formats",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    },
+    {
+      "id": "doppler-docs-service-account-token-1",
+      "origin": "provider-documented",
+      "before": "Example: `",
+      "secret": [
+        "dp.sa.",
+        "bAqhcV",
+        "zrhy5c",
+        "RHkOlN",
+        "Tc0Ve6",
+        "w5NUDC",
+        "pcutm8",
+        "vGE9my",
+        "i"
+      ],
+      "after": "`",
+      "source": "https://docs.doppler.com/reference/auth-token-formats",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    },
+    {
+      "id": "doppler-docs-cli-token-1",
+      "origin": "provider-documented",
+      "before": "Example: `",
+      "secret": [
+        "dp.ct.",
+        "bAqhcV",
+        "zrhy5c",
+        "RHkOlN",
+        "Tc0Ve6",
+        "w5NUDC",
+        "pcutm8",
+        "vGE9my",
+        "i"
+      ],
+      "after": "`",
+      "source": "https://docs.doppler.com/reference/auth-token-formats",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

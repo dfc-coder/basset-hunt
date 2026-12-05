@@ -1,0 +1,62 @@
+# Own rules: Azure Storage account keys. The emulator's published key is public and not reported.
+
+[[rules]]
+id = "azure.storage-account-key"
+provider = "azure"
+description = "Azure Storage account key in an AccountKey= setting (88-character base64)"
+source = "https://learn.microsoft.com/en-us/azure/storage/common/storage-configure-connection-string"
+informed_by = ["kingfisher.azurestorage.2", "kingfisher.azure.1"]
+confidence = "high"
+replaces = ["kingfisher.azurestorage.2"]
+regex = "(?i)\\baccountkey\\s*=\\s*([A-Za-z0-9+/]{86}==)"
+secretGroup = 1
+keywords = ["accountkey"]
+
+[[rules.allowlists]]
+regexTarget = "secret"
+regexes = ["^Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1"]
+
+[[rules.positives]]
+before = "DefaultEndpointsProtocol=https;AccountName=storagesample;AccountKey="
+secret = ["q3Zr7LkT0mWx", "4YpD8sVn2HcJ", "bF6aGtE1uRoK", "9iXwQ5yMlCz3", "NvB7hSdP0eUj", "A4gTkO2rWxY1", "cZf8nLq6D5sE", "Hb=="]
+after = ";EndpointSuffix=core.windows.net"
+fires = ["azure.storage-account-key"]
+
+[[rules.negatives]]
+text = ["AccountKey=", "short=="]
+
+[[rules.negatives]]
+text = ["AccountKey=", "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=="]
+
+# Microsoft Entra application (client) secrets: format known from existing rules, so context names
+# anchor the keywords (Microsoft documents AZURE_CLIENT_SECRET and clientSecret).
+
+[[rules]]
+id = "azure.ad-client-secret"
+provider = "azure"
+description = "Microsoft Entra application client secret (three characters, a digit, then Q~ and 31 to 34 more)"
+source = "https://learn.microsoft.com/en-us/entra/identity-platform/howto-create-service-principal-portal"
+informed_by = ["kingfisher.azure.1", "azure-ad-client-secret"]
+confidence = "medium"
+replaces = ["kingfisher.azure.1", "azure-ad-client-secret"]
+regex = "\\b[A-Za-z0-9_.~]{3}[0-9]Q~[A-Za-z0-9_.~-]{31,34}"
+entropy = 3.0
+keywords = ["azure", "client_secret", "clientsecret"]
+
+[[rules.positives]]
+before = "AZURE_CLIENT_SECRET="
+secret = ["k7P2Q~", "Vd9sXw3LrT", "0eZb5NhYc8", "Ja4uGm6QfK", "p1Rw"]
+after = ""
+fires = ["azure.ad-client-secret"]
+
+[[rules.positives]]
+before = "{\"clientSecret\": \""
+secret = ["k7P2Q~", "Vd9sXw3LrT", "0eZb5NhYc8", "Ja4uGm6QfK", "p1Rw"]
+after = "\"}"
+fires = ["azure.ad-client-secret"]
+
+[[rules.negatives]]
+text = ["AZURE_CLIENT_SECRET=", "k7P2Q~", "short"]
+
+[[rules.negatives]]
+text = ["AZURE_CLIENT_SECRET=", "k7P2X~", "Vd9sXw3LrT", "0eZb5NhYc8", "Ja4uGm6QfK", "p1Rw"]

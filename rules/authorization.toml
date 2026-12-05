@@ -1,0 +1,49 @@
+# Own rules: Basic and Bearer credentials in Authorization headers. Low confidence: off unless --confidence low.
+
+[[rules]]
+id = "authorization.basic-header"
+provider = "authorization"
+description = "Credentials in an Authorization: Basic header"
+source = "https://www.rfc-editor.org/rfc/rfc7617"
+informed_by = ["kingfisher.http.1", "kingfisher.auth.1"]
+confidence = "low"
+regex = "(?i)\\bauthorization:\\s*basic\\s+([A-Za-z0-9+/]{12,}={0,2})"
+secretGroup = 1
+entropy = 3.0
+keywords = ["basic"]
+
+[[rules.positives]]
+before = "Authorization: Basic "
+secret = ["dXNlcm5hbWU6jx", "VuRcFnWaBn=="]
+after = ""
+fires = ["authorization.basic-header"]
+
+[[rules.negatives]]
+text = ["Authorizatio", "n: Basic ", "$CREDENTIALS"]
+
+[[rules.negatives]]
+text = ["Authorizatio", "n: Basic ", "short"]
+
+[[rules]]
+id = "authorization.bearer-header"
+provider = "authorization"
+description = "Token in an Authorization: Bearer header"
+source = "https://www.rfc-editor.org/rfc/rfc6750"
+informed_by = ["spdb-bearer-token"]
+confidence = "low"
+regex = "(?i)\\bauthorization:\\s*bearer\\s+([A-Za-z0-9._~+/-]{12,}=*)"
+secretGroup = 1
+entropy = 3.2
+keywords = ["bearer"]
+
+[[rules.positives]]
+before = "Authorization: Bearer "
+secret = ["V-9MzWQWbTUAid", "Gp.XpgJ74Uc3OE", "27EnHR5Ol"]
+after = ""
+fires = ["authorization.bearer-header"]
+
+[[rules.negatives]]
+text = ["Authorizatio", "n: Bearer ", "$TOKEN"]
+
+[[rules.negatives]]
+text = ["Authorizatio", "n: Bearer ", "short"]

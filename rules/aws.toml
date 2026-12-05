@@ -1,0 +1,48 @@
+# Own rules: AWS credentials.
+
+[[rules]]
+id = "aws.access-key-id"
+provider = "aws"
+description = "AWS long-term access key ID (starts with AKIA)"
+source = "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"
+informed_by = ["aws-access-token", "spdb-aws-1"]
+confidence = "high"
+replaces = ["aws-access-token"]
+waiver = "AWS documents long-term access key IDs as AKIA followed by 16 uppercase letters or digits"
+regex = "\\bAKIA[0-9A-Z]{16}\\b"
+keywords = ["akia"]
+
+[[rules.positives]]
+before = "aws_access_key_id = "
+secret = ["AKIAAJ", "P9JNJCXOXBVIVQ"]
+after = ""
+fires = ["aws.access-key-id"]
+
+[[rules.negatives]]
+text = ["AKIA", "SHORT"]
+
+[[rules.negatives]]
+text = ["akia", "BJ83CMMWGJALRCB1"]
+
+[[rules]]
+id = "aws.secret-access-key"
+provider = "aws"
+description = "AWS secret access key assigned to an aws_secret_access_key name"
+source = "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html"
+informed_by = ["spdb-aws-secret-access-key", "spdb-aws-secret-key"]
+confidence = "medium"
+regex = "(?i)\\baws_?secret_?(?:access_?)?key[\\\"']?\\s*[:=]\\s*[\\\"']?([A-Za-z0-9/+=]{40})\\b"
+secretGroup = 1
+keywords = ["aws"]
+
+[[rules.positives]]
+before = "aws_secret_access_key = "
+secret = ["v037tn1Oogo2nEXtnY4u", "Ij1CloOUA11rIRzOuiyA"]
+after = "\n"
+fires = ["aws.secret-access-key"]
+
+[[rules.negatives]]
+text = ["aws_secret_access_key = ", "short"]
+
+[[rules.negatives]]
+text = ["region = ", "eu-west-1"]

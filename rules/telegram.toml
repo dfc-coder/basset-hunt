@@ -1,0 +1,35 @@
+# Own rules: Telegram bot tokens, anchored on the bot path or the word telegram.
+
+[[rules]]
+id = "telegram.bot-token"
+provider = "telegram"
+description = "Telegram bot token (numeric id, colon, 35 characters) after bot or telegram"
+source = "https://core.telegram.org/bots/api"
+informed_by = ["telegram-bot-api-token", "kingfisher.telegram.1"]
+confidence = "medium"
+replaces = ["kingfisher.telegram.1"]
+waiver = "Telegram shows a bot token as a numeric id, a colon and 35 URL-safe characters"
+regex = "(?i)\\b(?:bot|telegram\\w{0,20}[\\s\"\\':=]{1,6})([0-9]{6,12}:[A-Za-z0-9_-]{34,35})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+keywords = ["bot", "telegram"]
+
+[[rules.positives]]
+before = "https://api.telegram.org/bot"
+secret = ["123456:UUy4uFh", "voex0XEYzaClAy", "Fue1RPcy1Q0QKM"]
+after = "/getMe"
+fires = ["telegram.bot-token"]
+
+[[rules.positives]]
+before = "TELEGRAM_BOT_TOKEN="
+secret = ["98765432:yHJig", "Z-4ynhszElL0G6", "ABnH-om6qzNpdL", "ik"]
+after = ""
+fires = ["telegram.bot-token"]
+
+[[rules.negatives]]
+text = ["bot", "12345:SHORT"]
+
+[[rules.negatives]]
+text = ["bot", "123456:M0zrI", "p8b70hGO3uAu", "ZD7"]
+
+[[rules.negatives]]
+text = ["version: ", "12345678:6uR", "1cgA8qlioVL3", "AKBQ-hyYW_kl", "KhNf2NHu"]

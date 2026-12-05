@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "family": "jwt",
+  "vectors": [
+    {
+      "id": "jwt-rfc7519-section-3-1-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "eyJ0eXAiOiJK",
+        "V1QiLA0KICJh",
+        "bGciOiJIUzI1",
+        "NiJ9.eyJpc3M",
+        "iOiJqb2UiLA0",
+        "KICJleHAiOjE",
+        "zMDA4MTkzODA",
+        "sDQogImh0dHA",
+        "6Ly9leGFtcGx",
+        "lLmNvbS9pc19",
+        "yb290Ijp0cnV",
+        "lfQ.dBjftJeZ",
+        "4CVP-mB92K27",
+        "uhbUJU1p1r_w",
+        "W1gFWFOEjXk"
+      ],
+      "after": "",
+      "source": "https://www.rfc-editor.org/rfc/rfc7519",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-02"
+    }
+  ]
+}

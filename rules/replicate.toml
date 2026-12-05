@@ -1,0 +1,25 @@
+# Own rules: Replicate API tokens.
+
+[[rules]]
+id = "replicate.api-token"
+provider = "replicate"
+description = "Replicate API token (r8_ followed by 37 characters)"
+source = "https://replicate.com/docs/topics/security/api-tokens"
+informed_by = ["kingfisher.replicate.1"]
+confidence = "high"
+replaces = ["kingfisher.replicate.1"]
+waiver = "Replicate documents tokens as 40-character strings that always start with r8_"
+regex = "\\br8_[0-9A-Za-z]{37}\\b"
+keywords = ["r8_"]
+
+[[rules.positives]]
+before = "REPLICATE_API_TOKEN="
+secret = ["r8_", "bXOCAt09kLzOuj", "KyDjLkPwCesPqi", "xzN11BuqP"]
+after = ""
+fires = ["replicate.api-token"]
+
+[[rules.negatives]]
+text = ["r8_", "SHORT"]
+
+[[rules.negatives]]
+text = ["r8_", "zzzzzzzzzz-z", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "z"]

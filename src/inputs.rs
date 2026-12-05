@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::fs::File;
 use std::io::{BufRead, Read, Write};
 use std::path::Path;
@@ -24,11 +25,22 @@ pub fn stream<W: Write>(input: impl Read, loc: Location<'_>, audit: &mut Audit<W
 pub fn files<W: Write>(root: &Path, audit: &mut Audit<W>) -> Result<()> {
     let metadata = root.symlink_metadata()?;
     ensure!(metadata.is_dir() || metadata.is_file(), "input must be a regular file or directory");
+    let git_items = Cell::new(0u64);
     let walker = WalkDir::new(root).follow_links(false).follow_root_links(false)
-        .into_iter().filter_entry(|e| e.file_name() != ".git");
+        .into_iter().filter_entry(|e| {
+            let is_git = e.file_name() == ".git";
+            git_items.set(git_items.get() + u64::from(is_git));
+            !is_git
+        });
+    let (mut links, mut special) = (0u64, 0u64);
     for entry in walker {
         let entry = entry.context("walking input directory")?;
-        if !entry.file_type().is_file() { continue; }
+        let kind = entry.file_type();
+        if !kind.is_file() {
+            links += u64::from(kind.is_symlink());
+            special += u64::from(!kind.is_symlink() && !kind.is_dir());
+            continue;
+        }
         let path = entry.path().to_str().context("input path is not UTF-8")?;
         let loc = Location { source: "filesystem", path, revision: None, blob: None };
         if entry.metadata()?.len() > audit.limit {
@@ -37,6 +49,9 @@ pub fn files<W: Write>(root: &Path, audit: &mut Audit<W>) -> Result<()> {
             stream(File::open(entry.path()).context("opening input file")?, loc, audit)?;
         }
     }
+    audit.note_not_read(".git item", git_items.get());
+    audit.note_not_read("special file", special);
+    audit.note_not_read("symbolic link", links);
     Ok(())
 }
 

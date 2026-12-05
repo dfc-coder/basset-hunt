@@ -1,0 +1,24 @@
+# Own rules: OpenAI keys.
+
+[[rules]]
+id = "openai.api-key"
+provider = "openai"
+description = "OpenAI API key (project, service account, admin or legacy format)"
+source = "https://platform.openai.com/docs/api-reference/authentication"
+informed_by = ["kingfisher.openai.1", "openai-api-key"]
+confidence = "medium"
+replaces = ["openai-api-key", "kingfisher.openai.1", "kingfisher.openai.2", "kingfisher.openai.3"]
+regex = "\\bsk-(?:(?:proj|svcacct|admin)-[0-9A-Za-z_-]{40,}|[0-9A-Za-z]{40,})"
+keywords = ["sk-"]
+
+[[rules.positives]]
+before = "OPENAI_API_KEY="
+secret = ["sk-proj-", "DVZAYJZNbvJDDcwNOsEFsZzTDtwMMCmiElRs6R8Xi1LQcQlhCx1qZPgAZoZC"]
+after = ""
+fires = ["openai.api-key"]
+
+[[rules.negatives]]
+text = ["sk-ant-api03-", "placeholder"]
+
+[[rules.negatives]]
+text = ["sk-", "SHORT"]

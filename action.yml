@@ -1,0 +1,71 @@
+name: Basset secret scan
+description: Download a pinned Basset release, verify its SHA-256, and scan the pull request range or the pushed history for exposed credentials.
+branding:
+  icon: search
+  color: blue
+inputs:
+  version:
+    description: Release tag to install (vX.Y.Z). Defaults to the tag the Action itself was pinned to, so pinning the Action at v1.0.0 installs v1.0.0. Required when the Action is pinned by commit SHA or a branch. The download is verified against its published SHA-256 before it runs.
+    default: ""
+  path:
+    description: Repository to scan.
+    default: .
+  base:
+    description: Base commit of the range. Defaults to the pull request base.
+    default: ${{ github.event.pull_request.base.sha }}
+  head:
+    description: Head commit of the range. Defaults to the pull request head.
+    default: ${{ github.event.pull_request.head.sha }}
+  baseline:
+    description: Optional baseline file of reviewed findings, relative to the workspace.
+    default: ""
+  sarif-file:
+    description: Where a range scan writes SARIF.
+    default: basset.sarif
+  upload-artifact:
+    description: Keep the SARIF file as a workflow artifact, even when the scan fails.
+    default: "true"
+  artifact-name:
+    description: Name of that artifact.
+    default: basset-sarif
+runs:
+  using: composite
+  steps:
+    - name: Install and verify Basset
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version || github.action_ref }}
+        ACTION_REPOSITORY: ${{ github.action_repository || github.repository }}
+        ACTION_PATH: ${{ github.action_path }}
+        RUNNER_OS_NAME: ${{ runner.os }}
+        RUNNER_ARCH_NAME: ${{ runner.arch }}
+      run: |
+        # Fails before anything is unpacked or run when the SHA-256 does not match.
+        python3 "$ACTION_PATH/scripts/install.py" --version "$VERSION" --repo "$ACTION_REPOSITORY" \
+          --dest "$RUNNER_TEMP/basset" --os "$RUNNER_OS_NAME" --arch "$RUNNER_ARCH_NAME" > "$RUNNER_TEMP/basset.dir"
+        cat "$RUNNER_TEMP/basset.dir" >> "$GITHUB_PATH"
+    - name: Scan
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        SCAN_PATH: ${{ inputs.path }}
+        BASE: ${{ inputs.base }}
+        HEAD: ${{ inputs.head }}
+        BASELINE: ${{ inputs.baseline }}
+        SARIF_FILE: ${{ inputs.sarif-file }}
+      run: |
+        args=()
+        if [ -n "$BASELINE" ]; then args+=(--baseline "$BASELINE"); fi
+        if [ -n "$BASE" ] && [ -n "$HEAD" ]; then
+          # Exit 1 (findings) or 2 (incomplete analysis) fails the job; the SARIF is kept either way.
+          basset git-range "$SCAN_PATH" --base "$BASE" --head "$HEAD" --format sarif "${args[@]}" > "$SARIF_FILE"
+        else
+          basset git "$SCAN_PATH" --format jsonl "${args[@]}"
+        fi
+    - name: Keep SARIF
+      if: always() && inputs.upload-artifact == 'true' && hashFiles(inputs.sarif-file) != ''
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ inputs.sarif-file }}
+        retention-days: 14

@@ -1,0 +1,24 @@
+# Own rules: Google API keys.
+
+[[rules]]
+id = "google.api-key"
+provider = "gcp"
+description = "Google API key (AIza prefix)"
+source = "https://cloud.google.com/docs/authentication/api-keys"
+informed_by = ["gcp-api-key", "spdb-google-api-key"]
+confidence = "high"
+replaces = ["gcp-api-key"]
+regex = "\\bAIza[0-9A-Za-z_-]{35}\\b"
+keywords = ["aiza"]
+
+[[rules.positives]]
+before = "GOOGLE_MAPS_KEY="
+secret = ["AIza", "N21-r5A4HZFtz3I4DEtFxstrnprrLl11sBV"]
+after = ""
+fires = ["google.api-key"]
+
+[[rules.negatives]]
+text = ["AIza", "SHORT"]
+
+[[rules.negatives]]
+text = ["aiza", "jGhRe79oY6Jmr88B468C13Oj0qlNfM4hgUN"]

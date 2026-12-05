@@ -1,0 +1,4 @@
+# Rule and evaluation files are compared by byte offsets and multi-line examples,
+# so they keep LF line endings on every platform.
+rules/** text eol=lf
+bench/eval/** text eol=lf

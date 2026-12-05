@@ -1,0 +1,26 @@
+# Own rules: Groq API keys.
+
+[[rules]]
+id = "groq.api-key"
+provider = "groq"
+description = "Groq API key (gsk_ followed by 52 characters)"
+source = "https://console.groq.com/docs/production-readiness/security-onboarding"
+informed_by = ["kingfisher.groq.1"]
+confidence = "medium"
+replaces = ["kingfisher.groq.1"]
+waiver = "Single spelling: the format is a fixed prefix and a fixed-length alphanumeric body; it is known from the reference rule and the provider only confirms the prefix"
+regex = "\\bgsk_[0-9A-Za-z]{52}\\b"
+entropy = 3.5
+keywords = ["gsk_"]
+
+[[rules.positives]]
+before = "GROQ_API_KEY="
+secret = ["gsk_", "5VIkafxvrmOR4U", "WnKorzzPdiQfdc", "s6XgW2NTv8ZjI7", "cb33q9HDGI"]
+after = ""
+fires = ["groq.api-key"]
+
+[[rules.negatives]]
+text = ["gsk_", "SHORT"]
+
+[[rules.negatives]]
+text = ["gsk_", "abababababab", "abababababab", "abababababab", "abababababab", "abab"]

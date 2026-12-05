@@ -1,0 +1,25 @@
+# Own rules: Pinecone API keys in the older UUID form, anchored on pinecone.
+
+[[rules]]
+id = "pinecone.api-key"
+provider = "pinecone"
+description = "Pinecone API key in the UUID form assigned to a pinecone key name"
+source = "https://docs.pinecone.io/reference/api/authentication"
+informed_by = ["kingfisher.pinecone.1"]
+confidence = "medium"
+replaces = ["kingfisher.pinecone.1"]
+regex = "(?i)\\bpinecone\\w{0,20}(?:key|token)\\w{0,10}[\\s\"\\':=]{1,6}([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\b"
+secretGroup = 1
+keywords = ["pinecone"]
+
+[[rules.positives]]
+before = "PINECONE_API_KEY="
+secret = ["d3b0bd4b-2c21-", "b765-75b4-093d", "45a298fe"]
+after = ""
+fires = ["pinecone.api-key"]
+
+[[rules.negatives]]
+text = ["PINECONE_API", "_KEY=", "not-a-uuid-v", "alue"]
+
+[[rules.negatives]]
+text = ["API_KEY=", "68627677-853", "b-9a6f-3b99-", "1c49ae287dda"]

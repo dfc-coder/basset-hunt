@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "family": "circleci",
+  "vectors": [
+    {
+      "id": "circleci-changelog-personal-token-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "CCIPAT_ULUhR",
+        "6rJLxYbyzyrP",
+        "19iMZ_8fb1e3",
+        "510325f7f093",
+        "61de22b94203",
+        "46c53ca2cb"
+      ],
+      "after": "",
+      "source": "https://circleci.com/changelog/new-format-for-api-access-tokens/",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-02"
+    }
+  ]
+}

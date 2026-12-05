@@ -1,0 +1,32 @@
+# Own rules: PlanetScale service and OAuth tokens.
+
+[[rules]]
+id = "planetscale.token"
+provider = "planetscale"
+description = "PlanetScale service token or OAuth access or refresh token"
+source = "https://planetscale.com/docs/api/reference/oauth"
+informed_by = ["planetscale-api-token", "planetscale-oauth-token"]
+confidence = "high"
+replaces = ["planetscale-api-token", "planetscale-oauth-token"]
+waiver = "PlanetScale documents the pscale_tkn_ and pscale_oauth_ prefixes and shows OAuth examples"
+regex = "\\b(pscale_(?:tkn|oauth)_[0-9A-Za-z_-]{32,70})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+keywords = ["pscale_tkn_", "pscale_oauth_"]
+
+[[rules.positives]]
+before = "PLANETSCALE_TOKEN="
+secret = ["pscale_tkn_", "4zhx_FAHvV1x7g", "DKw3jGxi_XAxlt", "n6S6-Bg4T4JG"]
+after = ""
+fires = ["planetscale.token"]
+
+[[rules.positives]]
+before = "\"access_token\": \""
+secret = ["pscale_oauth_", "mTnjRW0v67L3BK", "IZfjdSeryIo481", "b8GU1FV4E77NGx", "u"]
+after = "\""
+fires = ["planetscale.token"]
+
+[[rules.negatives]]
+text = ["pscale_tkn_", "SHORT"]
+
+[[rules.negatives]]
+text = ["pscale_pw_", "7rUkbMe7T-hV", "be2XcwXtuPQ1", "FTpnbjZFwVjb", "4Hi7"]

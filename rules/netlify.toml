@@ -1,0 +1,26 @@
+# Own rules: Netlify personal access tokens.
+
+[[rules]]
+id = "netlify.access-token"
+provider = "netlify"
+description = "Netlify personal access token (nfp_ followed by 36 to 48 characters)"
+source = "https://answers.netlify.com/t/change-to-the-netlify-authentication-token-format/106146"
+informed_by = ["kingfisher.netlify.3"]
+confidence = "medium"
+replaces = ["kingfisher.netlify.3"]
+waiver = "Netlify states the nfp prefix and a 40-character token; the underscore and the exact length are not documented"
+regex = "\\bnfp_[0-9A-Za-z]{36,48}\\b"
+entropy = 3.5
+keywords = ["nfp_"]
+
+[[rules.positives]]
+before = "NETLIFY_AUTH_TOKEN="
+secret = ["nfp_", "a8wdZNynU736Qw", "iao2cTdKfrau2B", "NgcoXtQqixls"]
+after = ""
+fires = ["netlify.access-token"]
+
+[[rules.negatives]]
+text = ["nfp_", "SHORT"]
+
+[[rules.negatives]]
+text = ["nfp-", "XztR2TPg0CJm", "SDcmPSf9w2Cz", "teWQhcuOqkc5", "lQH3"]

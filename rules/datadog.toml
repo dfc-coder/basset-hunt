@@ -1,0 +1,38 @@
+# Own rules: Datadog API and application keys, anchored on the documented key names because the keys have no prefix.
+
+[[rules]]
+id = "datadog.api-key"
+provider = "datadog"
+description = "Datadog API key (32 hex) or application key (40 hex) assigned to a datadog or DD key name"
+source = "https://docs.datadoghq.com/account_management/api-app-keys/"
+informed_by = ["kingfisher.datadog.2", "kingfisher.datadog.3"]
+confidence = "medium"
+replaces = ["kingfisher.datadog.2", "kingfisher.datadog.3"]
+regex = "(?i)\\b(?:datadog|dd)[\\w.-]{0,24}(?:api|app(?:lication)?)[_-]?key[\\w.-]{0,6}[\\s\"\\':=]{1,6}([0-9a-f]{32}(?:[0-9a-f]{8})?)\\b"
+secretGroup = 1
+entropy = 3.0
+keywords = ["datadog", "dd_", "dd-"]
+
+[[rules.positives]]
+before = "DD_API_KEY="
+secret = ["3ab977ada74365", "16bb1c3774773b", "7dc7"]
+after = ""
+fires = ["datadog.api-key"]
+
+[[rules.positives]]
+before = "DATADOG_APP_KEY="
+secret = ["865524a2d84182", "0e6a0d09cc535a", "fe714a68f8c2"]
+after = ""
+fires = ["datadog.api-key"]
+
+[[rules.positives]]
+before = "DD-API-KEY: "
+secret = ["a834dcde2778b9", "87e759cb60fe30", "cd3a"]
+after = ""
+fires = ["datadog.api-key"]
+
+[[rules.negatives]]
+text = ["DD_API_KEY=", "SHORT"]
+
+[[rules.negatives]]
+text = ["API_KEY=", "64381a776e50", "7e7b57463b91", "f4a472b3"]

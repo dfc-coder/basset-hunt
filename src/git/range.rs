@@ -5,6 +5,7 @@ use std::str;
 
 use anyhow::{ensure, Context, Result};
 
+use super::combined::{parse_combined_ranges, parse_combined_raw};
 use super::{is_oid, metadata, Objects};
 use crate::{Audit, Location};
 
@@ -175,7 +176,53 @@ fn changes(repo: &Path, parent: Option<&str>, commit: &str) -> Result<Vec<Change
     })
 }
 
-fn parse_range(value: &str, prefix: char) -> Result<(usize, usize)> {
+/// Files whose merge result differs from every parent (`--cc` raw records).
+fn merge_changes(repo: &Path, commit: &str, parents: usize) -> Result<Vec<Change>> {
+    let args = [
+        "diff-tree", "--cc", "-r", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-relative",
+        "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--no-commit-id", commit, "--",
+    ];
+    metadata(repo, &args, |reader| {
+        let mut fields = reader.split(0);
+        let mut changes = Vec::new();
+        while let Some(header) = fields.next() {
+            let header = header?;
+            if header.is_empty() {
+                continue;
+            }
+            let path = fields.next().context("missing Git change path")??;
+            let header = str::from_utf8(&header).context("invalid Git change header")?;
+            let Some((new_mode, new_oid)) = parse_combined_raw(header, parents)? else {
+                continue;
+            };
+            ensure!(changes.len() < MAX_COMMIT_CHANGES, "commit has too many changed files");
+            changes.push(Change {
+                old_mode: String::new(),
+                new_mode,
+                old_oid: String::new(),
+                new_oid,
+                path,
+            });
+        }
+        Ok(changes)
+    })
+}
+
+fn combined_line_ranges(
+    repo: &Path,
+    commit: &str,
+    parents: usize,
+    path: &str,
+    max_bytes: u64,
+) -> Result<Vec<RangeInclusive<usize>>> {
+    let args = [
+        "diff-tree", "--cc", "-p", "--unified=0", "--no-commit-id", "--no-ext-diff", "--no-textconv",
+        "--no-renames", "--no-color", commit, "--", path,
+    ];
+    metadata(repo, &args, |mut reader| parse_combined_ranges(&mut reader, parents, max_bytes))
+}
+
+pub(super) fn parse_range(value: &str, prefix: char) -> Result<(usize, usize)> {
     let value = value
         .strip_prefix(prefix)
         .context("invalid diff hunk range")?;
@@ -346,6 +393,8 @@ pub(crate) fn scan<W: std::io::Write>(
     let head = resolve_commit(&repo, head)?;
     ensure!(base != head, "base and head resolve to the same commit");
     let commits = revisions(&repo, &base, &head)?;
+    let excluded = format!("^{base}");
+    super::metadata::scan(&repo, &repo_label, &[&head, &excluded], audit)?;
     let mut objects = Objects::open(&repo)?;
     let mut processed_changes = 0usize;
 
@@ -363,11 +412,14 @@ pub(crate) fn scan<W: std::io::Write>(
                 continue;
             }
         };
-        if parents.len() > 1 {
-            continue;
-        }
+        let merge = parents.len() > 1;
         let parent = parents.first().map(String::as_str);
-        let changes = match changes(&repo, parent, &commit) {
+        let listed = if merge {
+            merge_changes(&repo, &commit, parents.len())
+        } else {
+            changes(&repo, parent, &commit)
+        };
+        let changes = match listed {
             Ok(changes) => changes,
             Err(_) => {
                 let loc = Location {
@@ -444,7 +496,27 @@ pub(crate) fn scan<W: std::io::Write>(
                     }
                 }
             }
-            let ranges = match line_ranges(&repo, parent, &commit, path, audit.limit) {
+            // Everything in a file this commit creates is added, so it is scanned whole:
+            // binaries and archives need no line map.
+            if !merge && !matches!(change.old_mode.as_str(), "100644" | "100755") {
+                if objects.scan(&change.new_oid, loc, audit).is_err() {
+                    let loc = Location {
+                        source: &repo_label,
+                        path,
+                        revision: Some(&commit),
+                        blob: Some(&change.new_oid),
+                    };
+                    audit.skip(&loc, "could not scan added Git blob")?;
+                    return Ok(());
+                }
+                continue;
+            }
+            let mapped = if merge {
+                combined_line_ranges(&repo, &commit, parents.len(), path, audit.limit)
+            } else {
+                line_ranges(&repo, parent, &commit, path, audit.limit)
+            };
+            let ranges = match mapped {
                 Ok(ranges) if ranges.is_empty() => continue,
                 Ok(ranges) => ranges,
                 Err(_) => {
@@ -467,6 +539,8 @@ pub(crate) fn scan<W: std::io::Write>(
             }
         }
     }
+    // A range reads only added lines, so a changed file in `head` may still hold the secret.
+    super::annotate_report(&repo, &head, false, audit);
     Ok(())
 }
 
@@ -525,4 +599,22 @@ mod tests {
         let mut oversized = Cursor::new(oversized);
         assert!(parse_added_ranges(&mut oversized, 1).is_err());
     }
+
+    #[test]
+    fn fuzz_unified_diff_parser_never_panics() {
+        use std::time::Duration;
+        let seeds: Vec<Vec<u8>> = [
+            "diff --git a/x b/x\n@@ -1 +1,2 @@\n-old\n+new\n+another\n@@ -4,0 +6 @@\n+last\n",
+            "@@ -0,0 +1 @@\n+x\n\\ No newline at end of file\n",
+            "@@ -18446744073709551615,2 +18446744073709551615,2 @@\n",
+        ]
+        .iter()
+        .map(|s| s.as_bytes().to_vec())
+        .collect();
+        crate::fuzz_util::run("git::range diff", 4, &seeds, Duration::from_secs(2), |input| {
+            let _ = parse_added_ranges(&mut Cursor::new(input), 1 << 16);
+            let _ = super::parse_hunk_header(input);
+        });
+    }
 }
+

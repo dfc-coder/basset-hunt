@@ -1,0 +1,26 @@
+# Own rules: Mistral API keys, anchored on mistral because the key has no prefix.
+
+[[rules]]
+id = "mistral.api-key"
+provider = "mistral"
+description = "Mistral API key (32 alphanumeric characters) assigned to a mistral key name"
+source = "https://docs.mistral.ai/getting-started/quickstarts/studio/activate-and-generate-api-key"
+informed_by = ["kingfisher.mistral.1"]
+confidence = "medium"
+replaces = ["kingfisher.mistral.1"]
+regex = "(?i)\\bmistral\\w{0,20}(?:key|token)\\w{0,10}[\\s\"\\':=]{1,6}([0-9A-Za-z]{32})\\b"
+secretGroup = 1
+entropy = 3.5
+keywords = ["mistral"]
+
+[[rules.positives]]
+before = "MISTRAL_API_KEY="
+secret = ["0uPEuYvS6JLmsZ", "uNqI2rjob2XNfm", "MIxx"]
+after = ""
+fires = ["mistral.api-key"]
+
+[[rules.negatives]]
+text = ["MISTRAL_API_", "KEY=", "SHORT"]
+
+[[rules.negatives]]
+text = ["API_KEY=", "JmeIYz8CLvtK", "KUPLWmcZDoTO", "SHecuRP7"]

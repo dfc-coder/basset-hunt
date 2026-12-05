@@ -1,0 +1,628 @@
+# The credential families the bundled catalog is meant to cover.
+#
+# status: pending (rules not written yet), covered (provider-documented format),
+# context-only (anchored on documented context names), format-only (format known from
+# existing rules, no provider-published example) or omitted (needs a reason).
+# Validated by bench/families.py.
+schema = 1
+
+# generic
+[[families]]
+id = "private-key"
+name = "Private keys (PEM, OpenSSH, PGP, PKCS#8)"
+group = "generic"
+status = "covered"
+
+[[families]]
+id = "url-credentials"
+name = "URL with user and password"
+group = "generic"
+status = "covered"
+
+[[families]]
+id = "postgres-connection"
+name = "Postgres connection string"
+group = "generic"
+status = "covered"
+
+[[families]]
+id = "mysql-connection"
+name = "MySQL connection string"
+group = "generic"
+status = "format-only"
+
+[[families]]
+id = "mongodb-connection"
+name = "MongoDB connection string"
+group = "generic"
+status = "covered"
+
+[[families]]
+id = "redis-connection"
+name = "Redis connection string"
+group = "generic"
+status = "covered"
+
+[[families]]
+id = "amqp-connection"
+name = "AMQP connection string"
+group = "generic"
+status = "covered"
+
+[[families]]
+id = "jwt"
+name = "JSON Web Token"
+group = "generic"
+status = "covered"
+
+[[families]]
+id = "authorization-header"
+name = "Authorization header (Basic, Bearer)"
+group = "generic"
+status = "covered"
+
+[[families]]
+id = "credential-files"
+name = "Credential files (.npmrc, .pypirc, .netrc, Docker config.json)"
+group = "generic"
+status = "context-only"
+
+[[families]]
+id = "password-assignment"
+name = "Assigned password"
+group = "generic"
+status = "omitted"
+reason = "Keyword-and-value rules produce more false positives than any provider rule, and this release has no precision measurement to tune one; it is left out until there is one."
+
+[[families]]
+id = "generic-api-key"
+name = "Generic high-entropy API key"
+group = "generic"
+status = "omitted"
+reason = "Keyword-and-value rules produce more false positives than any provider rule, and this release has no precision measurement to tune one; it is left out until there is one."
+
+# cloud
+[[families]]
+id = "aws"
+name = "AWS"
+group = "cloud"
+status = "covered"
+
+[[families]]
+id = "gcp"
+name = "Google Cloud"
+group = "cloud"
+status = "covered"
+
+[[families]]
+id = "azure"
+name = "Azure"
+group = "cloud"
+status = "format-only"
+
+[[families]]
+id = "digitalocean"
+name = "DigitalOcean"
+group = "cloud"
+status = "format-only"
+
+[[families]]
+id = "cloudflare"
+name = "Cloudflare"
+group = "cloud"
+status = "format-only"
+
+[[families]]
+id = "heroku"
+name = "Heroku"
+group = "cloud"
+status = "covered"
+
+[[families]]
+id = "vercel"
+name = "Vercel"
+group = "cloud"
+status = "format-only"
+
+[[families]]
+id = "netlify"
+name = "Netlify"
+group = "cloud"
+status = "format-only"
+
+[[families]]
+id = "fly-io"
+name = "Fly.io"
+group = "cloud"
+status = "format-only"
+
+[[families]]
+id = "linode"
+name = "Linode"
+group = "cloud"
+status = "format-only"
+
+[[families]]
+id = "hetzner"
+name = "Hetzner"
+group = "cloud"
+status = "format-only"
+
+[[families]]
+id = "alibaba-cloud"
+name = "Alibaba Cloud"
+group = "cloud"
+status = "covered"
+
+[[families]]
+id = "ibm-cloud"
+name = "IBM Cloud"
+group = "cloud"
+status = "omitted"
+reason = "IBM documents only a 32-character minimum for API keys and no prefix, and no reference rule informed one."
+
+[[families]]
+id = "oracle-cloud"
+name = "Oracle Cloud"
+group = "cloud"
+status = "omitted"
+reason = "Signing keys are PEM files that generic.private-key already detects, and auth tokens have no documented format."
+
+# code-ci-packages
+[[families]]
+id = "github"
+name = "GitHub"
+group = "code-ci-packages"
+status = "format-only"
+
+[[families]]
+id = "gitlab"
+name = "GitLab"
+group = "code-ci-packages"
+status = "format-only"
+
+[[families]]
+id = "bitbucket"
+name = "Bitbucket"
+group = "code-ci-packages"
+status = "omitted"
+reason = "Atlassian documents no prefix, length or alphabet for Bitbucket tokens, and the reference rules only match client IDs and keyword-anchored values."
+
+[[families]]
+id = "npm"
+name = "npm"
+group = "code-ci-packages"
+status = "format-only"
+
+[[families]]
+id = "pypi"
+name = "PyPI"
+group = "code-ci-packages"
+status = "format-only"
+
+[[families]]
+id = "rubygems"
+name = "RubyGems"
+group = "code-ci-packages"
+status = "covered"
+
+[[families]]
+id = "crates-io"
+name = "crates.io"
+group = "code-ci-packages"
+status = "format-only"
+
+[[families]]
+id = "nuget"
+name = "NuGet"
+group = "code-ci-packages"
+status = "format-only"
+
+[[families]]
+id = "docker-hub"
+name = "Docker Hub"
+group = "code-ci-packages"
+status = "format-only"
+
+[[families]]
+id = "circleci"
+name = "CircleCI"
+group = "code-ci-packages"
+status = "covered"
+
+[[families]]
+id = "travis-ci"
+name = "Travis CI"
+group = "code-ci-packages"
+status = "omitted"
+reason = "Travis CI documents only an opaque token with a placeholder, and no reference rule informed one."
+
+[[families]]
+id = "buildkite"
+name = "Buildkite"
+group = "code-ci-packages"
+status = "format-only"
+
+[[families]]
+id = "codecov"
+name = "Codecov"
+group = "code-ci-packages"
+status = "format-only"
+
+[[families]]
+id = "sonarcloud"
+name = "SonarCloud"
+group = "code-ci-packages"
+status = "format-only"
+
+[[families]]
+id = "snyk"
+name = "Snyk"
+group = "code-ci-packages"
+status = "format-only"
+
+[[families]]
+id = "jfrog"
+name = "JFrog"
+group = "code-ci-packages"
+status = "format-only"
+
+# ai
+[[families]]
+id = "openai"
+name = "OpenAI"
+group = "ai"
+status = "format-only"
+
+[[families]]
+id = "anthropic"
+name = "Anthropic"
+group = "ai"
+status = "format-only"
+
+[[families]]
+id = "google-ai"
+name = "Google AI"
+group = "ai"
+status = "omitted"
+reason = "Gemini keys are Google API keys; the google.api-key rule in the gcp family is the only format Google documents."
+
+[[families]]
+id = "hugging-face"
+name = "Hugging Face"
+group = "ai"
+status = "format-only"
+
+[[families]]
+id = "cohere"
+name = "Cohere"
+group = "ai"
+status = "format-only"
+
+[[families]]
+id = "mistral"
+name = "Mistral"
+group = "ai"
+status = "format-only"
+
+[[families]]
+id = "xai"
+name = "xAI"
+group = "ai"
+status = "covered"
+
+[[families]]
+id = "groq"
+name = "Groq"
+group = "ai"
+status = "format-only"
+
+[[families]]
+id = "deepseek"
+name = "DeepSeek"
+group = "ai"
+status = "format-only"
+
+[[families]]
+id = "replicate"
+name = "Replicate"
+group = "ai"
+status = "format-only"
+
+[[families]]
+id = "perplexity"
+name = "Perplexity"
+group = "ai"
+status = "format-only"
+
+[[families]]
+id = "pinecone"
+name = "Pinecone"
+group = "ai"
+status = "format-only"
+
+# payments
+[[families]]
+id = "stripe"
+name = "Stripe"
+group = "payments"
+status = "format-only"
+
+[[families]]
+id = "paypal-braintree"
+name = "PayPal and Braintree"
+group = "payments"
+status = "omitted"
+reason = "PayPal and Braintree document no token prefix, length or alphabet, and no reference rule informed one."
+
+[[families]]
+id = "square"
+name = "Square"
+group = "payments"
+status = "covered"
+
+[[families]]
+id = "adyen"
+name = "Adyen"
+group = "payments"
+status = "omitted"
+reason = "Adyen documents the x-API-key header but no key format, and no reference rule informed one."
+
+[[families]]
+id = "checkout-com"
+name = "Checkout.com"
+group = "payments"
+status = "covered"
+
+[[families]]
+id = "razorpay"
+name = "Razorpay"
+group = "payments"
+status = "omitted"
+reason = "The documented rzp_ prefix marks the key ID, which is an identifier, not a secret; the key secret has no documented format."
+
+[[families]]
+id = "plaid"
+name = "Plaid"
+group = "payments"
+status = "covered"
+
+[[families]]
+id = "coinbase"
+name = "Coinbase"
+group = "payments"
+status = "omitted"
+reason = "CDP secrets are base64 or PEM with no documented prefix or length; EC PEM keys are already detected by generic.private-key."
+
+[[families]]
+id = "shopify"
+name = "Shopify"
+group = "payments"
+status = "format-only"
+
+[[families]]
+id = "mercado-pago"
+name = "Mercado Pago"
+group = "payments"
+status = "format-only"
+
+# messaging
+[[families]]
+id = "slack"
+name = "Slack"
+group = "messaging"
+status = "covered"
+
+[[families]]
+id = "discord"
+name = "Discord"
+group = "messaging"
+status = "covered"
+
+[[families]]
+id = "telegram"
+name = "Telegram"
+group = "messaging"
+status = "covered"
+
+[[families]]
+id = "twilio"
+name = "Twilio"
+group = "messaging"
+status = "format-only"
+
+[[families]]
+id = "sendgrid"
+name = "SendGrid"
+group = "messaging"
+status = "format-only"
+
+[[families]]
+id = "mailgun"
+name = "Mailgun"
+group = "messaging"
+status = "format-only"
+
+[[families]]
+id = "mailchimp"
+name = "Mailchimp"
+group = "messaging"
+status = "format-only"
+
+[[families]]
+id = "postmark"
+name = "Postmark"
+group = "messaging"
+status = "context-only"
+
+[[families]]
+id = "brevo"
+name = "Brevo"
+group = "messaging"
+status = "format-only"
+
+[[families]]
+id = "microsoft-teams"
+name = "Microsoft Teams"
+group = "messaging"
+status = "omitted"
+reason = "Microsoft retired connector incoming webhooks in May 2026 and publishes no format for the replacement workflow URLs."
+
+# data
+[[families]]
+id = "mongodb-atlas"
+name = "MongoDB Atlas"
+group = "data"
+status = "format-only"
+
+[[families]]
+id = "upstash"
+name = "Upstash"
+group = "data"
+status = "format-only"
+
+[[families]]
+id = "supabase"
+name = "Supabase"
+group = "data"
+status = "format-only"
+
+[[families]]
+id = "planetscale"
+name = "PlanetScale"
+group = "data"
+status = "covered"
+
+[[families]]
+id = "neon"
+name = "Neon"
+group = "data"
+status = "context-only"
+
+[[families]]
+id = "firebase"
+name = "Firebase"
+group = "data"
+status = "format-only"
+
+[[families]]
+id = "snowflake"
+name = "Snowflake"
+group = "data"
+status = "omitted"
+reason = "Snowflake documents no token format; connection URLs with embedded passwords are detected by url.credentials."
+
+[[families]]
+id = "databricks"
+name = "Databricks"
+group = "data"
+status = "format-only"
+
+[[families]]
+id = "confluent"
+name = "Confluent"
+group = "data"
+status = "covered"
+
+[[families]]
+id = "algolia"
+name = "Algolia"
+group = "data"
+status = "format-only"
+
+# observability-saas
+[[families]]
+id = "datadog"
+name = "Datadog"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "sentry"
+name = "Sentry"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "new-relic"
+name = "New Relic"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "grafana"
+name = "Grafana"
+group = "observability-saas"
+status = "covered"
+
+[[families]]
+id = "pagerduty"
+name = "PagerDuty"
+group = "observability-saas"
+status = "context-only"
+
+[[families]]
+id = "launchdarkly"
+name = "LaunchDarkly"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "segment"
+name = "Segment"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "mixpanel"
+name = "Mixpanel"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "postman"
+name = "Postman"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "linear"
+name = "Linear"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "atlassian"
+name = "Atlassian"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "notion"
+name = "Notion"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "airtable"
+name = "Airtable"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "okta"
+name = "Okta"
+group = "observability-saas"
+status = "format-only"
+
+[[families]]
+id = "doppler"
+name = "Doppler"
+group = "observability-saas"
+status = "covered"
+
+[[families]]
+id = "onepassword"
+name = "1Password"
+group = "observability-saas"
+status = "covered"

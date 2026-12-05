@@ -1,0 +1,26 @@
+# Own rules: DeepSeek API keys.
+
+[[rules]]
+id = "deepseek.api-key"
+provider = "deepseek"
+description = "DeepSeek API key (sk- followed by 32 hex characters)"
+source = "https://api-docs.deepseek.com/api/deepseek-api/"
+informed_by = ["kingfisher.deepseek.1"]
+confidence = "medium"
+replaces = ["kingfisher.deepseek.1"]
+waiver = "DeepSeek does not publish the key format; the prefix and length come from the reference rule, so the match stays bound to 32 hex characters"
+regex = "\\bsk-[0-9a-f]{32}\\b"
+entropy = 3.0
+keywords = ["sk-"]
+
+[[rules.positives]]
+before = "DEEPSEEK_API_KEY="
+secret = ["sk-", "2cced28a59daff", "a536c5e4262eab", "d7a2"]
+after = ""
+fires = ["deepseek.api-key"]
+
+[[rules.negatives]]
+text = ["sk-", "SHORT"]
+
+[[rules.negatives]]
+text = ["sk-", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzz"]

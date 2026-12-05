@@ -1,0 +1,26 @@
+# Own rules: Upstash REST and Kafka tokens, anchored on upstash.
+
+[[rules]]
+id = "upstash.token"
+provider = "upstash"
+description = "Upstash token (30 to 80 URL-safe characters) assigned to an upstash token name"
+source = "https://upstash.com/docs/redis/features/restapi"
+informed_by = ["kingfisher.upstash.1"]
+confidence = "medium"
+replaces = ["kingfisher.upstash.1"]
+regex = "(?i)\\bupstash\\w{0,30}token\\w{0,10}[\\s\"\\':=]{1,6}([0-9A-Za-z=_-]{30,80})(?:[^0-9A-Za-z=_-]|\\z)"
+secretGroup = 1
+entropy = 3.5
+keywords = ["upstash"]
+
+[[rules.positives]]
+before = "UPSTASH_REDIS_REST_TOKEN="
+secret = ["HWOVHg1BUZiDlr", "fhYHzgqGlm3vc1", "YYghTLtq0wXD"]
+after = ""
+fires = ["upstash.token"]
+
+[[rules.negatives]]
+text = ["UPSTASH_REDI", "S_REST_TOKEN", "=", "SHORT"]
+
+[[rules.negatives]]
+text = ["REST_TOKEN=", "RLPAkfjBsTvz", "3i4iQW20YzbM", "uEYIWFszNIbB", "pQu9"]

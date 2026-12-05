@@ -1,0 +1,26 @@
+# Own rules: Segment public API tokens.
+
+[[rules]]
+id = "segment.api-token"
+provider = "segment"
+description = "Segment public API token (sgp_ followed by 60 to 70 URL-safe characters)"
+source = "https://docs.segmentapis.com/tag/Authentication/"
+informed_by = ["kingfisher.segment.1"]
+confidence = "medium"
+replaces = ["kingfisher.segment.1"]
+waiver = "Segment documents Bearer tokens but not their format; the prefix and length come from the reference rule"
+regex = "\\bsgp_[0-9A-Za-z_-]{60,70}\\b"
+entropy = 3.5
+keywords = ["sgp_"]
+
+[[rules.positives]]
+before = "SEGMENT_TOKEN="
+secret = ["sgp_", "vE2d3Tjn5facWO", "R-LCrAL1PZ17vV", "sZOk7B0_z4NPIA", "4Q1HETVT4q-s5y", "54A4aB3R"]
+after = ""
+fires = ["segment.api-token"]
+
+[[rules.negatives]]
+text = ["sgp_", "SHORT"]
+
+[[rules.negatives]]
+text = ["sgp-", "ucscX4pmPHfH", "QxI_LfEzpiYw", "MopWEl-Jw_la", "sIc36irK5Cv-", "p_Gv9ElqKvlx", "VDWJ"]

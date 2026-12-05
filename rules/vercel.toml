@@ -1,0 +1,51 @@
+# Own rules: Vercel prefixed tokens (personal, integration, app, refresh and API key).
+
+[[rules]]
+id = "vercel.token"
+provider = "vercel"
+description = "Vercel token (vcp_, vci_, vca_, vcr_, vck_ plus 56 characters)"
+source = "https://vercel.com/changelog/new-token-formats-and-secret-scanning"
+informed_by = ["kingfisher.vercel.2", "kingfisher.vercel.3"]
+confidence = "medium"
+replaces = ["kingfisher.vercel.2"]
+waiver = "Vercel documents the five prefixes; the length is known only from the reference rules"
+regex = "\\b(v(?:cp|ci|ca|cr|ck)_[0-9A-Za-z_-]{56})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+entropy = 3.5
+keywords = ["vcp_", "vci_", "vca_", "vcr_", "vck_"]
+
+[[rules.positives]]
+before = "VERCEL_TOKEN="
+secret = ["vcp_", "kFK5ROpjZ30kkX", "hpfNB63pT03u5T", "kkvsZw_p4shONJ", "EdjIQnyd1QeuZm"]
+after = ""
+fires = ["vercel.token"]
+
+[[rules.positives]]
+before = "token="
+secret = ["vci_", "xKAG25j_ChbvkG", "wnvcWS7hA721a6", "2-EzG_xyUGe0Ib", "UoR_91xTZnC3zq"]
+after = ""
+fires = ["vercel.token"]
+
+[[rules.positives]]
+before = "token="
+secret = ["vca_", "jqvwKdG9ZLGPsH", "zwaaMem6KatAgD", "XSA9PfBqojmsop", "AcHsyb0AnCgReb"]
+after = ""
+fires = ["vercel.token"]
+
+[[rules.positives]]
+before = "token="
+secret = ["vcr_", "D9bT37lU4YxnpY", "eGtxIUTC8q4OFP", "Wp1EmxWM0wLIvt", "pKZFK8yG6tkJ_O"]
+after = ""
+fires = ["vercel.token"]
+
+[[rules.positives]]
+before = "token="
+secret = ["vck_", "obOXIWUFG3nHWY", "uqHw3UMDWMp_wR", "BK-rQdt7uc19l8", "vdXiaeg0PrjMyj"]
+after = ""
+fires = ["vercel.token"]
+
+[[rules.negatives]]
+text = ["vcp_", "SHORT"]
+
+[[rules.negatives]]
+text = ["vcz_", "2Z67UkVbFVYE", "JYUUikpetTCe", "F1qml37HlKES", "oHV9qfIs2FAL", "lhtPUg4X"]

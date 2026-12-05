@@ -1,0 +1,48 @@
+# Own rules: JFrog Artifactory reference tokens and API keys.
+
+[[rules]]
+id = "jfrog.reference-token"
+provider = "jfrog"
+description = "JFrog reference token (cmVmd followed by 59 alphanumeric characters)"
+source = "https://docs.jfrog.com/user-management/docs/identity-tokens"
+informed_by = ["jfrog-identity-token"]
+confidence = "high"
+waiver = "JFrog documents reference tokens as 64 characters that start with cmVmd, with a regular expression"
+regex = "\\bcmVmd[0-9A-Za-z]{59}\\b"
+keywords = ["cmvmd"]
+
+[[rules.positives]]
+before = "JFROG_REFERENCE_TOKEN="
+secret = ["cmVmd", "gN1dSMIgntKgco", "UgW4lfFmdzDbyl", "Zl3SleoS8g0d2i", "7wW5jUcymlEO2S", "xGS"]
+after = ""
+fires = ["jfrog.reference-token"]
+
+[[rules.negatives]]
+text = ["cmVmd", "SHORT"]
+
+[[rules.negatives]]
+text = ["cmVmx", "lpxnHORWtkK3", "hLSzVZqmLbPh", "KduhQPnCLwpP", "6n5OCE4KPLa8", "hEdVotfzOGr"]
+
+[[rules]]
+id = "jfrog.api-key"
+provider = "jfrog"
+description = "JFrog API key (AKCp followed by 69 alphanumeric characters)"
+source = "https://docs.jfrog.com/user-management/docs/identity-tokens"
+informed_by = ["jfrog-api-key"]
+confidence = "high"
+replaces = ["jfrog-api-key"]
+waiver = "JFrog documents API keys as AKCp followed by 69 alphanumeric characters, with a regular expression"
+regex = "\\bAKCp[0-9A-Za-z]{69}\\b"
+keywords = ["akcp"]
+
+[[rules.positives]]
+before = "ARTIFACTORY_API_KEY="
+secret = ["AKCp", "imHqruO3I4Pyy9", "CM6WHwUdnxXwWO", "KXQxv4e6GtesFJ", "su6fevkCB9UNyi", "6nb8iDxZxWtkh"]
+after = ""
+fires = ["jfrog.api-key"]
+
+[[rules.negatives]]
+text = ["AKCp", "SHORT"]
+
+[[rules.negatives]]
+text = ["AKCq", "RkuAfw4YnWk2", "KfvR0VXdMtqG", "TJXdDnfyY6cD", "EMzJURbCxS5j", "X4ufMcWCrSQs", "SgYIyKv18"]

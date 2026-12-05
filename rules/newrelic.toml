@@ -1,0 +1,26 @@
+# Own rules: New Relic user API keys.
+
+[[rules]]
+id = "newrelic.user-key"
+provider = "new-relic"
+description = "New Relic user API key (NRAK- followed by 27 characters)"
+source = "https://docs.newrelic.com/docs/apis/intro-apis/new-relic-api-keys/"
+informed_by = ["kingfisher.newrelic.1", "new-relic-user-api-key"]
+confidence = "medium"
+replaces = ["new-relic-user-api-key"]
+waiver = "New Relic shows user keys with the NRAK- prefix; the 27-character body is known from the reference rules"
+regex = "\\bNRAK-[0-9A-Z]{27}\\b"
+entropy = 3.0
+keywords = ["nrak-"]
+
+[[rules.positives]]
+before = "NEW_RELIC_API_KEY="
+secret = ["NRAK-", "9GETB52N1MZF15", "M4E3Z3JS30OO2"]
+after = ""
+fires = ["newrelic.user-key"]
+
+[[rules.negatives]]
+text = ["NRAK-", "SHORT"]
+
+[[rules.negatives]]
+text = ["NRAK-", "ZZZZZZZZZZZZ", "ZZZZZZZZZZZZ", "ZZZ"]

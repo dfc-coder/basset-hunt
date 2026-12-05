@@ -1,0 +1,31 @@
+# Own rules: Checkout.com secret keys.
+
+[[rules]]
+id = "checkout.secret-key"
+provider = "checkout"
+description = "Checkout.com secret key (sk_sbox_ sandbox form or sk_ plus UUID)"
+source = "https://www.checkout.com/docs/developer-resources/api/manage-api-keys/api-keys"
+informed_by = ["kingfisher.checkout.1", "spdb-checkout-1"]
+confidence = "medium"
+replaces = ["kingfisher.checkout.1"]
+waiver = "Checkout.com shows sandbox secret keys as sk_sbox_ followed by lowercase alphanumeric characters"
+regex = "\\bsk_(?:sbox_[0-9a-z]{27}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\\b"
+keywords = ["sk_"]
+
+[[rules.positives]]
+before = "CKO_SANDBOX_KEY="
+secret = ["sk_sbox_", "psozkhinr5imcx", "v6rzxrvgkdvis"]
+after = ""
+fires = ["checkout.secret-key"]
+
+[[rules.positives]]
+before = "CKO_SECRET_KEY="
+secret = ["sk_", "a3f1c9d2-7b4e-", "4a18-9c05-1e6d", "8f2b7a34"]
+after = ""
+fires = ["checkout.secret-key"]
+
+[[rules.negatives]]
+text = ["sk_sbox_", "SHORT"]
+
+[[rules.negatives]]
+text = ["sk_live_", "g2rwSWVISuEp", "iwJqxj42kf9w", "3s1"]

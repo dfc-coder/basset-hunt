@@ -1,0 +1,31 @@
+# Own rules: Docker Hub personal and organization access tokens.
+
+[[rules]]
+id = "docker.access-token"
+provider = "docker"
+description = "Docker Hub personal or organization access token (dckr_pat_, dckr_oat_)"
+source = "https://docs.docker.com/security/access-tokens/"
+informed_by = ["kingfisher.dockerhub.1", "kingfisher.dockerhub.3"]
+confidence = "medium"
+replaces = ["kingfisher.dockerhub.1", "kingfisher.dockerhub.3"]
+regex = "\\b(dckr_(?:pat|oat)_[0-9A-Za-z_-]{27,32})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+keywords = ["dckr_pat_", "dckr_oat_"]
+
+[[rules.positives]]
+before = "DOCKER_PASSWORD="
+secret = ["dckr_pat_", "un8YbqkvWtsw7V", "PQG1-FcfkvSCf"]
+after = ""
+fires = ["docker.access-token"]
+
+[[rules.positives]]
+before = "token: "
+secret = ["dckr_oat_", "DOjcWofWPYZT5Q", "FqBU_aN31EOcpk", "hd0i"]
+after = ""
+fires = ["docker.access-token"]
+
+[[rules.negatives]]
+text = ["dckr_pat_", "SHORT"]
+
+[[rules.negatives]]
+text = ["dckr_pat_", "!!!!!!!!!!!!", "!!!!!!!!!!!!", "!!!!!!"]

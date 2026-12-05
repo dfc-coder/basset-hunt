@@ -1,0 +1,161 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Refuse to publish third-party engine material
+        if: github.ref_type == 'tag'
+        run: sh scripts/require-own-detection.sh
+      - id: version
+        run: |
+          cargo_version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          if [ "$GITHUB_REF_TYPE" != tag ]; then
+            echo "version=dev" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          tag="${GITHUB_REF_NAME#v}"
+          # A final release must match Cargo.toml; release candidates (v1.0.0-rc.1) may precede the bump.
+          case "$tag" in *-*) ;; *) [ "$tag" = "$cargo_version" ] || { echo "tag $tag != Cargo.toml $cargo_version"; exit 1; } ;; esac
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+  build:
+    needs: meta
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-latest, exe: "" }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm, exe: "" }
+          - { target: x86_64-apple-darwin, os: macos-15-intel, exe: "" }
+          - { target: aarch64-apple-darwin, os: macos-latest, exe: "" }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest, exe: ".exe" }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked
+      - name: Smoke test
+        shell: bash
+        run: |
+          target/release/basset${{ matrix.exe }} rules | python3 -c "import json,sys; n=json.load(sys.stdin)['catalog_rules']; assert n >= 20, n"
+      - name: Package with checksum
+        shell: bash
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          name="basset-$VERSION-${{ matrix.target }}"
+          mkdir "$name"
+          cp "target/release/basset${{ matrix.exe }}" LICENSE THIRD_PARTY_NOTICES.md README.md "$name/"
+          python3 - "$name" "${{ matrix.exe }}" <<'PY'
+          import hashlib, sys, tarfile, zipfile
+          name, exe = sys.argv[1], sys.argv[2]
+          if exe:
+              archive = f"{name}.zip"
+              with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+                  for member in ("basset.exe", "LICENSE", "THIRD_PARTY_NOTICES.md", "README.md"):
+                      bundle.write(f"{name}/{member}", f"{name}/{member}")
+          else:
+              archive = f"{name}.tar.gz"
+              with tarfile.open(archive, "w:gz") as bundle:
+                  bundle.add(name)
+          digest = hashlib.sha256(open(archive, "rb").read()).hexdigest()
+          open(f"{archive}.sha256", "w").write(f"{digest}  {archive}\n")
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: basset-${{ matrix.target }}
+          path: |
+            basset-*.tar.gz
+            basset-*.zip
+            basset-*.sha256
+          if-no-files-found: error
+  test:
+    # Publishing needs the same checks a pull request passes, not only the benchmark.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked
+      - run: cargo test --locked
+      - run: python3 tests/e2e.py target/release/basset
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked
+      - name: Install pinned comparison tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          fetch() { curl -fsSL -o "$2" "$1" && echo "$3  $2" | sha256sum -c - && tar xzf "$2" "$4"; }
+          fetch https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            gitleaks.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb gitleaks
+          fetch https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_linux_amd64.tar.gz \
+            trufflehog.tar.gz b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69 trufflehog
+          fetch https://github.com/mongodb/kingfisher/releases/download/v2.20.0/kingfisher-linux-x64.tgz \
+            kingfisher.tgz 825a5e89cdf6c0d52e85bf029061f76ad6ba7cc6e55406c6eb9f68572ee6b774 kingfisher
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - name: Run comparative benchmark
+        run: |
+          python3 bench/run.py "$RUNNER_TEMP/bench"
+          python3 bench/noise.py "$RUNNER_TEMP/bench"
+      - name: Release acceptance gate
+        run: python3 bench/gate.py "$RUNNER_TEMP/bench/report.json"
+      - name: Preserve benchmark report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-benchmark
+          path: |
+            ${{ runner.temp }}/bench/report.json
+            ${{ runner.temp }}/bench/report.md
+          if-no-files-found: warn
+  publish:
+    # Publishing needs the tests and the gate: a failure leaves binaries as artifacts only.
+    needs: [meta, build, test, gate]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: basset-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: release-benchmark
+          path: benchmark
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          {
+            echo "Basset $VERSION"
+            echo
+            echo "Verify a download with the matching \`.sha256\` file before running it."
+            echo
+            echo "## Benchmark"
+            echo
+            cat benchmark/report.md
+            echo
+            echo "Known limitations are listed in the README."
+          } > notes.md
+          flags=()
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "Basset $VERSION" \
+            --notes-file notes.md "${flags[@]}" dist/*

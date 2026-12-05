@@ -1,0 +1,26 @@
+# Own rules: Mixpanel API secrets, anchored on mixpanel and a secret name. Project tokens are public and not reported.
+
+[[rules]]
+id = "mixpanel.api-secret"
+provider = "mixpanel"
+description = "Mixpanel API or service account secret (32 hex characters) assigned to a mixpanel secret name"
+source = "https://docs.mixpanel.com/reference/project-secret"
+informed_by = ["kingfisher.mixpanel.1"]
+confidence = "medium"
+replaces = ["kingfisher.mixpanel.1"]
+regex = "(?i)\\bmixpanel\\w{0,20}secret\\w{0,10}[\\s\"\\':=]{1,6}([0-9a-f]{32})\\b"
+secretGroup = 1
+entropy = 3.0
+keywords = ["mixpanel"]
+
+[[rules.positives]]
+before = "MIXPANEL_API_SECRET="
+secret = ["b96525adb06f88", "c266e01405cf2c", "41eb"]
+after = ""
+fires = ["mixpanel.api-secret"]
+
+[[rules.negatives]]
+text = ["MIXPANEL_API", "_SECRET=", "SHORT"]
+
+[[rules.negatives]]
+text = ["MIXPANEL_TOK", "EN=", "4923da1e7061", "797be4b0765e", "1932dff8"]

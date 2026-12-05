@@ -1,0 +1,35 @@
+{
+  "schema": 1,
+  "family": "mongodb-connection",
+  "vectors": [
+    {
+      "id": "mongodb-atlas-srv-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "mongod",
+        "b+srv:",
+        "//myDa",
+        "tabase",
+        "User:D",
+        "1fficu",
+        "ltP%40",
+        "ssw0rd",
+        "@clust",
+        "er0.ex",
+        "ample.",
+        "mongod",
+        "b.net/",
+        "?retry",
+        "Writes",
+        "=true&",
+        "w=majo",
+        "rity"
+      ],
+      "after": "",
+      "source": "https://www.mongodb.com/docs/manual/reference/connection-string/",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# Own rules: Confluent Cloud API secrets.
+
+[[rules]]
+id = "confluent.api-secret"
+provider = "confluent"
+description = "Confluent Cloud API secret (cflt followed by 60 base64 characters)"
+source = "https://docs.confluent.io/cloud/current/security/authenticate/workload-identities/service-accounts/api-keys/overview.html"
+informed_by = ["kingfisher.confluent.3"]
+confidence = "high"
+waiver = "Confluent documents API secrets as cflt followed by a 54-character body and a 6-character checksum, with a regular expression"
+regex = "\\b(cflt[0-9A-Za-z+/]{60})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+entropy = 3.5
+keywords = ["cflt"]
+
+[[rules.positives]]
+before = "CONFLUENT_API_SECRET="
+secret = ["cflt", "T9be2zZjpL7Ryz", "v1yY9FRn0pDOAe", "YXKB+1OHJy8E+c", "iYDzQRuDKiUWpi", "KUFW"]
+after = ""
+fires = ["confluent.api-secret"]
+
+[[rules.negatives]]
+text = ["cflt", "SHORT"]
+
+[[rules.negatives]]
+text = ["cfl", "Ye78Xi2L8LTL", "DDYjeW0nA5Vy", "CT0vgpN5aE0F", "bHVLZmpoBLlW", "Rg4kSHuWkZJM"]

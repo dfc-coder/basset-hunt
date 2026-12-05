@@ -1,0 +1,31 @@
+# Own rules: RubyGems API keys.
+
+[[rules]]
+id = "rubygems.api-key"
+provider = "rubygems"
+description = "RubyGems API key (rubygems_ followed by 32 to 48 hex characters)"
+source = "https://guides.rubygems.org/rubygems-org-api/"
+informed_by = ["rubygems-api-token", "kingfisher.rubygems.1"]
+confidence = "medium"
+replaces = ["rubygems-api-token"]
+waiver = "RubyGems shows API keys as rubygems_ followed by lowercase hex, in 32 and 48 character forms"
+regex = "\\brubygems_[0-9a-f]{32,48}\\b"
+keywords = ["rubygems_"]
+
+[[rules.positives]]
+before = "GEM_HOST_API_KEY="
+secret = ["rubygems_", "9d7e99395bba4a", "17ab0839c387a8", "ec85528585ddbb", "31cbaa"]
+after = ""
+fires = ["rubygems.api-key"]
+
+[[rules.positives]]
+before = "rubygems_api_key: "
+secret = ["rubygems_", "8d3381dcc235db", "9e52fc0b4a3a12", "74ea"]
+after = ""
+fires = ["rubygems.api-key"]
+
+[[rules.negatives]]
+text = ["rubygems_", "SHORT"]
+
+[[rules.negatives]]
+text = ["rubygems_", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzz"]

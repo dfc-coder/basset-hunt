@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "family": "heroku",
+  "vectors": [
+    {
+      "id": "heroku-docs-prefixed-oauth-token-1",
+      "origin": "provider-documented",
+      "before": "Prefixed token example: \"",
+      "secret": [
+        "HRKU-",
+        "57dce771-afad-4c41-",
+        "a8a5-d10b7fbc743c"
+      ],
+      "after": "\"",
+      "source": "https://devcenter.heroku.com/changelog-items/2842",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-02"
+    }
+  ]
+}
