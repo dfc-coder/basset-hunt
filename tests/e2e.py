@@ -557,8 +557,11 @@ def html_cards() -> None:
         root = Path(tmp) / "project"
         root.mkdir()
         hostile = "<img src=x onerror=alert(1)>.env"
-        for name in ("a.env", "b.env", hostile):
+        for name in ("a.env", "b.env"):
             (root / name).write_text(f"TOKEN={TOKEN}\n")
+        # A ZIP entry can carry angle brackets without creating an invalid Windows path.
+        with zipfile.ZipFile(root / "bundle.zip", "w") as archive:
+            archive.writestr(hostile, f"TOKEN={TOKEN}\n")
         report = Path(tmp) / "report.html"
         run = subprocess.run(
             [BIN, "fs", str(root), "--format", "html", "--output", str(report)],
