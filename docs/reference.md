@@ -351,13 +351,17 @@ An active entry reflects AWS's response at the recorded time. Inactive and expir
 |---|---|
 | Code, configs, mounted object storage, downloaded Hugging Face files | `basset fs PATH` |
 | Repositories, locally available forks, gist clones, Hugging Face Git histories | `basset git PATH` per clone |
+| A named remote Git repository | `basset git-url HTTPS_URL` |
+| A container image already stored in the local engine | `basset image NAME[:TAG\|@DIGEST] [--engine docker\|podman]` |
 | A named AWS S3 bucket prefix | `basset s3 s3://BUCKET[/PREFIX] [--region REGION] [--max-objects N]` |
 | GitHub issue, PR and review-comment exports | Local JSON array with title, body or diff hunk. Use the jq adapter below |
 | Gists | Local gist JSON with complete file content, or a local clone |
-| Slack | Local day JSON from a Slack export. Text messages only |
-| Other collaboration services and exported objects | One JSON Lines record per document |
+| Slack | `basset slack --query QUERY [--max-items N]` (text messages returned by search only) |
+| Jira Cloud | `basset jira BASE_URL --jql JQL [--max-items N]` (issues and comments returned by search) |
+| Confluence Cloud | `basset confluence BASE_URL --cql CQL [--max-items N]` (pages and comments returned by search) |
+| Other exported objects | One JSON Lines record per document |
 
-Use explicit exports for org-wide audits. The scanner consumes the local collection. It does not crawl organizations, discover public forks or unreachable objects, or fetch attachments; an attachment is scanned only if the export includes it (zip, tar and gzip inside it are opened). Include the full set of authorized repositories, discussions, pages and attachments in your export when that coverage matters. Mount or materialize Hugging Face snapshot data as regular files; some cache layouts use symlinks.
+Use explicit exports for org-wide audits. The scanner consumes the local collection and does not crawl organizations, discover public forks or unreachable objects, or fetch attachments; an attachment is scanned only if the export includes it (zip, tar and gzip inside it are opened). Slack, Jira and Confluence connector coverage is limited to content returned by the explicit query; see query scope and limits below. Mount or materialize Hugging Face snapshot data as regular files; some cache layouts use symlinks.
 
 ```bash
 set -o pipefail
@@ -382,6 +386,32 @@ The command scans only the named bucket and exact prefix. `--region` overrides `
 S3 requests use SigV4; the secret access key signs requests but is never sent. The isolated client uses a 30-second timeout, 15 requests per second with burst 5, disables redirects, retries HTTP 429 up to three times when `Retry-After` gives a safe wait (capped at 60 seconds), and does not retry HTTP 503. Listing response bodies are capped at 4 MiB; a malformed or oversized listing is incomplete. No concurrency is used.
 
 The implementation was checked against local contract tests, not a live AWS account. Official AWS references consulted 2026-12-05: [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html), [SigV4 header signing](https://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html), [GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html), and [S3 performance guidance](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html).
+
+### Slack, Jira and Confluence
+
+```bash
+export BASSET_SLACK_TOKEN='xoxp-…' # user token with search:read; bot tokens cannot search
+basset slack --query '"production" after:2026-01-01' --max-items 1000
+
+export BASSET_ATLASSIAN_EMAIL='operator@example.com'
+export BASSET_ATLASSIAN_TOKEN='…'
+basset jira https://example.atlassian.net --jql 'project = OPS ORDER BY created DESC'
+basset confluence https://example.atlassian.net --cql 'type = comment AND text ~ "credential"'
+```
+
+Queries and credentials are required; missing or empty values exit 2 before a request. Credentials come only from `BASSET_SLACK_TOKEN`, or `BASSET_ATLASSIAN_EMAIL` and `BASSET_ATLASSIAN_TOKEN`. Query text is not echoed. Jira and Confluence accept only credential-free HTTPS standard `*.atlassian.net` Cloud sites on port 443. API requests do not follow redirects. Search pagination stays on the named origin; repeated links and more than 10,000 followed links make coverage incomplete. A search or comment page over 1 MiB is unreadable, and `--max-bytes` applies to each scanned document. Reports say coverage is limited to the query results; `--max-items` defaults to 1,000, must be positive, and reaching it with more results makes coverage `INCOMPLETE` and exit 2.
+
+Slack uses only messages returned by the legacy `search.messages` API, up to 100 per page. Files and attachments are not read. Jira uses the Cloud `/rest/api/3/search/jql` API, scans summary, description (including code blocks) and every visible comment page; edit history and attachments are not read. Confluence searches with CQL and scans returned page/comment storage bodies only; it does not fan out to comments that did not match, and it does not read version history or attachments. Earlier findings remain when a later page fails.
+
+The connectors were checked against local contract tests, not live services. Official references consulted 2026-12-05: Slack [search.messages](https://docs.slack.dev/reference/methods/search.messages/) (documented legacy GET and `search:read`); Jira [issue search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/) and [issue comments](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/); Confluence [content search](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-content/#api-wiki-rest-api-content-search-get) and [CQL](https://developer.atlassian.com/cloud/confluence/advanced-searching-using-cql/#type).
+
+Preflight examples use no query or credentials and make no service calls; each exits 2 locally:
+
+```bash
+env -i PATH="$PATH" target/debug/basset slack
+env -i PATH="$PATH" target/debug/basset jira https://example.atlassian.net
+env -i PATH="$PATH" target/debug/basset confluence https://example.atlassian.net
+```
 
 ## CI and containers
 
