@@ -6,16 +6,67 @@
 
 ## 1. Install
 
-Linux x86_64 (other systems, a container or a source build: [reference](docs/reference.md#install)):
+Download the [public beta, 0.2.0-beta.1](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.1). You don't need Rust or administrator access. Basset runs in a terminal, not as a windowed app.
 
-```bash
-VERSION=v0.2.0-beta.1
-NAME=basset-${VERSION#v}-x86_64-unknown-linux-gnu
-curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz
-curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz.sha256
-sha256sum -c $NAME.tar.gz.sha256 && tar xzf $NAME.tar.gz
-sudo install $NAME/basset /usr/local/bin/
-```
+### 1. Download Basset for your computer
+
+Pick **one** download and save it in **Downloads**.
+
+| My computer | Download |
+|---|---|
+| Windows, 64-bit Intel or AMD | [Download for Windows][win] |
+| Mac with an Apple chip (M1 or newer) | [Download for Apple silicon][mac-arm] |
+| Mac with an Intel processor | [Download for Intel Mac][mac-intel] |
+| Linux, 64-bit Intel or AMD | [Download for Linux x86-64][linux-intel] |
+| Linux, ARM64 | [Download for Linux ARM64][linux-arm] |
+
+**Linux only:** These downloads need glibc 2.39 or newer. To check, open Terminal and enter `getconf GNU_LIBC_VERSION`. If the number is lower than `2.39`, or the command doesn't show a glibc version, skip this download. Don't replace system libraries to run it.
+
+Not sure? On Mac, open **Apple menu → About This Mac** and look for **Chip** or **Processor**. On Windows, go to **Settings → System → About** and look for **System type**; choose the Windows download if it says **x64-based processor**. On Linux, open **Terminal** and enter `uname -m`: `x86_64` means Intel or AMD; `aarch64` means ARM64.
+
+### 2. Check the download
+
+Save the matching check file in **Downloads**, next to the program you downloaded:
+
+- **Windows:** [Windows check file][win-check]
+- **Mac:** [Apple silicon check file][mac-arm-check] or [Intel Mac check file][mac-intel-check]
+- **Linux:** [Intel/AMD check file][linux-intel-check] or [ARM64 check file][linux-arm-check]
+
+Open a terminal in **Downloads**:
+
+- **Windows:** Open Downloads in File Explorer. Click the address bar, type `powershell`, and press Enter.
+- **Mac or Linux:** Open the Terminal app. Type `cd` followed by a space, drag the Downloads folder into the terminal, and press Enter.
+
+Copy the command for your system and press Enter:
+
+| System | Command | What to look for |
+|---|---|---|
+| Windows | `Get-FileHash -Algorithm SHA256 .\basset-0.2.0-beta.1-x86_64-pc-windows-msvc.zip` | Open the downloaded `.sha256` file with Notepad. The long code at the start must match the `Hash` in PowerShell (uppercase or lowercase doesn't matter). |
+| Mac | `shasum -a 256 -c basset-0.2.0-beta.1-*.tar.gz.sha256` | The check must say `OK`. |
+| Linux | `sha256sum -c basset-0.2.0-beta.1-*.tar.gz.sha256` | The check must say `OK`. |
+
+If the check fails, **don't run the program**. Download the program and check file again, making sure both are for the same computer type. If Safari unpacked the download automatically, turn off **Open “safe” files after downloading** in **Safari → Settings → General**, then download it again.
+
+### 3. Unpack and try it
+
+1. In Downloads, right-click the ZIP on Windows and choose **Extract All**. On Mac, double-click the `.tar.gz`; on Linux, right-click it and choose **Extract Here**.
+2. Open the new folder. It should contain `basset.exe` on Windows or `basset` on Mac and Linux. Open a terminal in that folder the same way as in step 2, using the new folder instead of Downloads.
+3. Copy and run `.\basset.exe --version` in Windows PowerShell, or `./basset --version` on Mac or Linux. If you see `basset 0.2.0-beta.1`, you're ready. If your system blocks the program, leave its security protections on.
+
+For a first scan, type `.\basset.exe fs` (Windows) or `./basset fs` (Mac or Linux), followed by a space. On Windows, right-click the folder you want to scan, choose **Copy as path**, and paste it into PowerShell. On Mac or Linux, drag the folder into the terminal. Press Enter. The scan runs locally.
+
+The examples below call the program `basset`. If you haven't added it to your system's list of commands, use the full path to the program from the extracted folder. For other installation methods, see the [technical reference](docs/reference.md#install).
+
+[win]: https://github.com/dfc-coder/basset-hunt/releases/download/v0.2.0-beta.1/basset-0.2.0-beta.1-x86_64-pc-windows-msvc.zip
+[win-check]: https://github.com/dfc-coder/basset-hunt/releases/download/v0.2.0-beta.1/basset-0.2.0-beta.1-x86_64-pc-windows-msvc.zip.sha256
+[mac-arm]: https://github.com/dfc-coder/basset-hunt/releases/download/v0.2.0-beta.1/basset-0.2.0-beta.1-aarch64-apple-darwin.tar.gz
+[mac-arm-check]: https://github.com/dfc-coder/basset-hunt/releases/download/v0.2.0-beta.1/basset-0.2.0-beta.1-aarch64-apple-darwin.tar.gz.sha256
+[mac-intel]: https://github.com/dfc-coder/basset-hunt/releases/download/v0.2.0-beta.1/basset-0.2.0-beta.1-x86_64-apple-darwin.tar.gz
+[mac-intel-check]: https://github.com/dfc-coder/basset-hunt/releases/download/v0.2.0-beta.1/basset-0.2.0-beta.1-x86_64-apple-darwin.tar.gz.sha256
+[linux-intel]: https://github.com/dfc-coder/basset-hunt/releases/download/v0.2.0-beta.1/basset-0.2.0-beta.1-x86_64-unknown-linux-gnu.tar.gz
+[linux-intel-check]: https://github.com/dfc-coder/basset-hunt/releases/download/v0.2.0-beta.1/basset-0.2.0-beta.1-x86_64-unknown-linux-gnu.tar.gz.sha256
+[linux-arm]: https://github.com/dfc-coder/basset-hunt/releases/download/v0.2.0-beta.1/basset-0.2.0-beta.1-aarch64-unknown-linux-gnu.tar.gz
+[linux-arm-check]: https://github.com/dfc-coder/basset-hunt/releases/download/v0.2.0-beta.1/basset-0.2.0-beta.1-aarch64-unknown-linux-gnu.tar.gz.sha256
 
 ## 2. Scan
 
