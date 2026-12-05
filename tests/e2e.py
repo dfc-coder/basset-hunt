@@ -433,7 +433,7 @@ def view_dispatch() -> None:
 
     no_path = {**ENV, "PATH": ""}
     rules = subprocess.run([BIN, "rules"], text=True, capture_output=True, env=no_path)
-    assert rules.returncode == 0 and json.loads(rules.stdout)["catalog_rules"] >= 20, rules.stderr
+    assert rules.returncode == 0 and json.loads(rules.stdout)["catalog_rules"] >= 100, rules.stderr
     scan_without_view_tools = subprocess.run(
         [BIN, "stdin"], input="ordinary text", text=True, capture_output=True, env=no_path
     )
@@ -1067,7 +1067,7 @@ def main() -> None:
     summary = scan("rules")[0]
     version = subprocess.check_output([BIN, "--version"], text=True, env=ENV).split()[-1]
     assert summary["engine"] == f"basset/{version}", summary
-    assert summary["catalog_rules"] >= 20, summary
+    assert summary["catalog_rules"] >= 100 and summary["compiled_rules"] >= 100, summary
     catalog = scan("rules", "--list")
     assert len(catalog) == summary["catalog_rules"]
     assert all(r["confidence"] in {"low", "medium", "high"} for r in catalog)
