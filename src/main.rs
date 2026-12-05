@@ -12,10 +12,8 @@ mod report;
 mod safelist;
 mod sarif;
 mod serve;
-#[cfg(test)]
 #[path = "sources/http.rs"]
 mod http;
-#[cfg(test)]
 #[path = "sources/s3.rs"]
 mod s3;
 mod verify;
@@ -115,6 +113,8 @@ enum Source {
     Git { repo: PathBuf },
     /// Scan added lines between two commits in a local repository.
     GitRange { repo: PathBuf, #[arg(long)] base: String, #[arg(long)] head: String },
+    /// Scan objects under a prefix in an AWS S3 bucket
+    S3 { uri: String, #[arg(long)] region: Option<String> },
     /// Scan changed files from the Git index.
     Staged { repo: PathBuf },
     /// Print the number of compiled detectors.
@@ -674,6 +674,7 @@ fn run() -> Result<u8> {
         Source::Records => inputs::records(io::stdin().lock(), &mut audit),
         Source::Git { repo } => git::scan(&repo, false, &mut audit),
         Source::GitRange { repo, base, head } => git::scan_range(&repo, &base, &head, &mut audit),
+        Source::S3 { uri, region } => s3::scan(&mut audit, &uri, region.as_deref(), s3::DEFAULT_MAX_OBJECTS),
         Source::Staged { repo } => git::scan(&repo, true, &mut audit),
         _ => unreachable!("handled before scanning"),
     };
@@ -753,7 +754,23 @@ fn run() -> Result<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::{FindingMetadata, FindingReport, Location, overlaps_added_lines};
+    use super::{Audit, FindingMetadata, FindingReport, Location, overlaps_added_lines};
+
+    pub(super) fn test_audit(limit: u64) -> Audit<Vec<u8>> {
+        use crate::detect::{Confidence, Detector};
+        use std::collections::{BTreeMap, HashSet};
+
+        let (engine, _) = Detector::from_bundled(None, Confidence::Medium).unwrap();
+        Audit {
+            engine, key: None, inventory: Default::default(), verified_only: false,
+            safelist_rule_ids: HashSet::new(), verifier: None, blast_radius: false,
+            now: 0, max_age: 0, limit, max_decode_depth: 5, max_archive_depth: 0,
+            decode_bytes_left: 0, entry: None, field: None, out: Vec::new(), sarif: None,
+            report: None, baseline_writer: None, baseline_filter: None, baselined: 0,
+            documents: 0, candidates: 0, emitted: 0, incomplete: 0,
+            skipped: BTreeMap::new(), not_read: BTreeMap::new(),
+        }
+    }
 
     #[test]
     fn range_filter_uses_secret_capture_start_line() {

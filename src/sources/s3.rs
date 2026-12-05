@@ -1,11 +1,16 @@
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::HashSet;
+use std::io::Write;
+use std::time::Duration;
+
+use crate::{Audit, Location};
 
 use crate::http::retry_429;
 use crate::verify::{Http, Response, aws};
 use sha2::Digest;
 
 const LIST_LIMIT: u64 = 4 * 1024 * 1024;
+pub(crate) const DEFAULT_MAX_OBJECTS: usize = 10_000;
 const SERVICE: &str = "s3";
 
 #[derive(Clone, Debug)]
@@ -189,6 +194,163 @@ fn signed_get_url(
     http.get_limited(&url, &headers, limit)
 }
 
+fn signed_get(
+    http: &Http,
+    endpoint: &str,
+    key: &str,
+    region: &str,
+    credentials: &Credentials<'_>,
+    limit: u64,
+) -> Option<Response> {
+    let path = format!("/{}", aws_encode_path(key));
+    signed_get_url(
+        http,
+        endpoint,
+        &path,
+        "",
+        region,
+        credentials,
+        limit.saturating_add(1),
+        "application/octet-stream",
+    )
+}
+
+fn aws_encode_path(key: &str) -> String {
+    key.split('/').map(aws_encode).collect::<Vec<_>>().join("/")
+}
+
+pub(crate) fn scan<W: Write>(
+    audit: &mut Audit<W>,
+    uri: &str,
+    region: Option<&str>,
+    max_objects: usize,
+) -> Result<()> {
+    let (bucket, prefix) = parse_location(uri)?;
+    validate_bucket(&bucket)?;
+    ensure!(max_objects > 0, "--max-objects must be greater than zero");
+    let region = region
+        .map(str::to_owned)
+        .filter(|value| !value.is_empty())
+        .or_else(|| {
+            std::env::var("AWS_REGION")
+                .ok()
+                .filter(|value| !value.is_empty())
+        })
+        .context("set --region or AWS_REGION")?;
+    ensure!(
+        region.as_bytes()[0].is_ascii_alphanumeric()
+            && region.as_bytes()[region.len() - 1].is_ascii_alphanumeric()
+            && region
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'),
+        "invalid AWS region"
+    );
+    let access_key = std::env::var("AWS_ACCESS_KEY_ID")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .context("set AWS_ACCESS_KEY_ID")?;
+    let secret_key = std::env::var("AWS_SECRET_ACCESS_KEY")
+        .ok()
+        .filter(|value| !value.is_empty())
+        .context("set AWS_SECRET_ACCESS_KEY")?;
+    let session_token = std::env::var("AWS_SESSION_TOKEN")
+        .ok()
+        .filter(|value| !value.is_empty());
+    let endpoint = format!("https://{bucket}.s3.{region}.amazonaws.com");
+    let http = Http::with_limits(Duration::from_secs(30), 15.0, 5.0);
+    let credentials = Credentials {
+        access_key: &access_key,
+        secret_key: &secret_key,
+        session_token: session_token.as_deref(),
+    };
+    scan_from(
+        audit,
+        &http,
+        &endpoint,
+        &bucket,
+        &prefix,
+        &region,
+        &credentials,
+        max_objects,
+    )
+}
+
+fn scan_from<W: Write>(
+    audit: &mut Audit<W>,
+    http: &Http,
+    endpoint: &str,
+    bucket: &str,
+    prefix: &str,
+    region: &str,
+    credentials: &Credentials<'_>,
+    max_objects: usize,
+) -> Result<()> {
+    let listing = list_objects(http, endpoint, prefix, region, credentials, max_objects)?;
+    for object in listing.objects {
+        let path = format!("s3://{bucket}/{}", object.key);
+        let loc = Location {
+            source: "s3",
+            path: &path,
+            revision: None,
+            blob: None,
+        };
+        ensure!(
+            object.storage_class != "GLACIER" && object.storage_class != "DEEP_ARCHIVE",
+            "S3 object is in an archival storage class"
+        );
+        ensure!(object.size <= audit.limit, "S3 object exceeds --max-bytes");
+        let response = retry_429(|| {
+            signed_get(
+                http,
+                endpoint,
+                &object.key,
+                region,
+                credentials,
+                audit.limit,
+            )
+        })
+        .filter(|response| response.status == 200)
+        .context("S3 object could not be read")?;
+        ensure!(
+            response.body.len() as u64 <= audit.limit,
+            "S3 object exceeds --max-bytes"
+        );
+        audit.document(loc, &response.body)?;
+    }
+    ensure!(!listing.limit_reached, "S3 object limit reached");
+    Ok(())
+}
+
+fn parse_location(uri: &str) -> Result<(String, String)> {
+    let location = uri
+        .strip_prefix("s3://")
+        .context("S3 location must use s3://BUCKET[/PREFIX]")?;
+    ensure!(
+        !location.contains('?') && !location.contains('#'),
+        "S3 location must not contain query or fragment"
+    );
+    let (bucket, prefix) = location.split_once('/').unwrap_or((location, ""));
+    ensure!(!bucket.is_empty(), "S3 bucket is required");
+    Ok((bucket.to_owned(), prefix.to_owned()))
+}
+
+fn validate_bucket(bucket: &str) -> Result<()> {
+    ensure!(
+        !bucket.contains('.'),
+        "S3 bucket names with dots are not supported over virtual-hosted HTTPS"
+    );
+    ensure!(
+        (3..=63).contains(&bucket.len())
+            && bucket
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+            && bucket.as_bytes()[0].is_ascii_alphanumeric()
+            && bucket.as_bytes()[bucket.len() - 1].is_ascii_alphanumeric(),
+        "invalid S3 bucket name"
+    );
+    Ok(())
+}
+
 fn canonical_query(params: &[(&str, String)]) -> String {
     let mut encoded: Vec<_> = params
         .iter()
@@ -336,7 +498,8 @@ fn url_decode(value: &str) -> Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Credentials, list_objects};
+    use super::{Credentials, list_objects, scan_from};
+    use crate::tests::test_audit;
     use crate::verify::{
         Http,
         testing::{Reply, Server},
@@ -408,6 +571,59 @@ mod tests {
         let server = Server::start(vec![Reply::new(200, &large_body)]);
         let listed = list_objects(&http, &server.base, "app/", "us-east-1", &creds, 1000).unwrap();
         assert_eq!(listed.objects.len(), 1000);
+    }
+
+    #[test]
+    fn s3_scans_only_the_named_prefix() {
+        let listing = "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>app/x</Key><Size>50</Size></Contents></ListBucketResult>";
+        let secret = "ghp_0123456789abcdefghijklmnopqrstuvwxyz";
+        let server = Server::start(vec![Reply::new(200, listing), Reply::new(200, secret)]);
+        let http = Http::with_limits(std::time::Duration::from_secs(3), 1000.0, 1000.0);
+        let secret_key = "synth-secret-key-not-for-request";
+        let creds = Credentials {
+            access_key: "AKIAEXAMPLEKEYID0000",
+            secret_key,
+            session_token: None,
+        };
+        let mut audit = test_audit(1024);
+        scan_from(
+            &mut audit,
+            &http,
+            &server.base,
+            "bucket",
+            "app/",
+            "us-east-1",
+            &creds,
+            100,
+        )
+        .unwrap();
+        assert_eq!(audit.documents, 1);
+        assert_eq!(audit.incomplete, 0);
+        assert!(
+            String::from_utf8(audit.out)
+                .unwrap()
+                .contains("s3://bucket/app/x")
+        );
+        let seen = server.requests();
+        assert_eq!(seen.len(), 2);
+        assert!(
+            seen[0].request_line.contains("prefix=app%2F"),
+            "{}",
+            seen[0].request_line
+        );
+        assert!(
+            seen[0].request_line.contains("encoding-type=url")
+                && seen[0].request_line.contains("list-type=2")
+        );
+        assert_eq!(seen[1].request_line, "GET /app/x HTTP/1.1");
+        assert!(seen.iter().all(|request| {
+            !request.request_line.contains(secret_key)
+                && !request.body.contains(secret_key)
+                && request
+                    .headers
+                    .iter()
+                    .all(|(_, value)| !value.contains(secret_key))
+        }));
     }
 
     fn percent_encode(value: &str) -> String {
