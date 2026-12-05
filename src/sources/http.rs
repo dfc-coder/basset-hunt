@@ -84,6 +84,34 @@ impl OriginGuard {
     }
 }
 
+/// Resolve test-only loopback links without accepting a changed authority.
+pub(crate) fn loopback_uri(base: &str, link: &str) -> Result<Uri, &'static str> {
+    let base_uri = base
+        .parse::<Uri>()
+        .map_err(|_| "invalid loopback base URL")?;
+    let base_authority = base_uri.authority().ok_or("invalid loopback base URL")?;
+    let candidate = if link.starts_with('/') && !link.starts_with("//") {
+        format!(
+            "{}://{}{}",
+            base_uri.scheme_str().ok_or("invalid loopback base URL")?,
+            base_authority,
+            link
+        )
+    } else {
+        link.to_owned()
+    };
+    let uri = candidate
+        .parse::<Uri>()
+        .map_err(|_| "invalid loopback pagination link")?;
+    if uri.scheme_str() != base_uri.scheme_str()
+        || uri.authority().map(|authority| authority.as_str()) != Some(base_authority.as_str())
+        || candidate.contains('#')
+    {
+        return Err("pagination link is outside the source origin");
+    }
+    Ok(uri)
+}
+
 /// Retry rate-limited calls only when a valid Retry-After value gives a safe wait.
 pub(crate) fn retry_429<F>(mut request: F) -> Option<Response>
 where
