@@ -12,6 +12,9 @@ mod report;
 mod safelist;
 mod sarif;
 mod serve;
+#[cfg(test)]
+#[path = "sources/http.rs"]
+mod http;
 mod verify;
 mod view;
 
