@@ -15,6 +15,9 @@ mod serve;
 #[cfg(test)]
 #[path = "sources/http.rs"]
 mod http;
+#[cfg(test)]
+#[path = "sources/s3.rs"]
+mod s3;
 mod verify;
 mod view;
 

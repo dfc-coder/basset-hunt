@@ -33,7 +33,7 @@ pub(super) fn signing_key(secret: &str, date: &str, region: &str, service: &str)
 }
 
 /// Signs a request whose canonical form is already built; returns the Authorization header.
-pub(super) fn authorization(
+pub(crate) fn authorization(
     access_key: &str,
     secret: &str,
     amz_date: &str,
@@ -305,7 +305,7 @@ impl Sts {
     }
 }
 
-fn amz_date_now() -> String {
+pub(crate) fn amz_date_now() -> String {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());

@@ -4,7 +4,7 @@
 //! provider's official host only, never follows redirects, and reports failures
 //! as [`Status::Error`] without any detail: error text could echo the credential.
 
-mod aws;
+pub(crate) mod aws;
 mod providers;
 
 use std::cell::RefCell;
