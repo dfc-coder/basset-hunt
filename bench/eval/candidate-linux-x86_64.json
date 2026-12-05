@@ -1,0 +1,241 @@
+{
+  "binary": {
+    "rules": {
+      "catalog_rules": 106,
+      "compiled_rules": 106,
+      "engine": "basset/0.2.0-beta.1"
+    },
+    "sha256": "1bc4ec01696a010566f28378576862f0d4a66f0115874c755bd5667954a90ecd",
+    "version": "0.2.0-beta.1"
+  },
+  "families": {
+    "internal_regression": {
+      "detected": 1,
+      "vectors": 1
+    },
+    "scoring": {
+      "alibaba-cloud": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "amqp-connection": {
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 2
+      },
+      "authorization-header": {
+        "detected": 3,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 3
+      },
+      "aws": {
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 2
+      },
+      "checkout-com": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "circleci": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "confluent": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "credential-files": {
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 2
+      },
+      "discord": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "doppler": {
+        "detected": 3,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 3
+      },
+      "gcp": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "grafana": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "heroku": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "jwt": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "mongodb-connection": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "neon": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "onepassword": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "pagerduty": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "plaid": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "planetscale": {
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 2
+      },
+      "postgres-connection": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "private-key": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "redis-connection": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "rubygems": {
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 2
+      },
+      "slack": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "square": {
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 2
+      },
+      "telegram": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      },
+      "url-credentials": {
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 2
+      },
+      "xai": {
+        "detected": 1,
+        "missed": [],
+        "recall": 1.0,
+        "vectors": 1
+      }
+    },
+    "statuses": {
+      "context-only": 3,
+      "covered": 26,
+      "format-only": 58,
+      "omitted": 13
+    }
+  },
+  "limits": [
+    "Vectors written by providers test format recognition, not realism: a provider's example value may be one a scanner should ignore.",
+    "Noise counts are alerts on public repositories, not confirmed credentials.",
+    "Precision covers the labeled findings only; a finding without a label counts as a false positive.",
+    "Vectors this project wrote are internal regression checks and never count toward acceptance."
+  ],
+  "long_tail": {
+    "lost": [],
+    "previous_rules": 101
+  },
+  "noise": {
+    "django/django": {
+      "commit": "47fe39af56ecd0ad73b9c7562511015e96b91b80",
+      "findings": 6,
+      "locations": 5,
+      "mode": "fs"
+    },
+    "rails/rails": {
+      "commit": "3f290b759c8e2ffe7c257951b1255740751355e4",
+      "findings": 34,
+      "locations": 21,
+      "mode": "fs"
+    },
+    "schollz/croc": {
+      "commit": "91f07e7cecf0dce2951f3f58a5c6313f3b69ef8d",
+      "findings": 0,
+      "locations": 0,
+      "mode": "git"
+    }
+  },
+  "precision": {
+    "false_positive": 0,
+    "findings": 40,
+    "precision": 1.0,
+    "sample_sha256": "90520b8c7f5bba7a448272a28cd61ad60a67214015868cd9f95899baa43149a2",
+    "sampled": 40,
+    "seed": 1,
+    "true_positive": 40,
+    "unknown": 0,
+    "unlabeled": 0
+  },
+  "schema": 1
+}
