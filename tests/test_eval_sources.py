@@ -63,6 +63,9 @@ class ManifestTests(unittest.TestCase):
             "binary without digest": (binary(sha256=None), "reference-binary", "sha256"),
             "short digest": (binary(sha256="abc"), "reference-binary", "sha256"),
             "binary without url": (binary(url=None), "reference-binary", "url"),
+            "manifest local file": (binary(url="file:///example"), "reference-binary", "HTTPS"),
+            "manifest credentials": (binary(url="https://name:password@example.invalid"), "reference-binary", "HTTPS"),
+            "unsafe source id": (binary(id="../outside"), "source", "id"),
             "id missing": (repository(id=None), "?", "id"),
         }
         for label, (source, name, field) in cases.items():
