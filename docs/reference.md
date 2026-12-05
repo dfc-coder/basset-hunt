@@ -59,7 +59,7 @@ pre-commit builds the hook with Cargo the first time, so Rust must be installed.
 
 ## Quick start
 
-Use stable Rust with Cargo (edition 2024), and Git 2.36 or newer for Git modes. The first build downloads crates. Scanning runs locally.
+Use stable Rust with Cargo (edition 2024), and Git 2.36 or newer for Git modes. The first build downloads crates. Local scan modes run locally; `s3` contacts AWS over HTTPS.
 
 ```bash
 cargo build --release --locked
@@ -201,7 +201,7 @@ basset stdin --max-archive-depth 0 < image.tgz
 
 ### Live verification (`--verify`)
 
-By default Basset never touches the network. With `--verify` it asks the provider that issued each detected credential whether it still works. **The credential value is sent to that provider, and only to it**, over TLS with certificate validation.
+Local scan modes never touch the network unless explicitly requested; `basset s3` is itself an explicit remote source. With `--verify`, Basset asks the provider that issued each detected credential whether it still works. **The credential value is sent to that provider, and only to it**, over TLS with certificate validation.
 
 ```bash
 basset git ./service --verify                    # add a verification field to each finding
@@ -351,12 +351,13 @@ An active entry reflects AWS's response at the recorded time. Inactive and expir
 |---|---|
 | Code, configs, mounted object storage, downloaded Hugging Face files | `basset fs PATH` |
 | Repositories, locally available forks, gist clones, Hugging Face Git histories | `basset git PATH` per clone |
+| A named AWS S3 bucket prefix | `basset s3 s3://BUCKET[/PREFIX] [--region REGION] [--max-objects N]` |
 | GitHub issue, PR and review-comment exports | Local JSON array with title, body or diff hunk. Use the jq adapter below |
 | Gists | Local gist JSON with complete file content, or a local clone |
 | Slack | Local day JSON from a Slack export. Text messages only |
 | Other collaboration services and exported objects | One JSON Lines record per document |
 
-Use explicit exports for org-wide audits. The scanner consumes the local collection. It does not crawl organizations, discover public forks or unreachable objects, download cloud accounts, or fetch attachments; an attachment is scanned only if the export includes it (zip, tar and gzip inside it are opened). Include the full set of authorized repositories, discussions, pages and attachments in your export when that coverage matters. Mount or materialize Hugging Face snapshot data as regular files; some cache layouts use symlinks.
+Use explicit exports for org-wide audits. The scanner consumes the local collection. It does not crawl organizations, discover public forks or unreachable objects, or fetch attachments; an attachment is scanned only if the export includes it (zip, tar and gzip inside it are opened). Include the full set of authorized repositories, discussions, pages and attachments in your export when that coverage matters. Mount or materialize Hugging Face snapshot data as regular files; some cache layouts use symlinks.
 
 ```bash
 set -o pipefail
@@ -366,6 +367,21 @@ jq -c --arg path 'release/2026-11-01.json' -f adapters/slack-day.jq slack-day.js
 ```
 
 Each record uses `source`, `path`, optional `revision` and string `content`. Malformed or oversized records produce exit 2. Lines and columns refer to the decoded document, so multiline messages and private keys retain their boundaries.
+
+### S3 buckets
+
+```bash
+basset s3 s3://logs/app/ --region us-east-1
+basset s3 s3://logs/app/ --max-objects 25000
+```
+
+The command scans only the named bucket and exact prefix. `--region` overrides `AWS_REGION`; credentials come only from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with optional `AWS_SESSION_TOKEN`. Missing credentials or region, an invalid bucket, and bucket names with dots exit 2 before a request. Basset uses the default AWS HTTPS virtual-hosted endpoint for that bucket and region. It does not support anonymous access, custom endpoints, AWS profiles, or buckets with dots. Grant the caller `s3:ListBucket` for the bucket (scoped to the prefix where possible) and `s3:GetObject` for the objects to read.
+
+`ListObjectsV2` requests URL-encoded keys and follows opaque continuation tokens in key order. Objects are read sequentially in memory, never written to disk, and scanned at `s3://BUCKET/KEY`; supported archives use the normal archive limits. The default `--max-objects` is 10,000. If more unique objects remain, the first N are scanned, coverage is `INCOMPLETE`, and exit is 2. An object larger than `--max-bytes`, in `GLACIER` or `DEEP_ARCHIVE`, denied or otherwise unreadable is skipped and counted as incomplete. A denied listing scans no objects. Findings found before a later read failure remain in the report.
+
+S3 requests use SigV4; the secret access key signs requests but is never sent. The isolated client uses a 30-second timeout, 15 requests per second with burst 5, disables redirects, retries HTTP 429 up to three times when `Retry-After` gives a safe wait (capped at 60 seconds), and does not retry HTTP 503. Listing response bodies are capped at 4 MiB; a malformed or oversized listing is incomplete. No concurrency is used.
+
+The implementation was checked against local contract tests, not a live AWS account. Official AWS references consulted 2026-12-05: [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html), [SigV4 header signing](https://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html), [GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html), and [S3 performance guidance](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html).
 
 ## CI and containers
 
