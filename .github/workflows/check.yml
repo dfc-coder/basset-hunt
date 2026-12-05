@@ -8,31 +8,124 @@ jobs:
   scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Validate the Action and workflow manifests
+        run: ruby -ryaml -e 'ARGV.each { |f| YAML.load_file(f) }' action.yml .github/workflows/*.yml
       - run: cargo build --release --locked
       - run: cargo test --locked
+      - run: cargo build --locked --no-default-features
+      - run: cargo test --locked --no-default-features
       - run: python3 tests/test_iam.py
+      - run: python3 tests/test_release_guard.py
+      - run: python3 tests/test_bench_gate.py
+      - run: python3 tests/test_bench_run.py
+      - run: python3 tests/test_bench_noise.py
+      - run: python3 tests/test_eval_sources.py
+      - run: python3 tests/test_families.py
+      - run: python3 bench/families.py
+      - run: python3 tests/test_provenance.py
+      - run: python3 bench/provenance.py
+      - run: python3 tests/test_eval_labels.py
+      - run: python3 tests/test_eval.py
+      - run: python3 tests/test_eval_vectors.py
+      - run: python3 bench/eval_vectors.py
+      - name: Rule and evaluation fixtures hold no secret in one piece
+        run: |
+          target/release/basset fs rules --format jsonl
+          target/release/basset fs bench/eval --format jsonl
+      - run: python3 bench/eval_sources.py
+      - run: python3 tests/test_action.py
       - run: python3 tests/e2e.py target/release/basset
+      - run: python3 tests/test_confidence_recall.py target/release/basset
+      - run: python3 tests/fuzz_cli.py target/release/basset 40
       - name: Scan pull request range
         if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: target/release/basset git-range . --base "$BASE_SHA" --head "$HEAD_SHA" --format sarif > basset.sarif
+          BASELINE: bench/history-secrets.baseline.json
+          FROM_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+        run: |
+          # A fork controls its own checkout, so it must not choose which findings are accepted.
+          if [ "$FROM_FORK" = true ]; then git checkout "$BASE_SHA" -- "$BASELINE"; fi
+          target/release/basset git-range . --base "$BASE_SHA" --head "$HEAD_SHA" --format sarif --baseline "$BASELINE" > basset.sarif
       - name: Scan pushed history
         if: github.event_name == 'push'
-        run: target/release/basset git .
+        run: target/release/basset git . --baseline bench/history-secrets.baseline.json --format jsonl
       - name: Preserve pull request SARIF
         if: always() && github.event_name == 'pull_request' && hashFiles('basset.sarif') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: basset-sarif
           path: basset.sarif
           if-no-files-found: warn
           retention-days: 14
+  container:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        engine: [docker, podman]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: ${{ matrix.engine }} build -f Containerfile -t basset:local .
+      - run: ${{ matrix.engine }} run --rm --network=none basset:local rules
+  windows:
+    runs-on: windows-latest
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: cargo build --release --locked
+      - run: cargo test --locked
+      - run: python tests/e2e.py target/release/basset.exe
+  macos-detector:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cargo test --locked detect::tests::large_input_and_dense_matches_stay_within_the_local_budget
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cargo build --release --locked
+      - name: Install pinned comparison tools
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" && cd "$RUNNER_TEMP/tools"
+          fetch() { curl -fsSL -o "$2" "$1" && echo "$3  $2" | sha256sum -c - && tar xzf "$2" "$4"; }
+          fetch https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            gitleaks.tar.gz 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb gitleaks
+          fetch https://github.com/trufflesecurity/trufflehog/releases/download/v3.100.1/trufflehog_3.100.1_linux_amd64.tar.gz \
+            trufflehog.tar.gz b2460688116f29ce33f1afe16d14fef3fa3db928e74ba55a6c9fed392c60ad69 trufflehog
+          fetch https://github.com/mongodb/kingfisher/releases/download/v2.20.0/kingfisher-linux-x64.tgz \
+            kingfisher.tgz 825a5e89cdf6c0d52e85bf029061f76ad6ba7cc6e55406c6eb9f68572ee6b774 kingfisher
+          echo "$RUNNER_TEMP/tools" >> "$GITHUB_PATH"
+      - name: Run comparative benchmark
+        run: |
+          python3 bench/run.py "$RUNNER_TEMP/bench"
+          python3 bench/noise.py "$RUNNER_TEMP/bench"
+          cat "$RUNNER_TEMP/bench/report.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Preserve benchmark report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: benchmark-report
+          path: |
+            ${{ runner.temp }}/bench/report.json
+            ${{ runner.temp }}/bench/report.md
+          if-no-files-found: warn
+          retention-days: 30
   upload-sarif:
     needs: scan
     if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -43,14 +136,14 @@ jobs:
     steps:
       - name: Download SARIF artifact
         if: always()
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true
         with:
           name: basset-sarif
           path: sarif
       - name: Upload SARIF to code scanning
         if: hashFiles('sarif/basset.sarif') != ''
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@74c1aea9df7c0f02e9b7bfe4a8935abf2e5e3aa6 # v3
         continue-on-error: true
         with:
           sarif_file: sarif/basset.sarif

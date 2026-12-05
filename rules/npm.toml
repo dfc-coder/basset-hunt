@@ -1,0 +1,24 @@
+# Own rules: npm registry tokens.
+
+[[rules]]
+id = "npm.access-token"
+provider = "npm"
+description = "npm access token (npm_)"
+source = "https://docs.npmjs.com/about-access-tokens"
+informed_by = ["npm-access-token", "spdb-npm-token-1"]
+confidence = "high"
+replaces = ["npm-access-token"]
+regex = "\\bnpm_[0-9A-Za-z]{36}\\b"
+keywords = ["npm_"]
+
+[[rules.positives]]
+before = "//registry.npmjs.org/:_authToken="
+secret = ["npm_", "SPvGh97589eK9VeFUlvpP18wwjiiG3ifMjUc"]
+after = ""
+fires = ["npm.access-token"]
+
+[[rules.negatives]]
+text = ["npm_", "SHORT"]
+
+[[rules.negatives]]
+text = ["npm-", "MBFkFHm5F2yJTnRPSYYbwgyJbimtdqbPERu6"]

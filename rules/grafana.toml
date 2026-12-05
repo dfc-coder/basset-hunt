@@ -1,0 +1,26 @@
+# Own rules: Grafana service account tokens.
+
+[[rules]]
+id = "grafana.service-account-token"
+provider = "grafana"
+description = "Grafana service account token (glsa_)"
+source = "https://grafana.com/docs/grafana/latest/administration/service-accounts/"
+informed_by = ["grafana-service-account-token"]
+confidence = "high"
+replaces = ["grafana-service-account-token"]
+waiver = "Grafana shows service account tokens as glsa_ with 32 alphanumeric characters, an underscore and 8 hex characters"
+regex = "\\bglsa_[0-9A-Za-z]{32}_[0-9a-fA-F]{8}\\b"
+entropy = 3.0
+keywords = ["glsa_"]
+
+[[rules.positives]]
+before = "GRAFANA_TOKEN="
+secret = ["glsa_", "FOSHC3mDgoKqtr", "3vSznAHMi5NDbP", "iamB_2e9d2efc"]
+after = ""
+fires = ["grafana.service-account-token"]
+
+[[rules.negatives]]
+text = ["glsa_", "SHORT"]
+
+[[rules.negatives]]
+text = ["glsa_", "JLFejKUhWHYG", "ulSF9GAtYnld", "i7bODpQY-d99", "5faff"]

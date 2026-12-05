@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "family": "discord",
+  "vectors": [
+    {
+      "id": "discord-docs-bot-token-header-1",
+      "origin": "provider-documented",
+      "before": "Authorization: Bot ",
+      "secret": [
+        "MTk4Nj",
+        "IyNDgz",
+        "NDcxOT",
+        "I1MjQ4",
+        ".Cl2FM",
+        "Q.ZnCj",
+        "m1XVW7",
+        "vRze4b",
+        "7Cq4se",
+        "7kKWs"
+      ],
+      "after": "",
+      "source": "https://docs.discord.com/developers/reference",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

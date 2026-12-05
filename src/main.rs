@@ -1,16 +1,29 @@
+mod archive;
+mod baseline;
+mod decode;
+mod detect;
 mod evidence;
 mod git;
+mod hook;
+#[cfg(test)]
+mod fuzz_util;
 mod inputs;
+mod report;
+mod safelist;
 mod sarif;
+mod verify;
+mod view;
 
-use std::io::{self, BufWriter, Write};
+use std::collections::{BTreeMap, HashSet};
+use std::io::{self, BufWriter, IsTerminal, Read, Write};
 use std::ops::RangeInclusive;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, ensure};
-use clap::{Parser, Subcommand, ValueEnum};
-use secrets_scanner::{ScanConfig, Scanner};
+use clap::parser::ValueSource;
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
+use detect::{Confidence, Detector};
 use serde::Serialize;
 use serde_json::json;
 
@@ -19,6 +32,10 @@ use serde_json::json;
 struct Cli {
     #[command(subcommand)]
     command: Source,
+    #[arg(long, global = true, value_name = "FILE", conflicts_with = "baseline")]
+    write_baseline: Option<PathBuf>,
+    #[arg(long, global = true, value_name = "FILE", conflicts_with = "write_baseline")]
+    baseline: Option<PathBuf>,
     #[arg(long, global = true)]
     inventory: Option<PathBuf>,
     #[arg(long, global = true, default_value_t = 86400)]
@@ -27,16 +44,51 @@ struct Cli {
     results: Filter,
     #[arg(long, global = true)]
     only_verified: bool,
+    /// Ask each credential's provider whether it is still active. Sends the value to that provider only.
+    #[arg(long, global = true)]
+    verify: bool,
     /// Maximum bytes per document. Oversized inputs cause exit 2.
     #[arg(long, global = true, default_value_t = 8388608, value_parser = clap::value_parser!(u64).range(1..=268435456))]
     max_bytes: u64,
+    /// Maximum nested decoding layers for encoded content (0 disables decoding).
+    #[arg(long, global = true, default_value_t = 5)]
+    max_decode_depth: u32,
+    /// Maximum nested archive levels to open (0 disables archive scanning).
+    #[arg(long, global = true, default_value_t = 3)]
+    max_archive_depth: u32,
+    /// Add validated detection rules from a TOML file to the bundled catalog.
+    #[arg(long, global = true, value_name = "FILE")]
+    rules: Option<PathBuf>,
+    /// Lowest rule confidence that runs: `low` runs every rule, `high` only the strongest.
+    #[arg(long, global = true, value_enum, default_value = "medium")]
+    confidence: ConfidenceLevel,
+    /// Output format. `auto` is the default for the destination; SARIF needs `git-range`.
+    #[arg(long, global = true, value_enum, default_value = "auto")]
+    format: OutputFormat,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Filter { All, Verified }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum RangeFormat { Jsonl, Sarif }
+enum ConfidenceLevel {
+    Low,
+    Medium,
+    High,
+}
+
+impl From<ConfidenceLevel> for Confidence {
+    fn from(level: ConfidenceLevel) -> Self {
+        match level {
+            ConfidenceLevel::Low => Confidence::Low,
+            ConfidenceLevel::Medium => Confidence::Medium,
+            ConfidenceLevel::High => Confidence::High,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum OutputFormat { Auto, Jsonl, Text, Sarif }
 
 #[derive(Subcommand)]
 enum Source {
@@ -49,12 +101,15 @@ enum Source {
     /// Scan file versions reachable from local Git refs and HEAD.
     Git { repo: PathBuf },
     /// Scan added lines between two commits in a local repository.
-    GitRange { repo: PathBuf, #[arg(long)] base: String, #[arg(long)] head: String,
-        #[arg(long, value_enum, default_value = "jsonl")] format: RangeFormat },
+    GitRange { repo: PathBuf, #[arg(long)] base: String, #[arg(long)] head: String },
     /// Scan changed files from the Git index.
     Staged { repo: PathBuf },
     /// Print the number of compiled detectors.
     Rules { #[arg(long)] list: bool },
+    /// Review a local Basset SARIF report in the terminal.
+    View { file: PathBuf },
+    /// Install a Git pre-commit hook that blocks commits staging a credential.
+    InstallHook { #[arg(default_value = ".")] repo: PathBuf },
     /// HMAC the exact bytes of an owner-managed value received on stdin.
     Fingerprint,
 }
@@ -67,20 +122,64 @@ pub struct Location<'a> {
     blob: Option<&'a str>,
 }
 
+#[derive(Default, Serialize)]
+pub(crate) struct FindingMetadata {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) encoding: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) archive_entry: Option<String>,
+    /// Commit metadata field (`message`, `notes`, `author`, `committer`) instead of file content.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) field: Option<String>,
+    /// Present only with `--verify`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) verification: Option<verify::Verification>,
+}
+
+#[derive(Serialize)]
+struct FindingReport<'a> {
+    location: &'a Location<'a>,
+    line: usize,
+    column: usize,
+    detector: &'a str,
+    classification: &'a str,
+    status: &'a str,
+    fingerprint: Option<&'a str>,
+    inventory: Option<&'a evidence::Record>,
+    #[serde(flatten)]
+    metadata: &'a FindingMetadata,
+}
+
 pub struct Audit<W> {
-    engine: Scanner,
+    engine: Detector,
     key: Option<evidence::Key>,
     inventory: evidence::Inventory,
     verified_only: bool,
+    /// Rules below `high` whose candidates the placeholder safe-list may discard.
+    safelist_rule_ids: HashSet<String>,
+    verifier: Option<verify::Engine>,
     now: u64,
     max_age: u64,
     limit: u64,
+    max_decode_depth: u32,
+    max_archive_depth: u32,
+    decode_bytes_left: usize,
+    entry: Option<String>,
+    field: Option<&'static str>,
     out: W,
     sarif: Option<sarif::Writer>,
+    report: Option<report::Collector>,
+    baseline_writer: Option<(PathBuf, baseline::Writer)>,
+    baseline_filter: Option<baseline::Filter>,
+    baselined: u64,
     documents: u64,
     candidates: u64,
     emitted: u64,
     incomplete: u64,
+    /// Skipped inputs and aborts, counted by fixed reason so untrusted names never become keys.
+    skipped: BTreeMap<&'static str, report::Skip>,
+    /// Inputs deliberately not opened (symbolic links, `.git` items), by singular noun.
+    not_read: BTreeMap<&'static str, u64>,
 }
 
 fn overlaps_added_lines(
@@ -110,50 +209,261 @@ impl<W: Write> Audit<W> {
     }
 
     fn document_selected(&mut self, loc: Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
-        let scanned = self.engine.scan_bytes_detailed(loc.path, bytes);
         self.documents += 1;
-        if scanned.findings_truncated {
-            self.skip(&loc, "detector finding cap")?;
+        self.decode_bytes_left = decode::MAX_DECODED_BYTES;
+        if added.is_none() && self.max_archive_depth > 0 && archive::detect(bytes).is_some() {
+            return self.scan_archive(&loc, bytes, "", 0, &mut archive::Budget::new());
         }
-        for hit in scanned.findings {
+        self.scan_content(&loc, bytes, added)
+    }
+
+    fn scan_archive(
+        &mut self,
+        loc: &Location<'_>,
+        bytes: &[u8],
+        prefix: &str,
+        depth: u32,
+        budget: &mut archive::Budget,
+    ) -> Result<()> {
+        let Some(kind) = archive::detect(bytes).filter(|_| depth < self.max_archive_depth) else {
+            return Ok(());
+        };
+        let limit = self.limit;
+        let stop = archive::for_each(kind, bytes, budget, &mut |name, data, budget| {
+            let entry = match (name, prefix) {
+                (Some(name), "") => name.to_owned(),
+                (Some(name), prefix) => format!("{prefix}!{name}"),
+                (None, "") => "(gzip)".to_owned(),
+                (None, prefix) => prefix.to_owned(),
+            };
+            if archive::detect(&data).is_some() {
+                if depth + 1 < self.max_archive_depth {
+                    let nested = if name.is_none() && prefix.is_empty() { "" } else { &entry };
+                    return self.scan_archive(loc, &data, nested, depth + 1, budget);
+                }
+                // Not opened, so a secret inside it would go unseen: never report that as clean.
+                self.skip_detail(loc, "archive nesting limit", &format!("archive nesting limit at {entry}"))?;
+            }
+            if data.len() as u64 > limit {
+                return self.skip_detail(loc, "archive entry exceeds --max-bytes", &format!("archive entry {entry} exceeds --max-bytes"));
+            }
+            self.documents += 1;
+            self.entry = Some(entry);
+            let result = self.scan_content(loc, &data, None);
+            self.entry = None;
+            result
+        })?;
+        if let Some(reason) = stop {
+            self.skip_detail(loc, reason, &format!("{reason} in {}", if prefix.is_empty() { loc.path } else { prefix }))?;
+        }
+        Ok(())
+    }
+
+    fn scan_content(&mut self, loc: &Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
+        self.process_bytes(loc, bytes, added, None)?;
+        let layers = decode::expand(bytes, self.max_decode_depth, &mut self.decode_bytes_left);
+        for layer in &layers {
+            self.process_bytes(loc, &layer.bytes, added, Some(&layer.segments))?;
+        }
+        if layers.iter().any(|layer| layer.truncated) {
+            self.skip(loc, "encoded content limits")?;
+        }
+        Ok(())
+    }
+
+    fn process_bytes(
+        &mut self,
+        loc: &Location<'_>,
+        bytes: &[u8],
+        added: Option<&[RangeInclusive<usize>]>,
+        segments: Option<&[decode::Segment]>,
+    ) -> Result<()> {
+        if segments.is_some_and(|segments| segments.is_empty()) {
+            return Ok(());
+        }
+        let mut unmapped_decoded_hit = false;
+        for hit in self.engine.scan(loc.path, bytes)? {
+            if segments.is_some() && hit.secret_start_offset == hit.secret_end_offset {
+                continue;
+            }
             let raw = bytes.get(hit.secret_start_offset..hit.secret_end_offset)
                 .context("invalid detector offsets")?;
+            let segment = if let Some(segments) = segments {
+                segments.iter().find(|segment| {
+                    hit.secret_start_offset >= segment.decoded_range.start
+                        && hit.secret_end_offset <= segment.decoded_range.end
+                })
+            } else {
+                None
+            };
+            if segments.is_some() && segment.is_none() {
+                unmapped_decoded_hit = true;
+                continue;
+            }
+            let (line, column, column_utf16, encoding) = match segment {
+                Some(segment) => (
+                    segment.line,
+                    segment.column,
+                    segment.column_utf16,
+                    Some(segment.chain.as_str()),
+                ),
+                None => (hit.line, hit.col, hit.col_utf16, None),
+            };
             if let Some(added) = added {
-                if !overlaps_added_lines(bytes, hit.secret_start_offset, raw, added) {
+                let included = if let Some(segment) = segment {
+                    added.iter().any(|range| {
+                        *range.start() <= segment.line && *range.end() >= segment.line
+                    })
+                } else {
+                    overlaps_added_lines(bytes, hit.secret_start_offset, raw, added)
+                };
+                if !included {
                     continue;
                 }
             }
+            if self.safelist_rule_ids.contains(hit.rule_id) && safelist::is_placeholder(raw) {
+                continue;
+            }
             self.candidates += 1;
+            let entry = self.entry.as_deref();
+            if let Some((_, baseline)) = &mut self.baseline_writer {
+                baseline.add(hit.rule_id, loc.path, entry, line, column)?;
+                continue;
+            }
+            if let Some(baseline) = &self.baseline_filter {
+                let ids = std::iter::once(hit.rule_id).chain(hit.replaces.iter().map(String::as_str));
+                if baseline.contains_any(ids, loc.path, entry, line, column)? {
+                    self.baselined += 1;
+                    continue;
+                }
+            }
             let digest = self.key.as_ref().filter(|_| !raw.is_empty())
                 .map(|key| evidence::fingerprint(key, raw));
             let (status, record) = self.inventory.lookup(digest.as_deref(), self.now, self.max_age);
+            let (status, verification) = match &mut self.verifier {
+                Some(_) if status == "verified" => {
+                    (status, Some(verify::Verification { status: "active", source: "inventory" }))
+                }
+                Some(engine) if !raw.is_empty() => {
+                    let live = engine.check(hit.rule_id, &verify::Candidate { secret: raw, document: bytes });
+                    (verify::effective_status(status, live),
+                     Some(verify::Verification { status: live.as_str(), source: "live" }))
+                }
+                _ => (status, None),
+            };
             if self.verified_only && status != "verified" { continue; }
-            // Build a fresh report: the engine finding also contains source context.
-            if let Some(sarif) = &mut self.sarif {
+            let outcome = verification.as_ref().map(|found| (found.status, found.source)).or(match status {
+                "verified" => Some(("active", "inventory")),
+                "inactive" | "revoked" => Some(("inactive", "inventory")),
+                _ => None,
+            });
+            let metadata = FindingMetadata {
+                encoding: encoding.map(str::to_owned),
+                archive_entry: self.entry.clone(),
+                field: self.field.map(str::to_owned),
+                verification,
+            };
+            if let Some(collector) = &mut self.report {
+                collector.add(raw, &report::Occurrence {
+                    rule_id: hit.rule_id,
+                    description: hit.rule_description,
+                    path: loc.path,
+                    entry: self.entry.as_deref(),
+                    line,
+                    revision: loc.revision,
+                    blob: loc.blob,
+                    encoding,
+                    verification: outcome,
+                    field: self.field,
+                });
+                self.emitted += 1;
+            } else if let Some(sarif) = &mut self.sarif {
                 let was_truncated = sarif.is_truncated();
-                let accepted = sarif.add(&hit.rule_id, &hit.rule_description, loc.path,
-                    hit.line, hit.col_utf16, loc.revision)?;
+                let accepted = sarif.add(
+                    hit.rule_id,
+                    hit.rule_description,
+                    sarif::FindingLocation {
+                        path: loc.path,
+                        line,
+                        column: column_utf16,
+                        commit: loc.revision,
+                    },
+                    &metadata,
+                )?;
                 if !accepted && !was_truncated { self.incomplete += 1; }
                 self.emitted += u64::from(accepted);
             } else {
-                let report = json!({
-                    "location": loc, "line": hit.line, "column": hit.col, "detector": hit.rule_id,
-                    "classification": hit.rule_description, "status": status, "fingerprint": digest,
-                    "inventory": record,
-                });
+                let report = serde_json::to_value(FindingReport {
+                    location: loc,
+                    line,
+                    column,
+                    detector: hit.rule_id,
+                    classification: hit.rule_description,
+                    status,
+                    fingerprint: digest.as_deref(),
+                    inventory: record,
+                    metadata: &metadata,
+                })?;
                 serde_json::to_writer(&mut self.out, &report)?;
                 writeln!(self.out)?;
                 self.emitted += 1;
             }
         }
+        if unmapped_decoded_hit {
+            self.skip(loc, "decoded finding crosses segment boundary")?;
+        }
         Ok(())
     }
 
-    fn skip(&mut self, loc: &Location<'_>, reason: &str) -> Result<()> {
+    /// Records inputs left unopened on purpose. Unlike `skip`, this does not make the scan incomplete.
+    fn note_not_read(&mut self, what: &'static str, count: u64) {
+        if count > 0 {
+            *self.not_read.entry(what).or_default() += count;
+        }
+    }
+
+    fn skip(&mut self, loc: &Location<'_>, reason: &'static str) -> Result<()> {
+        self.skip_detail(loc, reason, reason)
+    }
+
+    /// `detail` may name scanned content, so it goes only to stderr; counts use `reason`.
+    /// The text report names up to three inputs in its header instead, so its stderr stays quiet.
+    fn skip_detail(&mut self, loc: &Location<'_>, reason: &'static str, detail: &str) -> Result<()> {
         self.incomplete += 1;
-        writeln!(io::stderr().lock(), "{}", json!({"skipped": loc, "reason": reason}))?;
+        self.skipped.entry(reason).or_default().record(|| example(loc));
+        if self.report.is_none() {
+            writeln!(io::stderr().lock(), "{}", json!({"skipped": loc, "reason": detail}))?;
+        }
         Ok(())
     }
+}
+
+/// How a skipped input is named in the text header: its path, and its commit when it has one.
+fn example(loc: &Location<'_>) -> String {
+    match loc.revision {
+        Some(revision) => format!("{}  ({})", loc.path, revision.chars().take(7).collect::<String>()),
+        None => loc.path.to_owned(),
+    }
+}
+
+const MAX_RULES_FILE_BYTES: u64 = 8 * 1024 * 1024;
+
+fn read_rules_file(path: &Path) -> Result<String> {
+    let metadata = std::fs::metadata(path)
+        .with_context(|| format!("checking custom rules file {:?}", path))?;
+    ensure!(metadata.is_file(), "--rules must refer to a regular file");
+    let mut reader = std::fs::File::open(path)
+        .with_context(|| format!("opening custom rules file {:?}", path))?
+        .take(MAX_RULES_FILE_BYTES + 1);
+    let mut bytes = Vec::new();
+    reader
+        .read_to_end(&mut bytes)
+        .with_context(|| format!("reading custom rules file {:?}", path))?;
+    ensure!(
+        bytes.len() <= MAX_RULES_FILE_BYTES as usize,
+        "custom rules file exceeds 8 MiB"
+    );
+    String::from_utf8(bytes).context("custom rules file must be UTF-8")
 }
 
 fn preflight_failure<T>(error: anyhow::Error, sarif_output: bool) -> Result<T> {
@@ -165,10 +475,61 @@ fn preflight_failure<T>(error: anyhow::Error, sarif_output: bool) -> Result<T> {
     Err(error)
 }
 
+/// Rejects `--format` where it has no meaning, before anything is read or scanned.
+fn check_format(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
+    let explicit = matches.value_source("format") == Some(ValueSource::CommandLine);
+    let rejecting = match cli.command {
+        Source::Records => Some("records"),
+        Source::Rules { .. } => Some("rules"),
+        Source::Fingerprint => Some("fingerprint"),
+        _ => None,
+    };
+    if let (true, Some(command)) = (explicit, rejecting) {
+        return Err(anyhow::anyhow!("--format is not accepted by {command}"));
+    }
+    if cli.format == OutputFormat::Sarif && !matches!(cli.command, Source::GitRange { .. }) {
+        return Err(anyhow::anyhow!("sarif output requires git-range"));
+    }
+    Ok(())
+}
+
 fn run() -> Result<u8> {
-    let cli = Cli::parse();
-    let sarif_output = matches!(&cli.command,
-        Source::GitRange { format: RangeFormat::Sarif, .. });
+    let matches = Cli::command().get_matches();
+    let cli = Cli::from_arg_matches(&matches)?;
+    if matches!(cli.command, Source::View { .. } | Source::InstallHook { .. }) {
+        const SCAN_OPTIONS: [&str; 13] = [
+            "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
+            "only_verified", "verify", "max_bytes", "max_decode_depth", "max_archive_depth",
+            "rules", "confidence", "format",
+        ];
+        let name = if matches!(cli.command, Source::View { .. }) { "view" } else { "install-hook" };
+        ensure!(
+            !SCAN_OPTIONS.iter().any(|id| matches.value_source(id) == Some(ValueSource::CommandLine)),
+            "scan-only options cannot be used with basset {name}"
+        );
+        match &cli.command {
+            Source::View { file } => view::run(file)?,
+            Source::InstallHook { repo } => println!("installed the pre-commit hook at {}", hook::install(repo)?.display()),
+            _ => unreachable!("only these two commands reach here"),
+        }
+        return Ok(0);
+    }
+    check_format(&cli, &matches)?;
+    let sarif_output = cli.format == OutputFormat::Sarif;
+    let text_output = match cli.format {
+        OutputFormat::Text => true,
+        // Records is a machine stream, so it keeps JSONL even on a terminal.
+        OutputFormat::Auto => !matches!(cli.command, Source::Records) && io::stdout().is_terminal(),
+        OutputFormat::Jsonl | OutputFormat::Sarif => false,
+    };
+    if (cli.write_baseline.is_some() || cli.baseline.is_some())
+        && matches!(cli.command, Source::Fingerprint | Source::Rules { .. })
+    {
+        return preflight_failure(anyhow::anyhow!("baseline options require a scan source"), sarif_output);
+    }
+    if cli.rules.is_some() && matches!(cli.command, Source::Fingerprint) {
+        return preflight_failure(anyhow::anyhow!("--rules requires a scan or rules command"), sarif_output);
+    }
     if matches!(cli.command, Source::Fingerprint) {
         let key = evidence::key()?.context("set BASSET_HMAC_KEY to fingerprint a value")?;
         let bytes = inputs::bounded(io::stdin().lock(), cli.max_bytes)?
@@ -177,28 +538,58 @@ fn run() -> Result<u8> {
         println!("{}", evidence::fingerprint(&key, &bytes));
         return Ok(0);
     }
-    let engine = match Scanner::from_bundled() {
-        Ok(engine) => engine.with_config(ScanConfig { honor_allow_markers: false, ..ScanConfig::default() }),
-        Err(_) => return preflight_failure(anyhow::anyhow!("could not compile bundled detector rules"), sarif_output),
+    let baseline_filter = match cli.baseline.as_deref().map(baseline::Filter::load).transpose() {
+        Ok(filter) => filter,
+        Err(error) => return preflight_failure(error, sarif_output),
     };
-    let count = engine.engine().rule_count();
-    if count < 800 { return preflight_failure(anyhow::anyhow!("catalog contains only {count} compiled rules"), sarif_output); }
+    // `rules --list` shows the whole catalog whatever the threshold; every other command runs at it.
+    let listing = matches!(cli.command, Source::Rules { list: true });
+    let minimum = if listing {
+        Confidence::Low
+    } else {
+        cli.confidence.into()
+    };
+    let custom = match cli.rules.as_deref().map(read_rules_file).transpose() {
+        Ok(rules) => rules,
+        Err(error) => return preflight_failure(error, sarif_output),
+    };
+    let (engine, catalog_rules) = match Detector::from_bundled(custom.as_deref(), minimum) {
+        Ok(engine) => engine,
+        Err(error) => return preflight_failure(error, sarif_output),
+    };
+    let count = engine.rule_count();
     if let Source::Rules { list } = &cli.command {
         if *list {
             let mut out = BufWriter::new(io::stdout().lock());
-            for rule in engine.engine().rules() {
-                writeln!(out, "{}", json!({"id":rule.id,"description":rule.description}))?;
+            for rule in engine.rules() {
+                writeln!(
+                    out,
+                    "{}",
+                    json!({
+                        "id": rule.id,
+                        "description": rule.description,
+                        "confidence": rule.confidence.as_str()
+                    })
+                )?;
             }
             out.flush()?;
             return Ok(0);
         }
-        println!("{}", json!({"compiled_rules":count,"engine":"secrets_scanner/0.2.3"}));
+        println!(
+            "{}",
+            json!({
+                "catalog_rules": catalog_rules,
+                "compiled_rules": count,
+                "engine": concat!("basset/", env!("CARGO_PKG_VERSION"))
+            })
+        );
         return Ok(0);
     }
+    let baseline_path = cli.write_baseline.clone();
     let verified_only = cli.only_verified || cli.results == Filter::Verified;
     let key = match evidence::key() { Ok(key) => key, Err(error) => return preflight_failure(error, sarif_output) };
-    if verified_only && cli.inventory.is_none() {
-        return preflight_failure(anyhow::anyhow!("verified filtering requires --inventory"), sarif_output);
+    if verified_only && cli.inventory.is_none() && !cli.verify {
+        return preflight_failure(anyhow::anyhow!("verified filtering requires --inventory or --verify"), sarif_output);
     }
     if cli.inventory.is_some() && key.is_none() {
         return preflight_failure(anyhow::anyhow!("--inventory requires BASSET_HMAC_KEY"), sarif_output);
@@ -208,36 +599,104 @@ fn run() -> Result<u8> {
         Err(error) => return preflight_failure(error, sarif_output),
     };
     let now = match evidence::now() { Ok(now) => now, Err(error) => return preflight_failure(error, sarif_output) };
+    let safelist_rule_ids: HashSet<String> = engine
+        .rules()
+        .iter()
+        .filter(|rule| rule.confidence != Confidence::High)
+        .map(|rule| rule.id.clone())
+        .collect();
     let mut audit = Audit {
-        engine, key, inventory, verified_only, now, max_age: cli.max_age_seconds,
-        limit: cli.max_bytes, out: BufWriter::new(io::stdout().lock()),
-        sarif: sarif_output.then(sarif::Writer::default), documents: 0,
-        candidates: 0, emitted: 0, incomplete: 0,
+        engine, key, inventory, verified_only, safelist_rule_ids, verifier: cli.verify.then(verify::Engine::new), now, max_age: cli.max_age_seconds,
+        limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
+        max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, field: None, out: BufWriter::new(io::stdout().lock()),
+        sarif: sarif_output.then(sarif::Writer::default),
+        report: text_output.then(report::Collector::new),
+        baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
+        baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(), not_read: BTreeMap::new(),
     };
+    let git_history = matches!(cli.command, Source::Git { .. } | Source::GitRange { .. });
     let result = match cli.command {
         Source::Fs { path } => inputs::files(&path, &mut audit),
         Source::Stdin { name } => inputs::stream(io::stdin().lock(),
             Location { source: "stdin", path: &name, revision: None, blob: None }, &mut audit),
         Source::Records => inputs::records(io::stdin().lock(), &mut audit),
         Source::Git { repo } => git::scan(&repo, false, &mut audit),
-        Source::GitRange { repo, base, head, .. } => git::scan_range(&repo, &base, &head, &mut audit),
+        Source::GitRange { repo, base, head } => git::scan_range(&repo, &base, &head, &mut audit),
         Source::Staged { repo } => git::scan(&repo, true, &mut audit),
         _ => unreachable!("handled before scanning"),
     };
-    if result.is_err() && audit.sarif.is_some() { audit.incomplete += 1; }
+    if result.is_err() {
+        audit.incomplete += 1;
+        audit.skipped.entry("scan stopped early").or_default().count += 1;
+    }
+    if let Some(collector) = audit.report.as_mut().filter(|_| git_history) {
+        collector.leave_presence_unknown();
+    }
     if let Some(sarif) = audit.sarif.take() {
         sarif.write(&mut audit.out, audit.incomplete == 0)?;
     }
+    if let Some(collector) = audit.report.take() {
+        if collector.truncated() {
+            audit.incomplete += 1;
+            audit.skipped.entry("report truncated").or_default().count += 1;
+        }
+        let scope = report::Scope {
+            not_read: std::mem::take(&mut audit.not_read),
+            rules_run: count,
+            catalog_rules,
+            custom_rules: cli.rules.is_some(),
+            confidence: match cli.confidence {
+                ConfidenceLevel::Low => None,
+                ConfidenceLevel::Medium => Some("medium"),
+                ConfidenceLevel::High => Some("high"),
+            },
+            verification_requested: cli.verify || cli.inventory.is_some(),
+        };
+        if audit.baseline_writer.is_some() {
+            // A baseline run lists nothing, so say what it recorded instead of "No credentials found."
+            let complete = result.is_ok() && audit.incomplete == 0;
+            let written = match audit.baseline_writer.take() {
+                Some((path, baseline)) if complete => {
+                    baseline.write(&path)?;
+                    Some((path.to_string_lossy().into_owned(), audit.candidates))
+                }
+                // Left in place: the incomplete-scan check below refuses it with exit 2.
+                other => {
+                    audit.baseline_writer = other;
+                    None
+                }
+            };
+            let written = written.as_ref().map(|(path, count)| (path.as_str(), *count));
+            let header = report::baseline_header(audit.documents, &audit.skipped, &scope, written);
+            writeln!(audit.out, "{header}")?;
+        } else {
+            let entries: Vec<String> = collector.ordered().into_iter().enumerate()
+                .map(|(index, entry)| report::render_entry(index + 1, entry))
+                .collect();
+            let header =
+                report::header(audit.documents, &audit.skipped, &scope, audit.baselined, &collector);
+            writeln!(audit.out, "{header}")?;
+            if !entries.is_empty() {
+                writeln!(audit.out, "\n{}", entries.join("\n\n"))?;
+            }
+        }
+    }
     audit.out.flush()?;
     result?;
-    eprintln!("{}", json!({"documents":audit.documents, "candidates":audit.candidates,
-        "reported":audit.emitted,"incomplete":audit.incomplete}));
+    if let Some((path, baseline)) = audit.baseline_writer.take() {
+        ensure!(audit.incomplete == 0, "cannot write a baseline from an incomplete scan");
+        baseline.write(&path)?;
+    }
+    if !text_output {
+        eprintln!("{}", json!({"documents":audit.documents, "candidates":audit.candidates,
+            "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete}));
+    }
     Ok(if audit.incomplete > 0 { 2 } else if audit.emitted > 0 { 1 } else { 0 })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::overlaps_added_lines;
+    use super::{FindingMetadata, FindingReport, Location, overlaps_added_lines};
 
     #[test]
     fn range_filter_uses_secret_capture_start_line() {
@@ -245,6 +704,34 @@ mod tests {
         let secret_start = bytes.iter().position(|&byte| byte == b's').unwrap();
         assert!(overlaps_added_lines(bytes, secret_start, b"secret", &[2..=2]));
         assert!(!overlaps_added_lines(bytes, secret_start, b"secret", &[1..=1]));
+    }
+
+    #[test]
+    fn jsonl_report_omits_absent_metadata_and_emits_present_metadata() {
+        let location = Location { source: "stdin", path: "input", revision: None, blob: None };
+        let absent = FindingMetadata::default();
+        let value = serde_json::to_value(FindingReport {
+            location: &location, line: 1, column: 1, detector: "rule", classification: "Rule",
+            status: "unknown", fingerprint: None, inventory: None, metadata: &absent,
+        }).expect("serialize report");
+        assert!(value.get("encoding").is_none());
+        assert!(value.get("archive_entry").is_none());
+        for field in ["location", "line", "column", "detector", "classification", "status", "fingerprint", "inventory"] {
+            assert!(value.get(field).is_some());
+        }
+        assert_eq!(value.as_object().map(|object| object.len()), Some(8));
+
+        let present = FindingMetadata {
+            encoding: Some("base64".to_owned()),
+            archive_entry: Some("archive.zip:entry.txt".to_owned()),
+            ..Default::default()
+        };
+        let value = serde_json::to_value(FindingReport {
+            location: &location, line: 1, column: 1, detector: "rule", classification: "Rule",
+            status: "unknown", fingerprint: None, inventory: None, metadata: &present,
+        }).expect("serialize report");
+        assert_eq!(value["encoding"], "base64");
+        assert_eq!(value["archive_entry"], "archive.zip:entry.txt");
     }
 }
 

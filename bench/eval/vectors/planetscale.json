@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "family": "planetscale",
+  "vectors": [
+    {
+      "id": "planetscale-docs-oauth-access-token-1",
+      "origin": "provider-documented",
+      "before": "\"access_token\": \"",
+      "secret": [
+        "pscale_oauth",
+        "_8zO_rNQCct1",
+        "Uj8zkTWLh3kg",
+        "wAqg8UabGIc4",
+        "3D2eINvo"
+      ],
+      "after": "\"",
+      "source": "https://planetscale.com/docs/api/reference/oauth",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-02"
+    },
+    {
+      "id": "planetscale-docs-oauth-refresh-token-1",
+      "origin": "provider-documented",
+      "before": "\"refresh_token\": \"",
+      "secret": [
+        "pscale_oauth",
+        "_refresh_W_z",
+        "jmZ1a14sczj1",
+        "5bxJdsW_kiv0",
+        "63OrHG4CBh0I",
+        "XR9M"
+      ],
+      "after": "\"",
+      "source": "https://planetscale.com/docs/api/reference/oauth",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-02"
+    }
+  ]
+}

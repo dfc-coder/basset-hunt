@@ -1,0 +1,26 @@
+{
+  "schema": 1,
+  "family": "plaid",
+  "vectors": [
+    {
+      "id": "plaid-quickstart-sandbox-public-token-1",
+      "origin": "provider-documented",
+      "before": "\"public_token\": \"",
+      "secret": [
+        "public",
+        "-sandb",
+        "ox-123",
+        "45678-",
+        "abcd-1",
+        "234-ab",
+        "cd-123",
+        "456789",
+        "0ab"
+      ],
+      "after": "\"",
+      "source": "https://plaid.com/docs/quickstart/",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

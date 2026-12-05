@@ -1,0 +1,10 @@
+# These exceptions apply only to Basset's own catalog.
+[[allowlists]]
+paths = [
+    '(?:^|[/\\])(?:node_modules|bower_components|vendor|\.venv)(?:[/\\]|$)',
+    '(?:^|[/\\])(?:Cargo\.lock|Gemfile\.lock|Pipfile\.lock|poetry\.lock|uv\.lock|composer\.lock|yarn\.lock|pnpm-lock\.yaml|package-lock\.json|go\.sum|\.terraform\.lock\.hcl)$',
+]
+
+[[allowlists]]
+regexTarget = 'secret'
+regexes = ['(?i)^\s*(?:example|change[-_]?me|placeholder|dummy|redacted|unset|null|none|todo)?\s*$']

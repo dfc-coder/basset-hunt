@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "family": "gcp",
+  "vectors": [
+    {
+      "id": "gcp-docs-api-key-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "AIzaSyDaGmWKa",
+        "4JsXZ-HjGw7IS",
+        "Ln_3namBGewQe"
+      ],
+      "after": "",
+      "source": "https://cloud.google.com/docs/authentication/api-keys",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-02"
+    }
+  ]
+}

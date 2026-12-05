@@ -1,0 +1,45 @@
+{
+  "schema": 1,
+  "family": "rubygems",
+  "vectors": [
+    {
+      "id": "rubygems-docs-api-key-curl-1",
+      "origin": "provider-documented",
+      "before": "$ curl -H 'Authorization:",
+      "secret": [
+        "rubyge",
+        "ms_b9c",
+        "e70c30",
+        "6b3a2e",
+        "248679",
+        "fbbbd6",
+        "6722d4",
+        "08d3c8",
+        "c4f005",
+        "66c"
+      ],
+      "after": "' \\",
+      "source": "https://guides.rubygems.org/rubygems-org-api/",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    },
+    {
+      "id": "rubygems-docs-api-key-json-1",
+      "origin": "provider-documented",
+      "before": "\"rubygems_api_key\": \"",
+      "secret": [
+        "rubyge",
+        "ms_701",
+        "243f21",
+        "7cdf23",
+        "b1370c",
+        "7b66b6",
+        "5ca97"
+      ],
+      "after": "\",",
+      "source": "https://guides.rubygems.org/rubygems-org-api/",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

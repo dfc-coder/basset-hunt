@@ -1,0 +1,26 @@
+# Own rules: Twilio auth tokens, anchored on the word twilio because the token is a bare 32-character hex string.
+
+[[rules]]
+id = "twilio.auth-token"
+provider = "twilio"
+description = "Twilio auth token or API secret (32 hex characters) assigned to a twilio auth or token name"
+source = "https://www.twilio.com/docs/iam/api/authtoken"
+informed_by = ["kingfisher.twilio.2", "spdb-twilio-token"]
+confidence = "medium"
+replaces = ["kingfisher.twilio.2"]
+regex = "(?i)\\btwilio\\w{0,20}(?:auth|token|secret)\\w{0,10}[\\s\"\\':=]{1,6}([0-9a-f]{32})\\b"
+secretGroup = 1
+entropy = 3.0
+keywords = ["twilio"]
+
+[[rules.positives]]
+before = "TWILIO_AUTH_TOKEN="
+secret = ["116dec5ebf4105", "0a57e9872064c2", "528b"]
+after = ""
+fires = ["twilio.auth-token"]
+
+[[rules.negatives]]
+text = ["TWILIO_AUTH_", "TOKEN=", "SHORT"]
+
+[[rules.negatives]]
+text = ["AUTH_TOKEN=", "a506cb34bedb", "7ad417a17198", "921c48fd"]

@@ -1,0 +1,37 @@
+# Own rules: Doppler auth tokens (CLI, personal, service, service account, SCIM, audit).
+
+[[rules]]
+id = "doppler.auth-token"
+provider = "doppler"
+description = "Doppler auth token (dp.ct, dp.pt, dp.st, dp.sa, dp.said, dp.scim, dp.audit)"
+source = "https://docs.doppler.com/reference/auth-token-formats"
+informed_by = ["kingfisher.doppler.3", "doppler-api-token"]
+confidence = "high"
+replaces = ["kingfisher.doppler.3"]
+waiver = "Doppler publishes the token formats as regular expressions"
+regex = "\\bdp\\.(?:(?:ct|pt|sa|said|scim|audit)|st(?:\\.[a-z0-9_-]{2,35})?)\\.[0-9A-Za-z]{40,44}\\b"
+keywords = ["dp."]
+
+[[rules.positives]]
+before = "DOPPLER_TOKEN="
+secret = ["dp.st.dev.", "LFKlDyhCGsmTNG", "u2L0yQZ4Noa3Qv", "YeTJQQMXYBq8VY", "l"]
+after = ""
+fires = ["doppler.auth-token"]
+
+[[rules.positives]]
+before = "token: "
+secret = ["dp.pt.", "5pT7D8Vycxcfvi", "odiVlNpSFaS7FV", "IgCkKYwGjWFvxA", "t"]
+after = ""
+fires = ["doppler.auth-token"]
+
+[[rules.positives]]
+before = "token: "
+secret = ["dp.audit.", "trIAqqVIt2cBPn", "jlym3HEs6301us", "FLlW1j5QmScRAi"]
+after = ""
+fires = ["doppler.auth-token"]
+
+[[rules.negatives]]
+text = ["dp.st.", "SHORT"]
+
+[[rules.negatives]]
+text = ["dp.pt.", "!!!!!!!!!!!!", "!!!!!!!!!!!!", "!!!!!!!!!!!!", "!!!!!!!"]

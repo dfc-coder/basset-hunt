@@ -1,0 +1,25 @@
+# Own rules: Linear personal API keys.
+
+[[rules]]
+id = "linear.api-key"
+provider = "linear"
+description = "Linear personal API key (lin_api_)"
+source = "https://linear.app/developers/graphql"
+informed_by = ["linear-api-key", "kingfisher.linear.1"]
+confidence = "medium"
+replaces = ["linear-api-key", "kingfisher.linear.1"]
+waiver = "Linear does not publish the key format; the lin_api_ prefix and 40 alphanumeric characters are known only from the reference rules, and an alphanumeric run has a single spelling"
+regex = "\\blin_api_[0-9A-Za-z]{40}\\b"
+keywords = ["lin_api_"]
+
+[[rules.positives]]
+before = "LINEAR_API_KEY="
+secret = ["lin_api_", "GMIlP3vRCLmwPZ", "B5vv4TnD5Ccbtw", "ZunW9IAmy9Ci"]
+after = ""
+fires = ["linear.api-key"]
+
+[[rules.negatives]]
+text = ["lin_api_", "SHORT"]
+
+[[rules.negatives]]
+text = ["lin_api_", "!!!!!!!!!!!!", "!!!!!!!!!!!!", "!!!!!!"]

@@ -1,0 +1,26 @@
+# Own rules: Algolia admin API keys, anchored on algolia and an admin, secret or write key name.
+
+[[rules]]
+id = "algolia.admin-key"
+provider = "algolia"
+description = "Algolia admin API key (32 hex characters) assigned to an algolia admin, secret or write key name"
+source = "https://www.algolia.com/doc/guides/security/api-keys"
+informed_by = ["algolia-api-key", "kingfisher.algolia.1"]
+confidence = "medium"
+replaces = ["algolia-api-key"]
+regex = "(?i)\\balgolia\\w{0,20}(?:admin|secret|write)\\w{0,20}[\\s\"\\':=]{1,6}([0-9a-f]{32})\\b"
+secretGroup = 1
+entropy = 3.0
+keywords = ["algolia"]
+
+[[rules.positives]]
+before = "ALGOLIA_ADMIN_API_KEY="
+secret = ["a7abcc91639331", "f97474f0a7536a", "77e9"]
+after = ""
+fires = ["algolia.admin-key"]
+
+[[rules.negatives]]
+text = ["ALGOLIA_ADMI", "N_API_KEY=", "SHORT"]
+
+[[rules.negatives]]
+text = ["ALGOLIA_SEAR", "CH_KEY=", "4ecbe37d56f4", "ca613bb14d88", "925cea31"]

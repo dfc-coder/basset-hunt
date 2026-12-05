@@ -1,0 +1,50 @@
+# Own rules: Supabase secret keys and management tokens. Publishable keys are public and not reported.
+
+[[rules]]
+id = "supabase.secret-key"
+provider = "supabase"
+description = "Supabase secret API key (sb_secret_, 22 characters, underscore, 8-character checksum)"
+source = "https://supabase.com/docs/guides/self-hosting/self-hosted-auth-keys"
+informed_by = ["kingfisher.supabase.4"]
+confidence = "high"
+waiver = "Supabase documents the shape as sb_secret_ followed by 22 random characters, an underscore and an 8-character checksum"
+regex = "\\bsb_secret_[0-9A-Za-z_-]{22}_[0-9A-Za-z]{8}\\b"
+keywords = ["sb_secret_"]
+
+[[rules.positives]]
+before = "SUPABASE_SECRET_KEY="
+secret = ["sb_secret_", "5EdRJCBwX0smvh", "sPxi3DZW_q24aF", "3yT"]
+after = ""
+fires = ["supabase.secret-key"]
+
+[[rules.negatives]]
+text = ["sb_secret_", "SHORT"]
+
+[[rules.negatives]]
+text = ["sb_publishab", "le_", "uZfijPtYFMKJ", "uUVu2Duu6r_b", "Q1l7Fab"]
+
+[[rules]]
+id = "supabase.access-token"
+provider = "supabase"
+description = "Supabase management personal access token (sbp_)"
+source = "https://supabase.com/docs/guides/platform/personal-access-tokens"
+informed_by = ["kingfisher.supabase.1"]
+confidence = "medium"
+replaces = ["kingfisher.supabase.1"]
+waiver = "Single spelling: the format is a fixed prefix and a fixed-length alphanumeric body; it is known from the reference rule and the provider only confirms the prefix"
+regex = "\\b(sbp_[0-9a-z_-]{40})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+entropy = 3.0
+keywords = ["sbp_"]
+
+[[rules.positives]]
+before = "SUPABASE_ACCESS_TOKEN="
+secret = ["sbp_", "nua800sxbl1gy1", "mf3lt3htztx3b2", "0fjibb4biqfk"]
+after = ""
+fires = ["supabase.access-token"]
+
+[[rules.negatives]]
+text = ["sbp_", "SHORT"]
+
+[[rules.negatives]]
+text = ["sbp_", "abababababab", "abababababab", "abababababab", "ababab"]

@@ -1,0 +1,26 @@
+# Own rules: Atlassian API tokens.
+
+[[rules]]
+id = "atlassian.api-token"
+provider = "atlassian"
+description = "Atlassian API token (ATATT3 prefix)"
+source = "https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/"
+informed_by = ["kingfisher.atlassian.3", "atlassian-api-token"]
+confidence = "medium"
+waiver = "Single spelling: the format is a fixed prefix and a fixed-length alphanumeric body; it is known from the reference rule and the provider only confirms the prefix"
+regex = "\\b(ATATT3[0-9A-Za-z_=-]{100,300})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+entropy = 4.0
+keywords = ["atatt3"]
+
+[[rules.positives]]
+before = "JIRA_API_TOKEN="
+secret = ["ATATT3", "iVH95AL9ais4WH", "0dCyaqGkHg5key", "PN-pl4k2P2qCTu", "sMdL7y5dZwemxc", "jE-zlsuFu7KwNH", "sFAYLiDqYpwRef", "BpWa2aDx9PPyvD", "HLjM0BQqmXXDqo", "5Z4dYaFwOrmv8H", "ShmqP11gmBIEQi", "x8Gy7zjA6gzBFd", "Ue3UWCYhqotYq1", "_vWomXAZ7iTy"]
+after = ""
+fires = ["atlassian.api-token"]
+
+[[rules.negatives]]
+text = ["ATATT3", "SHORT"]
+
+[[rules.negatives]]
+text = ["ATATT4", "LkrQ2BKKRDPX", "V2YUz4B7g4G-", "RfrAWgTzZrU4", "UOr0tT3VjhW1", "5JJGNupvASLm", "nwI-Cqf4Rgbl", "RKbi4IBduz30", "F0sz4fA37aTS", "q95g2Ywh9ZCA", "R1cykiJzYUKw", "RZhTldmq8VEU", "gW-eok63xRqd", "mhp5vSpU7G4Y", "4XAU35DZneAM", "BJzcYa9xFKtG"]

@@ -1,0 +1,32 @@
+# Own rules: Hetzner Cloud API tokens, anchored on hcloud or hetzner because the token has no prefix.
+
+[[rules]]
+id = "hetzner.api-token"
+provider = "hetzner"
+description = "Hetzner Cloud API token (64 characters) near hcloud or hetzner"
+source = "https://docs.hetzner.com/cloud/api/faq/"
+informed_by = ["kingfisher.hetzner.1"]
+confidence = "medium"
+replaces = ["kingfisher.hetzner.1"]
+regex = "(?i)\\b(?:hcloud|hetzner)\\w{0,20}[\\s\"\\':=]{1,6}([0-9A-Za-z]{64})\\b"
+secretGroup = 1
+entropy = 3.5
+keywords = ["hcloud", "hetzner"]
+
+[[rules.positives]]
+before = "HCLOUD_TOKEN="
+secret = ["Oh5rm9CTIWjvMD", "O9ksDkfl0VF0c4", "GzOuD0cayr4q0B", "9O3ZggougLyxZ6", "pOghJwBh"]
+after = ""
+fires = ["hetzner.api-token"]
+
+[[rules.positives]]
+before = "HETZNER_API_TOKEN="
+secret = ["eTThi2RDlCVxVp", "gMq6ujW0IZAkpd", "OEEY1Hzu7W7wJm", "0Qbyv6IQbeQy81", "s0JKHsEp"]
+after = ""
+fires = ["hetzner.api-token"]
+
+[[rules.negatives]]
+text = ["HCLOUD_TOKEN=", "SHORT"]
+
+[[rules.negatives]]
+text = ["TOKEN=", "SNwi7p8bp7ZN", "5qF0xKVzGHt8", "Wlx3KOl7WnIE", "hHPGvmLePx7i", "kPbFIyyTTgzX", "CsQS"]

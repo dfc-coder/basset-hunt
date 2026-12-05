@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "sources": [
+    {"id": "schollz/croc", "kind": "repository", "origin": "third-party-repository", "license": "MIT", "retrieved": "2026-12-01", "noise": "schollz/croc"},
+    {"id": "rails/rails", "kind": "repository", "origin": "third-party-repository", "license": "MIT", "retrieved": "2026-12-01", "noise": "rails/rails"},
+    {"id": "django/django", "kind": "repository", "origin": "third-party-repository", "license": "BSD-3-Clause", "retrieved": "2026-12-01", "noise": "django/django"}
+  ]
+}

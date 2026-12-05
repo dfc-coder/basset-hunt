@@ -1,0 +1,24 @@
+# Own rules: Postman API keys.
+
+[[rules]]
+id = "postman.api-key"
+provider = "postman"
+description = "Postman API key (PMAK-)"
+source = "https://learning.postman.com/docs/reference/postman-api/authentication"
+informed_by = ["postman-api-token", "kingfisher.postman.1"]
+confidence = "medium"
+replaces = ["postman-api-token", "kingfisher.postman.1"]
+regex = "\\bPMAK-[0-9a-f]{24}-[0-9a-f]{34}\\b"
+keywords = ["pmak-"]
+
+[[rules.positives]]
+before = "X-API-Key: "
+secret = ["PMAK-", "75892ca363713b", "d2f0a23c78-d68", "b37e34082196a4", "f068cd8e0731bd", "b7d"]
+after = ""
+fires = ["postman.api-key"]
+
+[[rules.negatives]]
+text = ["PMAK-", "SHORT"]
+
+[[rules.negatives]]
+text = ["PMAK-", "!!!!!!!!!!!!", "!!!!!!!!!!!!", "!!!!!!"]

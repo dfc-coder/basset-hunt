@@ -1,0 +1,36 @@
+# Own rules: Cloudflare prefixed API keys and tokens (cfk_, cfut_, cfat_).
+
+[[rules]]
+id = "cloudflare.api-token"
+provider = "cloudflare"
+description = "Cloudflare global API key or user or account API token (cfk_, cfut_, cfat_)"
+source = "https://developers.cloudflare.com/fundamentals/api/get-started/token-formats/"
+informed_by = ["kingfisher.cloudflare.3", "cloudflare-api-key"]
+confidence = "medium"
+replaces = ["kingfisher.cloudflare.3"]
+regex = "\\bcf(?:k|ut|at)_[0-9A-Za-z]{40,64}\\b"
+keywords = ["cfk_", "cfut_", "cfat_"]
+
+[[rules.positives]]
+before = "CLOUDFLARE_API_TOKEN="
+secret = ["cfut_", "Xq7LmT3vB9zK0pRd", "W5cNy2HsEa8JfU6o", "G1bVi4tQxD3Mw0Lk", "9a7e1c4f"]
+after = ""
+fires = ["cloudflare.api-token"]
+
+[[rules.positives]]
+before = "X-Auth-Key: "
+secret = ["cfk_", "r8Dk2PzVn5QaT0yM", "u3HxW7cLsB1eJg4F", "oZ6iNq9XvC2Rt8Yd", "3b5d9f20"]
+after = ""
+fires = ["cloudflare.api-token"]
+
+[[rules.positives]]
+before = "CF_ACCOUNT_TOKEN="
+secret = ["cfat_", "Tn4Hy8WcPq2LzB7v", "K0sRd3XeJm6UaF9o", "Gi1NxV5tQb8Yw2Ck", "7d1f4a90"]
+after = ""
+fires = ["cloudflare.api-token"]
+
+[[rules.negatives]]
+text = ["cfut_", "SHORT"]
+
+[[rules.negatives]]
+text = ["cfoat_", "Xq7LmT3vB9zK0pRdW5cNy2HsEa8JfU6oG1bVi4tQ"]

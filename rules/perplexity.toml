@@ -1,0 +1,26 @@
+# Own rules: Perplexity API keys. The pplx- prefix also names Perplexity models, so the 48-character body is required.
+
+[[rules]]
+id = "perplexity.api-key"
+provider = "perplexity"
+description = "Perplexity API key (pplx- followed by 48 characters)"
+source = "https://docs.perplexity.ai/docs/getting-started/quickstart"
+informed_by = ["perplexity-api-key"]
+confidence = "medium"
+replaces = ["perplexity-api-key"]
+waiver = "Single spelling: the format is a fixed prefix and a fixed-length alphanumeric body; it is known from the reference rule and the provider only confirms the prefix"
+regex = "\\bpplx-[0-9A-Za-z]{48}\\b"
+entropy = 3.5
+keywords = ["pplx-"]
+
+[[rules.positives]]
+before = "PERPLEXITY_API_KEY="
+secret = ["pplx-", "6RrWCH2ahGpDJh", "oC4kCPtevYDXwl", "CI8aFpxmIFLa7i", "7TLvmT"]
+after = ""
+fires = ["perplexity.api-key"]
+
+[[rules.negatives]]
+text = ["model=", "pplx-decider", "-latest"]
+
+[[rules.negatives]]
+text = ["pplx-", "SHORT"]

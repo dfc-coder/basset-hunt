@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "family": "xai",
+  "vectors": [
+    {
+      "id": "docs-management-api-key-1",
+      "origin": "provider-documented",
+      "before": "\"apiKey\": \"",
+      "secret": [
+        "xai-2x",
+        "r2bnFV",
+        "7lAbcd",
+        "elZbqS",
+        "xLd77p",
+        "jlU6gc",
+        "Fmt3tP",
+        "LSK3d7",
+        "z7302h",
+        "toH6mc",
+        "4LlKlT",
+        "Y7nJtl",
+        "U0lRXX",
+        "QjoYZ4"
+      ],
+      "after": "\",",
+      "source": "https://docs.x.ai/developers/rest-api-reference/management/auth",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "family": "confluent",
+  "vectors": [
+    {
+      "id": "confluent-docs-api-secret-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "cfltT8d8RzkN",
+        "seTMEDKcjNM1",
+        "BZTFPHqRn/dQ",
+        "m9q7w6SjzZ12",
+        "wZfwjaJdipHZ",
+        "tDjw"
+      ],
+      "after": "",
+      "source": "https://docs.confluent.io/cloud/current/security/authenticate/workload-identities/service-accounts/api-keys/overview.html",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-02"
+    }
+  ]
+}

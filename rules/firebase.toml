@@ -1,0 +1,26 @@
+# Own rules: Firebase Cloud Messaging legacy server keys.
+
+[[rules]]
+id = "firebase.fcm-server-key"
+provider = "firebase"
+description = "Firebase Cloud Messaging legacy server key (id, colon, APA91b and a long body)"
+source = "https://firebase.google.com/docs/cloud-messaging/concept-options"
+informed_by = ["kingfisher.firebase.1", "kingfisher.firebase.2"]
+confidence = "high"
+replaces = ["kingfisher.firebase.1"]
+regex = "\\b([0-9A-Za-z_-]{11,22}:APA91b[0-9A-Za-z_-]{120,180})(?:[^0-9A-Za-z_-]|\\z)"
+secretGroup = 1
+entropy = 4.0
+keywords = ["apa91b"]
+
+[[rules.positives]]
+before = "FCM_SERVER_KEY="
+secret = ["AAAA", "kbNrwFA:APA91b", "IhpqxGMTrfYg1x", "xYUIgarYDbOE1X", "u5L7kk5-50Yf0K", "jQGtDvpmbTr-jb", "JM4t6h8d6FGMhR", "VvFzJ0UJQETdf8", "HKjE5MMnVGFn5R", "823flXK6QWMiHw", "-kamcgmvqGuckw", "T9PWUjSCIqC68s"]
+after = ""
+fires = ["firebase.fcm-server-key"]
+
+[[rules.negatives]]
+text = ["AAAA", "SHORT:APA91b", "SHORT"]
+
+[[rules.negatives]]
+text = ["AAAAabcdefg:", "APA92b", "2vFckIFs41AV", "GmWV09oLmxt2", "QzxB7RBhKmZ9", "tiL5_C-4Gnp8", "-HX9UFM_rUWs", "bYa760cREZE-", "2MVcg7DmZXiq", "srHVbPFAIahS", "AyVhEjGw7xSp", "U7NXnmUoSMYZ", "MP9FNU81zG_t", "xoL0u43y"]

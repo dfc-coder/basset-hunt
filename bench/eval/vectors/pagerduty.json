@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "family": "pagerduty",
+  "vectors": [
+    {
+      "id": "pagerduty-docs-token-header-1",
+      "origin": "provider-documented",
+      "before": "Authorization: Token token=",
+      "secret": [
+        "y_NbAk",
+        "Kc66ry",
+        "YTWUXY",
+        "Eu"
+      ],
+      "after": "",
+      "source": "https://docs.pagerduty.com/developer/authentication",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

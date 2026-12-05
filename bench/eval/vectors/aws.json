@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "family": "aws",
+  "vectors": [
+    {
+      "id": "aws-docs-access-key-1",
+      "origin": "provider-documented",
+      "before": "o parts: an access key ID (for example, ",
+      "secret": [
+        "AKIAIO",
+        "SFODNN",
+        "7EXAMP",
+        "LE"
+      ],
+      "after": ") and a secr",
+      "source": "https://docs.aws.amazon.com/us_en/IAM/latest/UserGuide/id_credentials_access-keys.html",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    },
+    {
+      "id": "aws-docs-secret-key-1",
+      "origin": "provider-documented",
+      "before": "and a secret access key (for example, ",
+      "secret": [
+        "wJalrX",
+        "UtnFEM",
+        "I/K7MD",
+        "ENG/bP",
+        "xRfiCY",
+        "EXAMPL",
+        "EKEY"
+      ],
+      "after": ").",
+      "source": "https://docs.aws.amazon.com/us_en/IAM/latest/UserGuide/id_credentials_access-keys.html",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

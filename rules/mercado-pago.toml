@@ -1,0 +1,25 @@
+# Own rules: Mercado Pago access tokens.
+
+[[rules]]
+id = "mercado-pago.access-token"
+provider = "mercado-pago"
+description = "Mercado Pago access token (APP_USR, client id, date, hash and user id)"
+source = "https://www.mercadopago.com.br/developers/pt/reference/authentication/oauth/_oauth_token/post"
+informed_by = ["kingfisher.mercadopago.1"]
+confidence = "high"
+waiver = "Mercado Pago documents the APP_USR token as type, client id, creation date and further parts; the part lengths come from the reference rule"
+regex = "\\bAPP_USR-[0-9]{8,20}-[0-9]{6}-[0-9A-Za-z]{20,40}-[0-9]{5,12}\\b"
+entropy = 3.0
+keywords = ["app_usr-"]
+
+[[rules.positives]]
+before = "MERCADOPAGO_ACCESS_TOKEN="
+secret = ["APP_USR-", "75160918601622", "21-953904-2d8b", "43b45bbf78cf44", "bf50d7526cb4fa", "-585505640"]
+after = ""
+fires = ["mercado-pago.access-token"]
+
+[[rules.negatives]]
+text = ["APP_USR-", "SHORT"]
+
+[[rules.negatives]]
+text = ["APP_USR-", "123456789012", "3456-051214-", "zzz"]

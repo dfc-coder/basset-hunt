@@ -1,0 +1,32 @@
+# Own rules: Notion integration tokens.
+
+[[rules]]
+id = "notion.integration-token"
+provider = "notion"
+description = "Notion integration token (ntn_ or legacy secret_ prefix)"
+source = "https://developers.notion.com/page/changelog"
+informed_by = ["notion-api-token", "kingfisher.notion.1"]
+confidence = "medium"
+replaces = ["notion-api-token"]
+waiver = "Notion documents the ntn_ prefix and the legacy secret_ prefix; the lengths are known from the reference rules"
+regex = "\\b(?:ntn_[0-9A-Za-z]{40,50}|secret_[0-9A-Za-z]{43})\\b"
+entropy = 3.5
+keywords = ["ntn_", "secret_"]
+
+[[rules.positives]]
+before = "NOTION_TOKEN="
+secret = ["ntn_", "rkvFvNk4oe8Wam", "jsK9RYM5riKm4M", "CvdSwGmeqDzQ6N", "8EB7"]
+after = ""
+fires = ["notion.integration-token"]
+
+[[rules.positives]]
+before = "NOTION_TOKEN="
+secret = ["secret_", "yjW7jXgqPbepWq", "JmBT9SBpcMFvO7", "WuWhzwPJ80cISZ", "U"]
+after = ""
+fires = ["notion.integration-token"]
+
+[[rules.negatives]]
+text = ["ntn_", "SHORT"]
+
+[[rules.negatives]]
+text = ["secret_", "a_variable_n", "ame_that_is_", "long_enough_", "to_confuse"]

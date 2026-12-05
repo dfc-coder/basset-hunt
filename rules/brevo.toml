@@ -1,0 +1,26 @@
+# Own rules: Brevo (Sendinblue) API keys.
+
+[[rules]]
+id = "brevo.api-key"
+provider = "brevo"
+description = "Brevo API key (xkeysib- followed by 64 hex characters, a dash and 16 characters)"
+source = "https://developers.brevo.com/docs/api-key-authentication"
+informed_by = ["kingfisher.brevo.1", "sendinblue-api-token"]
+confidence = "high"
+replaces = ["kingfisher.brevo.1"]
+waiver = "Single spelling: the format is a fixed prefix and a fixed-length alphanumeric body; it is known from the reference rule and the provider only confirms the prefix"
+regex = "\\bxkeysib-[0-9a-f]{64}-[0-9A-Za-z]{16}\\b"
+entropy = 3.0
+keywords = ["xkeysib-"]
+
+[[rules.positives]]
+before = "BREVO_API_KEY="
+secret = ["xkeysib-", "f9d105060bcd95", "f00ea017251a8d", "19890875781974", "0753551dcd704b", "b5d74a41-u0b98", "QCl9uorg0qu"]
+after = ""
+fires = ["brevo.api-key"]
+
+[[rules.negatives]]
+text = ["xkeysib-", "SHORT"]
+
+[[rules.negatives]]
+text = ["xkeysib-", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzzzzzzzzzz", "zzzz-zzzzzzz", "zzzzzzzzz"]

@@ -1,0 +1,25 @@
+# MongoDB documents the prefix; the reference rule informs the body shape.
+
+[[rules]]
+id = "mongodb-atlas.service-account-secret"
+provider = "mongodb-atlas"
+description = "MongoDB Atlas Administration API service account client secret"
+source = "https://www.mongodb.com/docs/atlas/configure-api-access/"
+informed_by = ["kingfisher.mongodb.4"]
+replaces = ["kingfisher.mongodb.4"]
+confidence = "medium"
+regex = '\b(mdb_sa_sk_[A-Za-z0-9_-]{6}[A-Za-z0-9]{34})(?:[^A-Za-z0-9_-]|\z)'
+secretGroup = 1
+keywords = ["mdb_sa_sk_"]
+
+[[rules.positives]]
+before = 'ATLAS_CLIENT_SECRET="'
+secret = ["mdb_sa_", "sk_", "k9_X4a", "Z4mT2yF7K", "n8Wc3qH6U", "r5Yd0VjQp", "3LftN9a"]
+after = '"'
+fires = ["mongodb-atlas.service-account-secret"]
+
+[[rules.negatives]]
+text = ["mdb_sa_", "sk_", "PLACEHOLDER"]
+
+[[rules.negatives]]
+text = ["mdb_sa_", "sk_", "k9_X4a", "Z4mT2yF7K", "n8Wc3qH6U", "r5Yd0VjQp", "3LftN9a", "_suffix"]

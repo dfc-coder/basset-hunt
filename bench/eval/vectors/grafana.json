@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "family": "grafana",
+  "vectors": [
+    {
+      "id": "grafana-docs-service-account-token-1",
+      "origin": "provider-documented",
+      "before": "curl -H \"Authorization: Bearer ",
+      "secret": [
+        "glsa_i",
+        "NValId",
+        "inVali",
+        "Dinval",
+        "idinva",
+        "lidinv",
+        "a_5b58",
+        "2697"
+      ],
+      "after": "\" -X GET '<g",
+      "source": "https://grafana.com/docs/grafana/latest/administration/service-accounts/",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-01"
+    }
+  ]
+}

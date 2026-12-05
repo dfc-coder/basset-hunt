@@ -1,0 +1,24 @@
+# Own rules: Hugging Face user access tokens.
+
+[[rules]]
+id = "huggingface.access-token"
+provider = "huggingface"
+description = "Hugging Face user access token (hf_)"
+source = "https://huggingface.co/docs/hub/security-tokens"
+informed_by = ["huggingface-access-token", "kingfisher.huggingface.1"]
+confidence = "medium"
+replaces = ["huggingface-access-token", "kingfisher.huggingface.1"]
+regex = "\\bhf_[0-9A-Za-z]{34}\\b"
+keywords = ["hf_"]
+
+[[rules.positives]]
+before = "HF_TOKEN="
+secret = ["hf_", "y0DnClmtJW0YhI", "Qohxdt7KBYx8EM", "kbncth"]
+after = ""
+fires = ["huggingface.access-token"]
+
+[[rules.negatives]]
+text = ["hf_", "SHORT"]
+
+[[rules.negatives]]
+text = ["hf_oauth_", "i6IlYL5Q4plt", "dwZwGt6zxXDf", "KOJObzIQ5h"]

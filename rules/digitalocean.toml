@@ -1,0 +1,30 @@
+# Own rules: DigitalOcean API tokens (personal access, OAuth access and OAuth refresh).
+
+[[rules]]
+id = "digitalocean.token"
+provider = "digitalocean"
+description = "DigitalOcean API token (dop_v1_, doo_v1_, dor_v1_)"
+source = "https://www.digitalocean.com/blog/updated-api-tokens-new-management-features"
+informed_by = ["digitalocean-pat", "digitalocean-access-token", "digitalocean-refresh-token", "spdb-digitaloceantoken"]
+confidence = "high"
+replaces = ["digitalocean-pat", "digitalocean-access-token", "digitalocean-refresh-token"]
+regex = "\\bd(?:op|oo|or)_v1_[0-9a-f]{64}\\b"
+keywords = ["_v1_"]
+
+[[rules.positives]]
+before = "DIGITALOCEAN_TOKEN="
+secret = ["dop_v1_", "3fa91c07d2b84e65", "a0c1d7e9f4b2386d", "5e1a9c0b7d3f2486", "c9e0a1b5d7f38264"]
+after = ""
+fires = ["digitalocean.token"]
+
+[[rules.positives]]
+before = "https://example.com/callback#access_token="
+secret = ["doo_v1_", "b7c20e91a4d85f36", "1e9a0c7b3d2f4685", "a0d9c1e7b5f3248c", "6e0a1b9d7c5f3482"]
+after = ""
+fires = ["digitalocean.token"]
+
+[[rules.negatives]]
+text = ["dop_v1_", "SHORT"]
+
+[[rules.negatives]]
+text = ["doo_v1_", "EXAMPLE4ea...381"]

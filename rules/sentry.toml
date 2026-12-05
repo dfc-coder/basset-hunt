@@ -1,0 +1,30 @@
+# Own rules: Sentry auth tokens. A DSN is public by design and is not reported.
+
+[[rules]]
+id = "sentry.auth-token"
+provider = "sentry"
+description = "Sentry personal or organization auth token (sntryu_, sntrys_)"
+source = "https://docs.sentry.io/security-legal-pii/security/token-formats/"
+informed_by = ["sentry-user-token", "sentry-org-token"]
+confidence = "high"
+replaces = ["sentry-user-token", "sentry-org-token", "kingfisher.sentry.2"]
+regex = "\\bsntry(?:u_[0-9a-f]{64}|s_[0-9A-Za-z+/=]{100,300}_[0-9A-Za-z+/]{43})\\b"
+keywords = ["sntryu_", "sntrys_"]
+
+[[rules.positives]]
+before = "SENTRY_AUTH_TOKEN="
+secret = ["sntryu_", "f2cabc0823c174", "5330b07c40ea8b", "314ab1dbfce254", "5e995155e5a75e", "33f65c6c"]
+after = ""
+fires = ["sentry.auth-token"]
+
+[[rules.positives]]
+before = "SENTRY_AUTH_TOKEN="
+secret = ["sntrys_", "Is1uATeuzHN7bH", "LVMJBgOewk82O0", "btM28f9XgGEpb2", "JZ9/s781mY23hv", "F8PExRwmZ1iMPZ", "m2jtO4kjupffF2", "b1RHnYNhhcKpDI", "MnyG2L+ZNjLSQv", "fznzdfKI2y5Ebo", "iALJlpV74qv/05", "dfsstNS07l_4q7", "ZVXQpw8aUjydLA", "WPo3veMxqxSPe0", "h1/65OvSa401"]
+after = ""
+fires = ["sentry.auth-token"]
+
+[[rules.negatives]]
+text = ["sntryu_", "SHORT"]
+
+[[rules.negatives]]
+text = ["https://", "c456472691bd", "3c18f5451d1a", "eacdd7fc@o1.", "ingest.sentr", "y.io/1"]

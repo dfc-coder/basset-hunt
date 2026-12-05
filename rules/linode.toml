@@ -1,0 +1,26 @@
+# Own rules: Linode personal access tokens, anchored on linode.
+
+[[rules]]
+id = "linode.access-token"
+provider = "linode"
+description = "Linode personal access token (64 hex characters) assigned to a linode token name"
+source = "https://techdocs.akamai.com/linode-api/reference/get-started"
+informed_by = ["kingfisher.linode.1"]
+confidence = "medium"
+replaces = ["kingfisher.linode.1"]
+regex = "(?i)\\blinode\\w{0,20}(?:token|key|pat)\\w{0,10}[\\s\"\\':=]{1,6}([0-9a-f]{64})\\b"
+secretGroup = 1
+entropy = 3.0
+keywords = ["linode"]
+
+[[rules.positives]]
+before = "LINODE_TOKEN="
+secret = ["0dd5460b61b66f", "8164399422c16a", "e2f8ef3cb05e07", "52d9d2ad32911c", "6eda4489"]
+after = ""
+fires = ["linode.access-token"]
+
+[[rules.negatives]]
+text = ["LINODE_TOKEN=", "SHORT"]
+
+[[rules.negatives]]
+text = ["TOKEN=", "8cd6fc7d8894", "885b00209c31", "642aca0482b7", "b4d731d401e1", "f9e16fe36790", "3825"]

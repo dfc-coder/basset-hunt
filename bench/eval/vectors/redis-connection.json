@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "family": "redis-connection",
+  "vectors": [
+    {
+      "id": "redis-iana-uri-1",
+      "origin": "provider-documented",
+      "before": "",
+      "secret": [
+        "redis:",
+        "//user",
+        ":secre",
+        "t@loca",
+        "lhost:",
+        "6379/0"
+      ],
+      "after": "",
+      "source": "https://www.iana.org/assignments/uri-schemes/prov/redis",
+      "license": "provider documentation example",
+      "retrieved": "2026-12-02"
+    }
+  ]
+}
