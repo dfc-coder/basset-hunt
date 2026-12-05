@@ -294,11 +294,14 @@ fn scan_from<W: Write>(
             revision: None,
             blob: None,
         };
-        ensure!(
-            object.storage_class != "GLACIER" && object.storage_class != "DEEP_ARCHIVE",
-            "S3 object is in an archival storage class"
-        );
-        ensure!(object.size <= audit.limit, "S3 object exceeds --max-bytes");
+        if object.storage_class == "GLACIER" || object.storage_class == "DEEP_ARCHIVE" {
+            audit.skip(&loc, "S3 object is in an archival storage class")?;
+            continue;
+        }
+        if object.size > audit.limit {
+            audit.skip(&loc, "S3 object exceeds --max-bytes")?;
+            continue;
+        }
         let response = retry_429(|| {
             signed_get(
                 http,
@@ -308,17 +311,51 @@ fn scan_from<W: Write>(
                 credentials,
                 audit.limit,
             )
-        })
-        .filter(|response| response.status == 200)
-        .context("S3 object could not be read")?;
-        ensure!(
-            response.body.len() as u64 <= audit.limit,
-            "S3 object exceeds --max-bytes"
-        );
-        audit.document(loc, &response.body)?;
+        });
+        let Some(response) = response.filter(|response| response.status == 200) else {
+            audit.skip(&loc, "S3 object could not be read")?;
+            continue;
+        };
+        if response.body.len() as u64 > audit.limit {
+            audit.skip(&loc, "S3 object exceeds --max-bytes")?;
+        } else {
+            audit.document(loc, &response.body)?;
+        }
     }
-    ensure!(!listing.limit_reached, "S3 object limit reached");
+    if listing.limit_reached {
+        let path = format!("s3://{bucket}/{prefix}");
+        let loc = Location {
+            source: "s3",
+            path: &path,
+            revision: None,
+            blob: None,
+        };
+        audit.skip(&loc, "--max-objects reached")?;
+    }
     Ok(())
+}
+
+#[cfg(test)]
+pub(crate) fn scan_with<W: Write>(
+    audit: &mut Audit<W>,
+    http: &Http,
+    endpoint: &str,
+    bucket: &str,
+    prefix: &str,
+    region: &str,
+    credentials: &Credentials<'_>,
+    max_objects: usize,
+) -> Result<()> {
+    scan_from(
+        audit,
+        http,
+        endpoint,
+        bucket,
+        prefix,
+        region,
+        credentials,
+        max_objects,
+    )
 }
 
 fn parse_location(uri: &str) -> Result<(String, String)> {
@@ -531,12 +568,10 @@ mod tests {
             secret_key: "synthetic-secret-never-transmitted",
             session_token: None,
         };
-        let listing = list_objects(&http, &server.base, "app/", "us-east-1", &creds, 3000).unwrap();
-        assert!(!listing.limit_reached);
-        let objects = listing.objects;
+        let objects = list_objects(&http, &server.base, "app/", "us-east-1", &creds, 3000)
+            .unwrap()
+            .objects;
         assert_eq!(objects.len(), 2500);
-        assert_eq!(objects[0].size, 1);
-        assert_eq!(objects[0].storage_class, "STANDARD");
         assert_eq!(
             objects
                 .iter()

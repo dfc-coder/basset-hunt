@@ -114,7 +114,12 @@ enum Source {
     /// Scan added lines between two commits in a local repository.
     GitRange { repo: PathBuf, #[arg(long)] base: String, #[arg(long)] head: String },
     /// Scan objects under a prefix in an AWS S3 bucket
-    S3 { uri: String, #[arg(long)] region: Option<String> },
+    S3 {
+        uri: String,
+        #[arg(long)] region: Option<String>,
+        #[arg(long, default_value_t = s3::DEFAULT_MAX_OBJECTS)]
+        max_objects: usize,
+    },
     /// Scan changed files from the Git index.
     Staged { repo: PathBuf },
     /// Print the number of compiled detectors.
@@ -667,6 +672,7 @@ fn run() -> Result<u8> {
         baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(), not_read: BTreeMap::new(),
     };
     let git_history = matches!(cli.command, Source::Git { .. } | Source::GitRange { .. });
+    let show_partial_summary = matches!(cli.command, Source::S3 { .. });
     let result = match cli.command {
         Source::Fs { path } => inputs::files(&path, &mut audit),
         Source::Stdin { name } => inputs::stream(io::stdin().lock(),
@@ -674,7 +680,7 @@ fn run() -> Result<u8> {
         Source::Records => inputs::records(io::stdin().lock(), &mut audit),
         Source::Git { repo } => git::scan(&repo, false, &mut audit),
         Source::GitRange { repo, base, head } => git::scan_range(&repo, &base, &head, &mut audit),
-        Source::S3 { uri, region } => s3::scan(&mut audit, &uri, region.as_deref(), s3::DEFAULT_MAX_OBJECTS),
+        Source::S3 { uri, region, max_objects } => s3::scan(&mut audit, &uri, region.as_deref(), max_objects),
         Source::Staged { repo } => git::scan(&repo, true, &mut audit),
         _ => unreachable!("handled before scanning"),
     };
@@ -740,10 +746,14 @@ fn run() -> Result<u8> {
         }
     }
     audit.out.flush()?;
-    result?;
-    if let Some((path, baseline)) = audit.baseline_writer.take() {
+    if result.is_ok() && let Some((path, baseline)) = audit.baseline_writer.take() {
         ensure!(audit.incomplete == 0, "cannot write a baseline from an incomplete scan");
         baseline.write(&path)?;
+    }
+    if show_partial_summary && !grouped_output {
+        if let Err(error) = result { eprintln!("basset: {error:#}"); }
+    } else {
+        result?;
     }
     if !grouped_output {
         eprintln!("{}", json!({"documents":audit.documents, "candidates":audit.candidates,
@@ -778,6 +788,29 @@ mod tests {
         let secret_start = bytes.iter().position(|&byte| byte == b's').unwrap();
         assert!(overlaps_added_lines(bytes, secret_start, b"secret", &[2..=2]));
         assert!(!overlaps_added_lines(bytes, secret_start, b"secret", &[1..=1]));
+    }
+
+    #[test]
+    fn s3_reports_incomplete_coverage() {
+        use crate::s3::{Credentials, scan_with};
+        use crate::verify::{Http, testing::{Reply, Server}};
+        use std::time::Duration;
+
+        let listing = "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>app/a</Key><Size>1</Size></Contents><Contents><Key>app/b</Key><Size>1</Size></Contents><Contents><Key>app/c</Key><Size>1</Size></Contents></ListBucketResult>";
+        let server = Server::start(vec![Reply::new(200, listing), Reply::new(200, "ghp_0123456789abcdefghijklmnopqrstuvwxyz"), Reply::new(200, "clean")]);
+        let http = Http::with_limits(Duration::from_secs(3), 1000.0, 1000.0);
+        let creds = Credentials { access_key: "AKIAEXAMPLEKEYID0000", secret_key: "secret-is-signing-only", session_token: None };
+        let mut audit = test_audit(1024);
+        scan_with(&mut audit, &http, &server.base, "bucket", "app/", "us-east-1", &creds, 2).unwrap();
+        assert_eq!(audit.documents, 2);
+        assert_eq!(audit.incomplete, 1);
+        assert_eq!(audit.skipped.get("--max-objects reached").unwrap().count, 1);
+        assert!(audit.not_read.is_empty());
+        let requests = server.requests();
+        assert_eq!(requests.len(), 3, "third object must not be fetched");
+        assert_eq!(requests[1].request_line, "GET /app/a HTTP/1.1");
+        assert_eq!(requests[2].request_line, "GET /app/b HTTP/1.1");
+        assert!(String::from_utf8(audit.out).unwrap().contains("s3://bucket/app/a"));
     }
 
     #[test]
