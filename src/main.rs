@@ -20,6 +20,8 @@ mod s3;
 mod slack;
 #[path = "sources/jira.rs"]
 mod jira;
+#[path = "sources/confluence.rs"]
+mod confluence;
 mod verify;
 mod view;
 
@@ -128,6 +130,8 @@ enum Source {
     Slack { #[arg(long)] query: Option<String>, #[arg(long, default_value_t = slack::DEFAULT_MAX_ITEMS)] max_items: usize },
     /// Search Jira Cloud issues and comments with JQL.
     Jira { base_url: String, #[arg(long)] jql: Option<String>, #[arg(long, default_value_t = jira::DEFAULT_MAX_ITEMS)] max_items: usize },
+    /// Search Confluence Cloud content with CQL.
+    Confluence { base_url: String, #[arg(long)] cql: Option<String>, #[arg(long, default_value_t = confluence::DEFAULT_MAX_ITEMS)] max_items: usize },
     /// Scan changed files from the Git index.
     Staged { repo: PathBuf },
     /// Print the number of compiled detectors.
@@ -682,6 +686,7 @@ fn run() -> Result<u8> {
     let source_scope = match &cli.command {
         Source::Slack { .. } => Some("Slack messages matching query scanned; files and attachments not read".to_owned()),
         Source::Jira { .. } => Some("Jira issues matching JQL scanned; edit history and attachments not read".to_owned()),
+        Source::Confluence { .. } => Some("Confluence content matching CQL scanned; version history and attachments not read".to_owned()),
         _ => None,
     };
     let git_history = matches!(cli.command, Source::Git { .. } | Source::GitRange { .. });
@@ -704,6 +709,12 @@ fn run() -> Result<u8> {
             let email = std::env::var("BASSET_ATLASSIAN_EMAIL").ok().filter(|v| !v.is_empty()).context("set BASSET_ATLASSIAN_EMAIL")?;
             let token = std::env::var("BASSET_ATLASSIAN_TOKEN").ok().filter(|v| !v.is_empty()).context("set BASSET_ATLASSIAN_TOKEN")?;
             jira::scan(&mut audit, &base_url, jql, &email, &token, max_items)
+        },
+        Source::Confluence { base_url, cql, max_items } => {
+            let cql = cql.as_deref().filter(|q| !q.trim().is_empty()).context("basset confluence requires --cql")?;
+            let email = std::env::var("BASSET_ATLASSIAN_EMAIL").ok().filter(|v| !v.is_empty()).context("set BASSET_ATLASSIAN_EMAIL")?;
+            let token = std::env::var("BASSET_ATLASSIAN_TOKEN").ok().filter(|v| !v.is_empty()).context("set BASSET_ATLASSIAN_TOKEN")?;
+            confluence::scan(&mut audit, &base_url, cql, &email, &token, max_items)
         },
         Source::Staged { repo } => git::scan(&repo, true, &mut audit),
         _ => unreachable!("handled before scanning"),
