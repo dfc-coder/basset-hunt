@@ -271,6 +271,22 @@ Fingerprints are location-based, not value-based. Moving a finding to a differen
 
 Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it (maximum 256 MiB). Export records stream independently; raw stdin is one bounded document. Oversized documents and detector truncation mark the run incomplete. Directory scans include hidden files and inspect regular files only, skipping symlinks and .git entries. Model weights are not decoded; see below for encoded content and archives. Use a stable local snapshot when scanning a concurrently changing directory.
 
+### Migrating baselines to the own catalog
+
+At repository commit `e3b96d7`, the new catalog still suppressed four findings from the old history baseline (47 entries) and none from the old vendor baseline (76 entries). To reproduce, scan a checkout at `e3b96d7` with the new binary and each file as it existed before regeneration:
+
+```bash
+old=$(mktemp -d)
+for scope in history vendor; do
+  git show "762d9c2^:bench/$scope-secrets.baseline.json" > "$old/$scope.json"
+  basset git /path/to/e3b96d7-checkout --format jsonl --baseline "$old/$scope.json" > "$old/$scope.jsonl"
+  # Exit 1 is expected here (unmatched findings); exit 2 means the measurement failed.
+  jq -c 'select(has("baselined")) | {baselined}' "$old/$scope.jsonl"
+done
+```
+
+To migrate your own baseline, generate a separate file with `basset git ./service --write-baseline /secure/service-new-baseline.json`. Review any new matches before replacing the old baseline; do not accept every match just to make CI pass. Keep baseline artifacts private if the location metadata is sensitive.
+
 ## Inventory-backed verification
 
 `verified` means that the exact detected bytes match an HMAC-SHA-256 fingerprint whose trusted inventory record said **active** at `checked_at`. Basset Hunt does not authenticate with discovered values or contact issuers. A record can become outdated before it expires. Permissions are supplied by the owner. A provider credential ID or a masked suffix alone cannot establish this match.

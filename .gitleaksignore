@@ -1,0 +1,14 @@
+# Historical synthetic fixtures reviewed for the own-engine migration.
+# Exact commit, file, rule and line only; new appearances are still scanned.
+5a47ec8550ae26727028331913a40e6e65c79c3e:rules/planetscale.toml:generic-api-key:24
+5a47ec8550ae26727028331913a40e6e65c79c3e:rules/supabase.toml:generic-api-key:16
+59372370852787d4d8e2b2feb07ae2a43142e7b4:rules/plaid.toml:generic-api-key:17
+7c38a55f517acb8d6243d444132b3d531d89f0a5:src/view/project.rs:generic-api-key:226
+8552cdd0cbac640d242c6e2a4ca3dc43b81119e5:tests/test_eval_labels.py:generic-api-key:94
+92f8c1e4f78b7732d2bbad6df466582a2f985ae4:rules/linear.toml:generic-api-key:17
+beda02136cd5c0b8c99b2fa08683e8fab5fcf2cb:tests/e2e.py:generic-api-key:305
+beda02136cd5c0b8c99b2fa08683e8fab5fcf2cb:vendor/secrets_scanner/src/scanner/tests.rs:generic-api-key:764
+c905ca8057e27a99cb27639af3fd38c708ba472f:rules/atlassian.toml:generic-api-key:18
+dcb2369f17b06e863c345f89990d1fc0df284109:src/decode.rs:generic-api-key:573
+e01e3af1610173008dcffa8b4881862dd55b7503:src/verify/providers.rs:gitlab-pat:121
+fc26a7ff400382bc5a114361f4bc9a1782f3f12d:tests/test_eval_vectors.py:generic-api-key:61
