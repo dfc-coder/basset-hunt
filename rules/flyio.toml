@@ -2,7 +2,7 @@
 
 [[rules]]
 id = "flyio.access-token"
-provider = "flyio"
+provider = "fly-io"
 description = "Fly.io access token (fm2_ macaroon, usually after FlyV1)"
 source = "https://fly.io/docs/security/tokens/"
 informed_by = ["flyio-access-token", "kingfisher.flyio.1"]

@@ -3,18 +3,14 @@
   "family": "postmark",
   "vectors": [
     {
-      "id": "postmark-docs-api-test-token-1",
-      "origin": "provider-documented",
-      "before": "passing the `",
-      "secret": [
-        "POSTMA",
-        "RK_API",
-        "_TEST"
-      ],
-      "after": "` value in t",
+      "id": "postmark-header-synthetic-1",
+      "origin": "internal-regression",
+      "before": "X-Postmark-Server-Token: ",
+      "secret": ["4b0db8c7-2a14-41dc-", "8076-397c4d6acbe9"],
+      "after": "\n",
       "source": "https://postmarkapp.com/developer/api/overview",
-      "license": "provider documentation example",
-      "retrieved": "2026-12-01"
+      "license": "project-authored synthetic example",
+      "retrieved": "2026-12-04"
     }
   ]
 }

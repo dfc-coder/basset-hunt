@@ -2,7 +2,7 @@
 
 [[rules]]
 id = "checkout.secret-key"
-provider = "checkout"
+provider = "checkout-com"
 description = "Checkout.com secret key (sk_sbox_ sandbox form or sk_ plus UUID)"
 source = "https://www.checkout.com/docs/developer-resources/api/manage-api-keys/api-keys"
 informed_by = ["kingfisher.checkout.1", "spdb-checkout-1"]

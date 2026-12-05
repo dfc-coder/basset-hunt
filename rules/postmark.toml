@@ -1,0 +1,24 @@
+# The documented POSTMARK_API_TEST sentinel must not be reported as a credential.
+
+[[rules]]
+id = "postmark.api-token"
+provider = "postmark"
+description = "UUID assigned to the Postmark server or account authentication header"
+source = "https://postmarkapp.com/developer/api/overview"
+informed_by = ["spdb-postmark"]
+confidence = "medium"
+regex = '(?i)\bx-postmark-(?:server|account)-token\b["\x27]?[\t ]*[:=][\t ]*["\x27]?([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\b'
+secretGroup = 1
+keywords = ["x-postmark-"]
+
+[[rules.positives]]
+before = "X-Postmark-Server-Token: "
+secret = ["1a67db5c-0e24-4b79-", "83f1-af25679c0d8e"]
+after = "\n"
+fires = ["postmark.api-token"]
+
+[[rules.negatives]]
+text = ["X-Postmark-Server-Token: ", "POSTMARK_API_TEST"]
+
+[[rules.negatives]]
+text = ["X-Request-ID: ", "1a67db5c-0e24-4b79-", "83f1-af25679c0d8e"]

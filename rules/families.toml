@@ -453,7 +453,7 @@ status = "format-only"
 id = "postmark"
 name = "Postmark"
 group = "messaging"
-status = "context-only"
+status = "format-only"
 
 [[families]]
 id = "brevo"
@@ -498,6 +498,7 @@ id = "neon"
 name = "Neon"
 group = "data"
 status = "context-only"
+shared_rule = "database.postgres-uri"
 
 [[families]]
 id = "firebase"
