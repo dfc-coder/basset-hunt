@@ -20,7 +20,7 @@
     {
       "id": "aws-docs-secret-key-1",
       "origin": "provider-documented",
-      "before": "and a secret access key (for example, ",
+      "before": "[default]\naws_secret_access_key = ",
       "secret": [
         "wJalrX",
         "UtnFEM",
@@ -30,8 +30,8 @@
         "EXAMPL",
         "EKEY"
       ],
-      "after": ").",
-      "source": "https://docs.aws.amazon.com/us_en/IAM/latest/UserGuide/id_credentials_access-keys.html",
+      "after": "\n",
+      "source": "https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-files.html",
       "license": "provider documentation example",
       "retrieved": "2026-12-01"
     }

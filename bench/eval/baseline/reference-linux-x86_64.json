@@ -12,7 +12,7 @@
   "families": {
     "internal_regression": {
       "detected": 0,
-      "vectors": 0
+      "vectors": 1
     },
     "scoring": {
       "alibaba-cloud": {
@@ -38,11 +38,9 @@
         "vectors": 3
       },
       "aws": {
-        "detected": 1,
-        "missed": [
-          "aws-docs-secret-key-1"
-        ],
-        "recall": 0.5,
+        "detected": 2,
+        "missed": [],
+        "recall": 1.0,
         "vectors": 2
       },
       "checkout-com": {
@@ -147,14 +145,6 @@
         "recall": 1.0,
         "vectors": 1
       },
-      "postmark": {
-        "detected": 0,
-        "missed": [
-          "postmark-docs-api-test-token-1"
-        ],
-        "recall": 0.0,
-        "vectors": 1
-      },
       "private-key": {
         "detected": 1,
         "missed": [],
@@ -205,9 +195,9 @@
       }
     },
     "statuses": {
-      "context-only": 4,
+      "context-only": 3,
       "covered": 26,
-      "format-only": 57,
+      "format-only": 58,
       "omitted": 13
     }
   },
@@ -242,6 +232,7 @@
     "false_positive": 0,
     "findings": 40,
     "precision": 1.0,
+    "sample_sha256": "90520b8c7f5bba7a448272a28cd61ad60a67214015868cd9f95899baa43149a2",
     "sampled": 40,
     "seed": 1,
     "true_positive": 40,

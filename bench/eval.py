@@ -8,8 +8,10 @@ output allows. Vectors written by this project (`internal-regression`) are count
 """
 import argparse
 import collections
+import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -43,11 +45,14 @@ def line_starts(text):
 
 def detects(binary, vector):
     """True when `binary stdin` reports a finding that starts at or before the end of the vector's secret."""
-    text, _, secret_end = eval_vectors.assemble(vector)
+    text, secret_start, secret_end = eval_vectors.assemble(vector)
     done = subprocess.run([binary, "stdin", "--name", "vector.txt"], input=text, capture_output=True,
                           text=True, encoding="utf-8")
     if done.returncode not in OK_EXIT_CODES:
         sys.exit(f"{binary} exited {done.returncode} on vector {vector['id']}")
+    secret = text.encode("utf-8")[secret_start:secret_end].decode("utf-8")
+    if len(secret) >= 8 and any(secret in output for output in (done.stdout, done.stderr)):
+        sys.exit(f"evaluation: unredacted value on vector {vector['id']}")
     starts = line_starts(text)
     for raw in done.stdout.splitlines():
         record = json.loads(raw)
@@ -109,13 +114,16 @@ def scan_findings(binary, repository, work):
     return found
 
 
-def build_report(binary, repositories, vectors, family_list, labels, seed, previous=None, introduced=frozenset()):
+def build_report(binary, repositories, vectors, family_list, labels, seed, previous=None, introduced=frozenset(),
+                 reference=None):
     """Return the aggregate report and its positional sample after every source was measured."""
     for name in [name for name in os.environ if name.startswith("GIT_")]:
         del os.environ[name]
     version = run(binary, "--version").split()[-1]
+    with open(shutil.which(binary), "rb") as executable:
+        digest = hashlib.file_digest(executable, "sha256").hexdigest()
     report = {"schema": SCHEMA,
-              "binary": {"version": version, "rules": json.loads(run(binary, "rules"))},
+              "binary": {"version": version, "sha256": digest, "rules": json.loads(run(binary, "rules"))},
               "families": {"statuses": dict(collections.Counter(f["status"] for f in family_list)),
                            **recall(binary, vectors)},
               "noise": {}, "limits": list(LIMITS)}
@@ -130,8 +138,15 @@ def build_report(binary, repositories, vectors, family_list, labels, seed, previ
                                      "findings": len(found)}
             scope.extend({"repo": name, **finding} for finding in found)
     sampled = eval_labels.sample(scope, seed, introduced)
-    report["precision"] = {**eval_labels.precision(sampled, labels), "findings": len(scope),
-                           "sampled": len(sampled), "seed": seed}
+    sample_sha = eval_labels.sample_digest(sampled)
+    scores = eval_labels.precision(sampled, labels)
+    if reference is not None and reference["noise"] == report["noise"]:
+        reference_precision = reference["precision"]
+        if reference_precision.get("sample_sha256") == sample_sha:
+            # Reuse the aggregate only for identical findings on identical pinned inputs.
+            scores = {name: reference_precision[name] for name in scores}
+    report["precision"] = {**scores, "findings": len(scope), "sampled": len(sampled),
+                           "seed": seed, "sample_sha256": sample_sha}
     report["long_tail"] = long_tail(rule_ids(previous), rule_ids(binary)) if previous else None
     return report, sampled
 
@@ -168,7 +183,10 @@ def main():
     parser.add_argument("out", type=Path, help="report file to write")
     parser.add_argument("--binary", default="target/release/basset")
     parser.add_argument("--previous", help="binary of the previous release, for the long-tail comparison")
-    parser.add_argument("--labels", type=Path, help="manual labels file (see eval_labels.py)")
+    labeling = parser.add_mutually_exclusive_group()
+    labeling.add_argument("--labels", type=Path, help="manual labels file (see eval_labels.py)")
+    labeling.add_argument("--reuse-reference-labels", action="store_true",
+                          help="reuse the aggregate only if the sample matches the pinned reference exactly")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--sample-out", type=Path, help="write the scored, metadata-only precision sample")
     args = parser.parse_args()
@@ -181,8 +199,15 @@ def main():
     if args.sample_out is not None and args.out.resolve() == args.sample_out.resolve():
         parser.error("report and sample need different paths")
     resolve = lambda path: str(Path(path).resolve()) if os.sep in path else path
-    report = evaluate(resolve(args.binary), args.out, noise.REPOSITORIES, vectors, family_list, labels, args.seed,
-                      sample_out=args.sample_out, previous=resolve(args.previous) if args.previous else None)
+    reference = None
+    if args.reuse_reference_labels:
+        from eval_gate import BASELINE
+        reference = json.loads(BASELINE.read_text(encoding="utf-8"))
+    binary = resolve(args.binary)
+    previous = resolve(args.previous) if args.previous else None
+    introduced = set(rule_ids(binary)) - set(rule_ids(previous)) if previous else frozenset()
+    report = evaluate(binary, args.out, noise.REPOSITORIES, vectors, family_list, labels, args.seed,
+                      sample_out=args.sample_out, previous=previous, introduced=introduced, reference=reference)
     scored = report["families"]["scoring"]
     print(f"{len(scored)} families scored, precision {report['precision']['precision']}, report in {args.out}")
 
