@@ -419,6 +419,7 @@ pub(crate) struct Scope {
     pub(crate) confidence: Option<&'static str>,
     /// Whether `--verify` or `--inventory` was given.
     pub(crate) verification_requested: bool,
+    pub(crate) source_scope: Option<String>,
 }
 
 impl Scope {
@@ -430,6 +431,9 @@ impl Scope {
             lines.push(format!("Not read: {}", items.join(" · ")));
         }
         let mut notes = Vec::new();
+        if let Some(scope) = &self.source_scope {
+            lines.push(format!("Scope: {scope}"));
+        }
         if self.custom_rules {
             notes.push("includes custom rules".to_owned());
         }
@@ -1086,6 +1090,7 @@ mod tests {
             custom_rules: false,
             confidence: Some("high"),
             verification_requested: false,
+            source_scope: None,
         };
         let text = header(6, &skipped, &scope, 0, &Collector::new());
         assert!(

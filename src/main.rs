@@ -16,6 +16,8 @@ mod serve;
 mod http;
 #[path = "sources/s3.rs"]
 mod s3;
+#[path = "sources/slack.rs"]
+mod slack;
 mod verify;
 mod view;
 
@@ -120,6 +122,8 @@ enum Source {
         #[arg(long, default_value_t = s3::DEFAULT_MAX_OBJECTS)]
         max_objects: usize,
     },
+    /// Search Slack messages matching an explicit query.
+    Slack { #[arg(long)] query: Option<String>, #[arg(long, default_value_t = slack::DEFAULT_MAX_ITEMS)] max_items: usize },
     /// Scan changed files from the Git index.
     Staged { repo: PathBuf },
     /// Print the number of compiled detectors.
@@ -671,8 +675,12 @@ fn run() -> Result<u8> {
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
         baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(), not_read: BTreeMap::new(),
     };
+    let source_scope = match &cli.command {
+        Source::Slack { .. } => Some("Slack messages matching query scanned; files and attachments not read".to_owned()),
+        _ => None,
+    };
     let git_history = matches!(cli.command, Source::Git { .. } | Source::GitRange { .. });
-    let show_partial_summary = matches!(cli.command, Source::S3 { .. });
+    let show_partial_summary = source_scope.is_some() || matches!(cli.command, Source::S3 { .. });
     let result = match cli.command {
         Source::Fs { path } => inputs::files(&path, &mut audit),
         Source::Stdin { name } => inputs::stream(io::stdin().lock(),
@@ -681,6 +689,11 @@ fn run() -> Result<u8> {
         Source::Git { repo } => git::scan(&repo, false, &mut audit),
         Source::GitRange { repo, base, head } => git::scan_range(&repo, &base, &head, &mut audit),
         Source::S3 { uri, region, max_objects } => s3::scan(&mut audit, &uri, region.as_deref(), max_objects),
+        Source::Slack { query, max_items } => {
+            let query = query.as_deref().filter(|q| !q.trim().is_empty()).context("basset slack requires --query")?;
+            let token = std::env::var("BASSET_SLACK_TOKEN").ok().filter(|v| !v.is_empty()).context("set BASSET_SLACK_TOKEN")?;
+            slack::scan(&mut audit, query, &token, max_items)
+        },
         Source::Staged { repo } => git::scan(&repo, true, &mut audit),
         _ => unreachable!("handled before scanning"),
     };
@@ -710,6 +723,7 @@ fn run() -> Result<u8> {
                 ConfidenceLevel::High => Some("high"),
             },
             verification_requested: cli.verify || cli.inventory.is_some(),
+            source_scope: source_scope.clone(),
         };
         if audit.baseline_writer.is_some() {
             // A baseline run lists nothing, so say what it recorded instead of "No credentials found."
@@ -758,6 +772,9 @@ fn run() -> Result<u8> {
     if !grouped_output {
         eprintln!("{}", json!({"documents":audit.documents, "candidates":audit.candidates,
             "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete}));
+    }
+    if source_scope.is_some() {
+        eprintln!("{}", json!({"scope":"query-limited","documents":audit.documents,"incomplete":audit.incomplete}));
     }
     Ok(if audit.incomplete > 0 { 2 } else if audit.emitted > 0 { 1 } else { 0 })
 }
