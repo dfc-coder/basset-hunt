@@ -61,6 +61,19 @@ class GateTests(unittest.TestCase):
             self.assertIn(expected, result.stdout)
         self.assertNotIn("recall[api-key]", result.stdout)
 
+    def test_release_requires_the_same_candidate_and_timely_pinned_workloads(self) -> None:
+        evaluation = {"binary": {"sha256": "candidate"}}
+        timing = {"sha256": {"candidate": "candidate"}, "workloads": {
+            name: {"commit": spec["commit"], "ratio": 0.8} for name, spec in noise.REPOSITORIES.items()}}
+        timing["workloads"]["generic-keywords"] = {"ratio": 0.8}
+        self.assertEqual(gate.timing_failures(timing, evaluation), [])
+        timing["sha256"]["candidate"] = "another-binary"
+        timing["workloads"]["rails/rails"] = {"commit": "wrong", "ratio": 0.79}
+        errors = "\n".join(gate.timing_failures(timing, evaluation))
+        self.assertIn("candidate differs", errors)
+        self.assertIn("throughput[rails/rails]: missing or wrong commit", errors)
+        self.assertIn("throughput[rails/rails]: 0.790x", errors)
+
     def test_noise_block_must_cover_every_pinned_repository(self) -> None:
         data = report()
         del data["noise"]["repositories"]["rails/rails"]

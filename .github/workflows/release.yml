@@ -44,7 +44,8 @@ jobs:
       - name: Smoke test
         shell: bash
         run: |
-          target/release/basset${{ matrix.exe }} rules | python3 -c "import json,sys; n=json.load(sys.stdin)['catalog_rules']; assert n >= 20, n"
+          set -o pipefail
+          target/release/basset${{ matrix.exe }} rules | python3 -c 'import json,sys; r=json.load(sys.stdin); assert min(r["catalog_rules"], r["compiled_rules"]) >= 100, r'
       - name: Package with checksum
         shell: bash
         env:
@@ -85,20 +86,35 @@ jobs:
           persist-credentials: false
       - run: cargo build --release --locked
       - run: cargo test --locked
+      - run: python3 scripts/rust-notices.py
       - run: python3 tests/e2e.py target/release/basset
   gate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - run: cargo build --release --locked
+      - name: Build candidate and pinned reference
+        shell: bash
+        run: |
+          cargo build --release --locked
+          reference=$(python3 -c 'import json,re; ref=json.load(open("bench/eval/baseline/reference-linux-x86_64.json"))["binary"]["source_commit"]; assert re.fullmatch("[0-9a-f]{40}", ref); print(ref)')
+          mkdir "$RUNNER_TEMP/reference"
+          git archive "$reference" | tar -x -C "$RUNNER_TEMP/reference"
+          cargo build --release --locked --manifest-path "$RUNNER_TEMP/reference/Cargo.toml" --target-dir "$RUNNER_TEMP/reference-target"
       - name: Run Basset benchmark
         run: |
-          python3 bench/run.py "$RUNNER_TEMP/bench"
-          python3 bench/noise.py "$RUNNER_TEMP/bench"
+          reference="$RUNNER_TEMP/reference-target/release/basset"
+          out="$RUNNER_TEMP/bench"
+          python3 bench/run.py "$out"
+          python3 bench/noise.py "$out"
+          python3 bench/eval.py "$out/evaluation.json" --previous "$reference" --reuse-reference-labels
+          python3 bench/throughput.py "$reference" target/release/basset > "$out/throughput.json"
       - name: Release acceptance gate
-        run: python3 bench/gate.py "$RUNNER_TEMP/bench/report.json"
+        run: |
+          out="$RUNNER_TEMP/bench"
+          python3 bench/gate.py "$out/report.json" --evaluation "$out/evaluation.json" --throughput "$out/throughput.json"
       - name: Preserve benchmark report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -107,6 +123,9 @@ jobs:
           path: |
             ${{ runner.temp }}/bench/report.json
             ${{ runner.temp }}/bench/report.md
+            ${{ runner.temp }}/bench/evaluation.json
+            ${{ runner.temp }}/bench/throughput.json
+            ${{ runner.temp }}/bench/gate.json
           if-no-files-found: warn
   publish:
     # Publishing needs the tests and the gate: a failure leaves binaries as artifacts only.

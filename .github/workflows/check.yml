@@ -22,9 +22,14 @@ jobs:
       - run: python3 tests/test_bench_noise.py
       - run: python3 tests/test_eval_sources.py
       - run: python3 tests/test_families.py
-      - run: python3 bench/families.py
+      - run: python3 bench/families.py --catalog rules
+      - run: python3 tests/test_rust_notices.py
+      - run: python3 scripts/rust-notices.py
       - run: python3 tests/test_provenance.py
-      - run: python3 bench/provenance.py
+      - name: Verify the checked-in rule provenance record
+        run: |
+          python3 bench/provenance.py --record "$RUNNER_TEMP/rule-provenance.json"
+          jq -se '.[0].rules == .[1].rules' bench/provenance/catalog.json "$RUNNER_TEMP/rule-provenance.json"
       - run: python3 tests/test_eval_labels.py
       - run: python3 tests/test_eval.py
       - run: python3 tests/test_eval_vectors.py

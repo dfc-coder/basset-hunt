@@ -41,7 +41,7 @@ Si falla la descarga, no coincide el SHA o el escaneo es incompleto, no se publi
 2. Ningún valor secreto en stdout ni stderr de Basset.
 3. Ruido: el bloque `noise` debe tener los tres repositorios de `noise.py` con su SHA fijado y un conteo entero no negativo de `basset`. Los topes son los de [`reference-linux-x86_64.json`](eval/baseline/reference-linux-x86_64.json): croc 0, Rails 21 y Django 5. Si falta el bloque, un repositorio o un conteo, el gate falla. Al superar un tope, el fallo nombra el repositorio y los dos conteos.
 
-El gate todavía no compara el rendimiento ni la precisión de la candidata con la referencia.
+Para una release, pasá además `--evaluation EVAL.json --throughput TIMINGS.json`: el gate exige los pisos del catálogo, recall de 1,0 con menos de 20 vectores (0,95 en el resto), evaluación sin familias pendientes ni hallazgos sin etiqueta, precisión y ruido no peores que la referencia y rendimiento ≥0,8×. Los dos informes deben corresponder al mismo binario candidato. Sin esas opciones, `gate.py` comprueba solo el benchmark interno y el ruido.
 
 El gate no escribe `gate.json` si falla. Al pasar, guarda el SHA-256 del informe usado.
 
@@ -54,14 +54,14 @@ Desde la raíz del repositorio, compilá la referencia en un clon temporal y eje
 ```bash
 set -e
 work=$(mktemp -d)
-git clone --quiet --no-local --no-checkout . "$work/reference"
-git -C "$work/reference" checkout --quiet --detach 1d26352099cc345a4c269bc85b1fcf97efaf5fb3
+mkdir "$work/reference"
+git archive 1d26352099cc345a4c269bc85b1fcf97efaf5fb3 | tar -x -C "$work/reference"
 cargo build --manifest-path "$work/reference/Cargo.toml" --release --locked --target-dir "$work/target"
 reference="$work/target/release/basset"
-(cd "$work/reference" && python3 bench/eval.py "$work/report.json" --binary "$reference" --seed 1)
+python3 bench/eval.py "$work/report.json" --binary "$reference" --seed 1 --reuse-reference-labels
 ```
 
-Esto reproduce la medición de ruido y detección. Para recalcular la precisión, añadí `--labels /ruta/privada/etiquetas.json` a la evaluación. Conservá los listados de hallazgos y las etiquetas detalladas fuera del repositorio; solo se versionan métricas agregadas.
+Esto reproduce la medición de ruido y detección. Para recalcular la precisión, añadí `--labels /ruta/privada/etiquetas.json` a la evaluación. CI usa `--reuse-reference-labels`: solo recupera los conteos revisados cuando los repositorios, commits y el SHA-256 de la muestra de identidades coinciden exactamente. No hay asignación automática de etiquetas; ante cualquier diferencia el gate falla hasta que exista evidencia revisada. Conservá los listados de hallazgos y las etiquetas detalladas fuera del repositorio.
 
 ## Medición de rendimiento (`throughput.py`)
 
@@ -69,7 +69,13 @@ Con la referencia compilada arriba, compilá la candidata y medí ambos binarios
 
 ```bash
 cargo build --release --locked
-python3 bench/throughput.py "$reference" target/release/basset
+python3 bench/eval.py /tmp/bench/evaluation.json --previous "$reference" --reuse-reference-labels
+python3 bench/throughput.py "$reference" target/release/basset > /tmp/bench/throughput.json
+python3 bench/gate.py /tmp/bench/report.json --evaluation /tmp/bench/evaluation.json --throughput /tmp/bench/throughput.json
 ```
 
 El informe incluye los hashes de ambos binarios y la mediana de tres ejecuciones alternadas en la misma máquina. Mide MB/s de entrada lógica: archivos de la instantánea o blobs Git únicos, sin sumar metadatos ni bytes extraídos de archivos codificados o comprimidos. El umbral es **0,8× en cada repositorio fijado y en la entrada con palabras genéricas**. El control sintético del mismo tamaño es informativo; la comparación no aísla el tiempo de una sola regla.
+
+## Procedencia del catálogo al cierre
+
+[`provenance/catalog.json`](provenance/catalog.json) registra las huellas y exenciones que comprueba `bench/provenance.py`. Para el motor y sus fixtures Rust se contrastó `src/detect/*.rs` con los archivos Rust del motor retirado en `251d3e3^`: no coincidieron bloques de siete líneas de contenido normalizado, excluyendo comentarios y declaraciones `use`. Es una comprobación de similitud literal, no prueba de autoría. Se conservan los avisos correspondientes a todas las fuentes citadas.
