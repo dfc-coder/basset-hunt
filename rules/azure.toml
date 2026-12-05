@@ -60,3 +60,26 @@ text = ["AZURE_CLIENT_SECRET=", "k7P2Q~", "short"]
 
 [[rules.negatives]]
 text = ["AZURE_CLIENT_SECRET=", "k7P2X~", "Vd9sXw3LrT", "0eZb5NhYc8", "Ja4uGm6QfK", "p1Rw"]
+
+[[rules]]
+id = "azure.devops-pat"
+provider = "azure"
+description = "Azure DevOps personal access token with the current AZDO signature"
+source = "https://learn.microsoft.com/en-us/purview/sit-defn-azure-devops-personal-access-token"
+informed_by = ["kingfisher.azure.devops.2"]
+confidence = "high"
+replaces = ["kingfisher.azure.devops.2"]
+regex = '\b[A-Za-z0-9]{76}AZDO[A-Za-z0-9]{4}\b'
+keywords = ["azdo"]
+
+[[rules.positives]]
+before = "AZURE_DEVOPS_PAT="
+secret = ["vj93s62k8iukdoma94z", "r31fgxz29ib4j0cew5x", "6ozu3gw9x7l9f0yhtw8", "r5m8ns42e76p1ukd7e9", "AZDO", "9ecn"]
+after = ""
+fires = ["azure.devops-pat"]
+
+[[rules.negatives]]
+text = ["AZURE_DEVOPS_PAT=", "prefix", "AZDO", "short"]
+
+[[rules.negatives]]
+text = ["azure devops", "AZDO", " documentation"]

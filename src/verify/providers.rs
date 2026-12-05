@@ -43,7 +43,7 @@ pub(super) fn npm_token(rule: &str) -> bool {
 /// Azure DevOps personal access tokens. Other Azure secrets need more than one value
 /// (tenant, account, client id) and are not verified.
 pub(super) fn azure_devops_pat(rule: &str) -> bool {
-    rule == "kingfisher.azure.devops.2"
+    rule == "azure.devops-pat"
 }
 
 /// Secret keys only: a publishable key is public by design.
@@ -569,7 +569,7 @@ mod tests {
     #[test]
     fn npm_and_azure_rules_are_routed_narrowly() {
         assert!(super::npm_token("npm.access-token"));
-        assert!(super::azure_devops_pat("kingfisher.azure.devops.2"));
+        assert!(super::azure_devops_pat("azure.devops-pat"));
         assert!(!super::azure_devops_pat("azure.ad-client-secret"));
     }
 }

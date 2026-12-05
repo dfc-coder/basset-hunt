@@ -43,7 +43,7 @@ def main() -> int:
         "google": (f"GEMINI_API_KEY=AIza{token(35, ALNUM + '-_')}", "google.api-key", "inactive"),
         "npm": (f"NPM_TOKEN=npm_{token(36)}", "npm.access-token", "inactive"),
         # Azure cannot call a made-up PAT inactive (a 401 may be a valid token without profile scope).
-        "azure": (f"AZURE_DEVOPS_PAT={token(76, LOWER)}AZDO{token(4, LOWER)}", "kingfisher.azure.devops.2", "error"),
+        "azure": (f"AZURE_DEVOPS_PAT={token(76, LOWER)}AZDO{token(4, LOWER)}", "azure.devops-pat", "error"),
         "aws": (
             f"aws_access_key_id=AKIA{token(16, AWS_ID)}\naws_secret_access_key={token(40, ALNUM + '+/')}",
             "aws.access-key-id",
