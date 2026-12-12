@@ -21,7 +21,15 @@ pub(crate) struct Budget {
 
 impl Budget {
     pub(crate) fn new() -> Self {
-        Self { bytes_left: MAX_EXPANDED_BYTES, entries_left: MAX_ENTRIES }
+        Self::with_limits(MAX_EXPANDED_BYTES, MAX_ENTRIES)
+    }
+
+    pub(crate) fn with_limits(bytes_left: usize, entries_left: usize) -> Self {
+        Self { bytes_left: bytes_left.min(MAX_EXPANDED_BYTES), entries_left: entries_left.min(MAX_ENTRIES) }
+    }
+
+    pub(crate) fn remaining(&self) -> (usize, usize) {
+        (self.bytes_left, self.entries_left)
     }
 
     fn take_entry(&mut self) -> Result<(), &'static str> {
@@ -32,11 +40,11 @@ impl Budget {
     /// Reads at most the remaining expanded-bytes budget, never more.
     fn read(&mut self, source: impl Read) -> Result<Vec<u8>, &'static str> {
         let mut data = Vec::new();
-        source
-            .take(self.bytes_left as u64 + 1)
-            .read_to_end(&mut data)
-            .map_err(|_| "unreadable archive")?;
-        self.bytes_left = self.bytes_left.checked_sub(data.len()).ok_or("expanded bytes limit")?;
+        let read = source.take(self.bytes_left as u64 + 1).read_to_end(&mut data);
+        let exceeded = data.len() > self.bytes_left;
+        self.bytes_left = self.bytes_left.saturating_sub(data.len());
+        read.map_err(|_| "unreadable archive")?;
+        if exceeded { return Err("expanded bytes limit"); }
         Ok(data)
     }
 }

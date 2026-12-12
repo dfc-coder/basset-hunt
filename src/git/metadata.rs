@@ -1,11 +1,10 @@
 //! Commit metadata (message, notes, identities) scanned as logical documents.
 
 use std::io::{BufRead, Write};
-use std::path::Path;
 
 use anyhow::{Result, ensure};
 
-use super::{is_oid, metadata};
+use super::{Repository, is_oid, metadata};
 use crate::{Audit, Location};
 
 const COMMIT_MARK: u8 = 1;
@@ -14,7 +13,7 @@ const FORMAT: &str = "--format=%x01%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%N%x1f%B";
 
 /// Scans the metadata of every commit selected by `selection` with one Git process.
 pub(super) fn scan<W: Write>(
-    repo: &Path,
+    repo: Repository<'_>,
     source: &str,
     selection: &[&str],
     audit: &mut Audit<W>,

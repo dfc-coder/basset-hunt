@@ -67,11 +67,14 @@ cargo install --path . --locked
 basset rules
 basset rules --list
 basset fs ./service
+basset audit ./service
 basset git ./service
 basset git-range ./service --base origin/main --head HEAD
 basset staged ./service
 printf '%s\n' 'ordinary configuration' | basset stdin --name deployment.env
 ```
+
+`basset audit` scans tracked working-tree files and untracked files visible under repository `.gitignore` rules. Git-ignored untracked paths are left unopened and summarized; tracked files that match an ignore rule are still scanned. It does not apply personal global excludes or `.git/info/exclude`. Existing generated-artifact exclusions still apply to untracked files. Use `fs` to inspect Git-ignored files deliberately. The staged scope adds regular-file versions changed in the index relative to `HEAD`; it does not imply that the entire index was scanned. When an eligible disk file and staged blob have the same path and bytes, detection runs once and reports both scopes. The history scope reports only path/commit evidence for regular files named exactly `.env` in reachable local commits. It does not read historical blobs or establish that a current value was committed or pushed. Use `basset git` to inspect historical content. Shallow history or a failed scope makes the aggregate result incomplete (exit 2) without discarding available findings.
 
 Git history mode requires a full local clone. It scans regular-file versions reachable from all local refs, including fetched branches, tags and detached HEAD. It reads raw blobs and scans each distinct (path, blob) once, including files later deleted. The revision is one commit containing that version, not necessarily the original introduction. Staged mode reads the changed index blobs even when the working copy differs. Submodules need their own scan. Git LFS pointer files contain only pointers; scan the materialized LFS assets separately.
 
@@ -79,7 +82,7 @@ Git history mode requires a full local clone. It scans regular-file versions rea
 
 ## Output formats and the audit report
 
-`--format auto|jsonl|text|sarif|html` is accepted by `fs`, `stdin`, `git`, `staged` and `git-range`. `auto`, the default, resolves to `text` when stdout is a terminal and to `jsonl` otherwise, so redirected or piped output, stderr and exit codes are the same as before. `sarif` is only valid for `git-range`. `records`, `rules`, `fingerprint`, `view` and `serve` reject an explicit `--format`. To get JSON Lines in a terminal, pass `--format jsonl`.
+`--format auto|jsonl|text|sarif|html` is accepted by `fs`, `stdin`, `git`, `staged` and `git-range`; `audit` accepts only `auto` or `text` and always defaults to text. `auto`, the default, resolves to `text` when stdout is a terminal and to `jsonl` otherwise, so redirected or piped output, stderr and exit codes are the same as before. `sarif` is only valid for `git-range`. `records`, `rules`, `fingerprint`, `view` and `serve` reject an explicit `--format`. To get JSON Lines in a terminal, pass `--format jsonl`.
 
 `--format html --output FILE` writes the coverage and one card per credential to a new HTML file, and stdout stays empty. The exit codes are the same as the text report's. `--output` is required with `html` and is rejected otherwise; `html` cannot be combined with `--write-baseline`. An existing `FILE` is never replaced: Basset exits 2 before scanning. The file is created readable only by its owner, has no script and loads nothing external, and shows the same facts as the text report. It never holds a credential value or a digest of one, but it does hold paths, entry names, commit IDs and rule names. Treat it as sensitive and share it only where those may go. It is also written when the scan is incomplete (exit 2), with the reasons in its coverage block.
 
@@ -269,7 +272,7 @@ Matched entries are omitted and counted as `baselined` in the stderr summary. Ne
 
 Fingerprints are location-based, not value-based. Moving a finding to a different path or line makes it new; replacing a value at the exact same detector/path/line/column can still match the existing entry. Review baseline changes carefully, and regenerate it only from findings that have been explicitly accepted.
 
-Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it (maximum 256 MiB). Export records stream independently; raw stdin is one bounded document. Oversized documents and detector truncation mark the run incomplete. Directory scans include hidden files and inspect regular files only, skipping symlinks and .git entries. Model weights are not decoded; see below for encoded content and archives. Use a stable local snapshot when scanning a concurrently changing directory.
+Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it (maximum 256 MiB). Export records stream independently; raw stdin is one bounded document. Oversized documents and detector truncation mark the run incomplete. Directory scans include hidden files and inspect regular files only, skipping symlinks, `.git`, common generated/dependency directories (`.cache`, `.next`, `.nuxt`, `.turbo`, `__pycache__`, `.venv`, `build`, `coverage`, `dist`, `node_modules`, `target`, `venv`) and compiled artifacts (`.a`, `.class`, `.d`, `.dll`, `.dylib`, `.exe`, `.o`, `.pyc`, `.rlib`, `.rmeta`, `.so`). Exclusions are reported as not read; an explicitly supplied root file or directory is still scanned. `.gitignore` and `vendor` are not used as exclusion lists. Model weights are not decoded; see below for encoded content and archives. Use a stable local snapshot when scanning a concurrently changing directory.
 
 ### Migrating baselines to the own catalog
 
@@ -412,6 +415,32 @@ env -i PATH="$PATH" target/debug/basset slack
 env -i PATH="$PATH" target/debug/basset jira https://example.atlassian.net
 env -i PATH="$PATH" target/debug/basset confluence https://example.atlassian.net
 ```
+
+### Remote Git repositories
+
+```bash
+basset git-url https://git.example.org/team/service.git
+basset git-url https://git.example.org/team/service.git --clone-timeout 120 --format jsonl
+```
+
+`git-url` contacts only the named HTTPS host. Use the canonical clone URL: redirects, userinfo, queries and fragments are rejected. Local scan commands still work offline, and live credential verification is a separate opt-in (`--verify`).
+
+For a private repository, set `BASSET_GIT_TOKEN` in the calling process environment using a read-only token. Basset passes the token only as a URL-scoped Git HTTP authorization header, with `x-access-token` as the Basic username. Do not put the token in the URL or command line. Git's system and global configuration and credential helpers are not used by the clone.
+
+Basset makes a temporary bare clone and scans its branches and tags with the same detector as `basset git`. It does not fetch submodules or pull/merge request refs that are not reachable from those branches or tags. Findings name the HTTPS URL and repository-relative file rather than the temporary directory. The clone uses your temporary storage (there is no disk size cap) and is removed when the scan completes or fails. A rejected clone, partial scan or expired clone timeout is not clean: it exits 2. The default timeout is 600 seconds.
+
+### Local container images
+
+```bash
+basset image my-app:latest
+basset image my-app:latest --engine podman --max-image-bytes 8589934592
+```
+
+`image` uses the engine's `save` command. Docker uses its default local endpoint, ignoring `DOCKER_HOST` and `DOCKER_CONTEXT`. Podman runs locally on Linux and WSL2; remote connections and Podman Desktop on macOS or native Windows are not supported. Basset does not pull images. If the engine or image is missing, the command exits 2.
+
+The scan reads the manifest, configuration (including environment variables and build history), and each layer. Files deleted by a later layer can still appear in an earlier one, reported as `layer!path`. Nothing is extracted to disk; directories, links and devices are not read.
+
+Basset buffers one layer file at a time, up to `--max-bytes` (8 MiB by default), in addition to its normal archive and decode buffers. The expanded image has a separate `--max-image-bytes` cap (4 GiB by default) and a cap of 200,000 entries. An oversized file, a limit reached, or a partial export makes the scan `INCOMPLETE` (exit 2) without discarding earlier findings.
 
 ## CI and containers
 

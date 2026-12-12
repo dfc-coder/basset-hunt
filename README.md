@@ -71,7 +71,8 @@ The examples below call the program `basset`. If you haven't added it to your sy
 ## 2. Scan
 
 ```bash
-basset fs ./my-project                                     # files and folders
+basset fs ./my-project                                     # all local files, including Git-ignored files
+basset audit ./my-project                                  # Git-aware worktree scan
 basset staged ./my-project                                 # what you are about to commit
 basset git ./my-project                                    # the whole Git history (full clone)
 basset git-range ./my-project --base origin/main --head HEAD   # what a pull request adds

@@ -1,4 +1,5 @@
 mod archive;
+mod audit;
 mod baseline;
 mod decode;
 mod detect;
@@ -12,6 +13,10 @@ mod report;
 mod safelist;
 mod sarif;
 mod serve;
+#[path = "sources/git_url.rs"]
+mod git_url;
+#[path = "sources/image.rs"]
+mod image;
 #[path = "sources/http.rs"]
 mod http;
 #[path = "sources/s3.rs"]
@@ -111,12 +116,20 @@ enum OutputFormat { Auto, Jsonl, Text, Sarif, Html }
 enum Source {
     /// Scan a local file or directory, including hidden files.
     Fs { path: PathBuf },
+    /// Scan Git-visible working-tree files while reporting ignored paths.
+    Audit { repo: PathBuf },
     /// Scan stdin as a single document.
     Stdin { #[arg(long, default_value = "stdin.txt")] name: String },
     /// Stream exported documents as JSON Lines from stdin.
     Records,
     /// Scan file versions reachable from local Git refs and HEAD.
     Git { repo: PathBuf },
+    /// Clone and scan a repository over HTTPS
+    GitUrl {
+        url: String,
+        #[arg(long, default_value_t = 600, value_parser = clap::value_parser!(u64).range(1..))]
+        clone_timeout: u64,
+    },
     /// Scan added lines between two commits in a local repository.
     GitRange { repo: PathBuf, #[arg(long)] base: String, #[arg(long)] head: String },
     /// Scan objects under a prefix in an AWS S3 bucket
@@ -132,6 +145,15 @@ enum Source {
     Jira { base_url: String, #[arg(long)] jql: Option<String>, #[arg(long, default_value_t = jira::DEFAULT_MAX_ITEMS)] max_items: usize },
     /// Search Confluence Cloud content with CQL.
     Confluence { base_url: String, #[arg(long)] cql: Option<String>, #[arg(long, default_value_t = confluence::DEFAULT_MAX_ITEMS)] max_items: usize },
+    /// Scan the configuration and layers of a local container image
+    Image {
+        #[arg(allow_hyphen_values = true)]
+        name: String,
+        #[arg(long, value_enum, default_value = "docker")]
+        engine: image::Engine,
+        #[arg(long, default_value_t = image::DEFAULT_MAX_BYTES, value_parser = clap::value_parser!(u64).range(1..))]
+        max_image_bytes: u64,
+    },
     /// Scan changed files from the Git index.
     Staged { repo: PathBuf },
     /// Print the number of compiled detectors.
@@ -213,6 +235,11 @@ pub struct Audit<W> {
     skipped: BTreeMap<&'static str, report::Skip>,
     /// Inputs deliberately not opened (symbolic links, `.git` items), by singular noun.
     not_read: BTreeMap<&'static str, u64>,
+    scope_details: Vec<String>,
+    scope: Option<&'static str>,
+    disk_incomplete: bool,
+    staged_incomplete: bool,
+    history_incomplete: bool,
 }
 
 fn overlaps_added_lines(
@@ -234,20 +261,22 @@ impl<W: Write> Audit<W> {
     }
 
     fn document(&mut self, loc: Location<'_>, bytes: &[u8]) -> Result<()> {
-        self.document_selected(loc, bytes, None)
+        self.document_with_budget(loc, bytes, &mut archive::Budget::new())
+    }
+
+    fn document_with_budget(&mut self, loc: Location<'_>, bytes: &[u8], budget: &mut archive::Budget) -> Result<()> {
+        self.documents += 1;
+        self.decode_bytes_left = decode::MAX_DECODED_BYTES;
+        if self.max_archive_depth > 0 && archive::detect(bytes).is_some() {
+            return self.scan_archive(&loc, bytes, "", 0, budget);
+        }
+        self.scan_content(&loc, bytes, None)
     }
 
     fn document_added_lines(&mut self, loc: Location<'_>, bytes: &[u8], added: &[RangeInclusive<usize>]) -> Result<()> {
-        self.document_selected(loc, bytes, Some(added))
-    }
-
-    fn document_selected(&mut self, loc: Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
         self.documents += 1;
         self.decode_bytes_left = decode::MAX_DECODED_BYTES;
-        if added.is_none() && self.max_archive_depth > 0 && archive::detect(bytes).is_some() {
-            return self.scan_archive(&loc, bytes, "", 0, &mut archive::Budget::new());
-        }
-        self.scan_content(&loc, bytes, added)
+        self.scan_content(&loc, bytes, Some(added))
     }
 
     fn scan_archive(
@@ -406,6 +435,7 @@ impl<W: Write> Audit<W> {
                     rule_id: hit.rule_id,
                     description: hit.rule_description,
                     path: loc.path,
+                    scope: self.scope,
                     entry: self.entry.as_deref(),
                     line,
                     revision: loc.revision,
@@ -554,9 +584,24 @@ fn check_format(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
     Ok(())
 }
 
+fn check_audit_options(cli: &Cli) -> Result<()> {
+    if !matches!(cli.command, Source::Audit { .. }) {
+        return Ok(());
+    }
+    ensure!(matches!(cli.format, OutputFormat::Auto | OutputFormat::Text), "basset audit supports text output only");
+    ensure!(cli.output.is_none(), "--output is not accepted by basset audit");
+    ensure!(
+        !cli.verify && cli.inventory.is_none() && !cli.only_verified && cli.results == Filter::All
+            && !cli.blast_radius && cli.baseline.is_none() && cli.write_baseline.is_none(),
+        "verification, inventory, and baseline options are not accepted by basset audit"
+    );
+    Ok(())
+}
+
 fn run() -> Result<u8> {
     let matches = Cli::command().get_matches();
     let cli = Cli::from_arg_matches(&matches)?;
+    check_audit_options(&cli)?;
     if matches!(cli.command, Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }) {
         const SCAN_OPTIONS: [&str; 15] = [
             "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
@@ -585,7 +630,8 @@ fn run() -> Result<u8> {
     let text_output = match cli.format {
         OutputFormat::Text => true,
         // Records is a machine stream, so it keeps JSONL even on a terminal.
-        OutputFormat::Auto => !matches!(cli.command, Source::Records) && io::stdout().is_terminal(),
+        OutputFormat::Auto => matches!(cli.command, Source::Audit { .. })
+            || (!matches!(cli.command, Source::Records) && io::stdout().is_terminal()),
         OutputFormat::Jsonl | OutputFormat::Sarif | OutputFormat::Html => false,
     };
     // Text and HTML both group findings by credential, so both keep the collector.
@@ -681,23 +727,28 @@ fn run() -> Result<u8> {
         sarif: sarif_output.then(sarif::Writer::default),
         report: grouped_output.then(report::Collector::new),
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
-        baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(), not_read: BTreeMap::new(),
+        baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(), not_read: BTreeMap::new(), scope_details: Vec::new(), scope: None, disk_incomplete: false, staged_incomplete: false, history_incomplete: false,
     };
     let source_scope = match &cli.command {
+        Source::Audit { .. } => Some("Git-aware working tree".to_owned()),
         Source::Slack { .. } => Some("Slack messages matching query scanned; files and attachments not read".to_owned()),
         Source::Jira { .. } => Some("Jira issues matching JQL scanned; edit history and attachments not read".to_owned()),
         Source::Confluence { .. } => Some("Confluence content matching CQL scanned; version history and attachments not read".to_owned()),
         _ => None,
     };
-    let git_history = matches!(cli.command, Source::Git { .. } | Source::GitRange { .. });
-    let show_partial_summary = source_scope.is_some() || matches!(cli.command, Source::S3 { .. });
+    let git_history = matches!(cli.command, Source::Git { .. } | Source::GitUrl { .. } | Source::GitRange { .. });
+    let query_limited = matches!(cli.command, Source::Slack { .. } | Source::Jira { .. } | Source::Confluence { .. });
+    let show_partial_summary = source_scope.is_some() || matches!(cli.command, Source::Image { .. } | Source::S3 { .. });
     let result = match cli.command {
         Source::Fs { path } => inputs::files(&path, &mut audit),
+        Source::Audit { repo } => audit::scan(&repo, &mut audit),
         Source::Stdin { name } => inputs::stream(io::stdin().lock(),
             Location { source: "stdin", path: &name, revision: None, blob: None }, &mut audit),
         Source::Records => inputs::records(io::stdin().lock(), &mut audit),
         Source::Git { repo } => git::scan(&repo, false, &mut audit),
+        Source::GitUrl { url, clone_timeout } => git_url::scan(&url, clone_timeout, &mut audit),
         Source::GitRange { repo, base, head } => git::scan_range(&repo, &base, &head, &mut audit),
+        Source::Image { name, engine, max_image_bytes } => image::scan(&name, engine, max_image_bytes, &mut audit),
         Source::S3 { uri, region, max_objects } => s3::scan(&mut audit, &uri, region.as_deref(), max_objects),
         Source::Slack { query, max_items } => {
             let query = query.as_deref().filter(|q| !q.trim().is_empty()).context("basset slack requires --query")?;
@@ -746,6 +797,7 @@ fn run() -> Result<u8> {
             },
             verification_requested: cli.verify || cli.inventory.is_some(),
             source_scope: source_scope.clone(),
+            scope_details: std::mem::take(&mut audit.scope_details),
         };
         if audit.baseline_writer.is_some() {
             // A baseline run lists nothing, so say what it recorded instead of "No credentials found."
@@ -795,7 +847,7 @@ fn run() -> Result<u8> {
         eprintln!("{}", json!({"documents":audit.documents, "candidates":audit.candidates,
             "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete}));
     }
-    if source_scope.is_some() {
+    if query_limited {
         eprintln!("{}", json!({"scope":"query-limited","documents":audit.documents,"incomplete":audit.incomplete}));
     }
     Ok(if audit.incomplete > 0 { 2 } else if audit.emitted > 0 { 1 } else { 0 })
@@ -817,7 +869,8 @@ mod tests {
             decode_bytes_left: 0, entry: None, field: None, out: Vec::new(), sarif: None,
             report: None, baseline_writer: None, baseline_filter: None, baselined: 0,
             documents: 0, candidates: 0, emitted: 0, incomplete: 0,
-            skipped: BTreeMap::new(), not_read: BTreeMap::new(),
+            skipped: BTreeMap::new(), not_read: BTreeMap::new(), scope_details: Vec::new(), scope: None,
+            disk_incomplete: false, staged_incomplete: false, history_incomplete: false,
         }
     }
 

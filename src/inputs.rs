@@ -26,11 +26,14 @@ pub fn files<W: Write>(root: &Path, audit: &mut Audit<W>) -> Result<()> {
     let metadata = root.symlink_metadata()?;
     ensure!(metadata.is_dir() || metadata.is_file(), "input must be a regular file or directory");
     let git_items = Cell::new(0u64);
+    let generated_items = Cell::new(0u64);
     let walker = WalkDir::new(root).follow_links(false).follow_root_links(false)
         .into_iter().filter_entry(|e| {
             let is_git = e.file_name() == ".git";
             git_items.set(git_items.get() + u64::from(is_git));
-            !is_git
+            let excluded_generated_dir = e.depth() > 0 && e.file_type().is_dir() && is_generated_dir(e.file_name());
+            generated_items.set(generated_items.get() + u64::from(excluded_generated_dir));
+            !is_git && !excluded_generated_dir
         });
     let (mut links, mut special) = (0u64, 0u64);
     for entry in walker {
@@ -43,13 +46,16 @@ pub fn files<W: Write>(root: &Path, audit: &mut Audit<W>) -> Result<()> {
         }
         let path = entry.path().to_str().context("input path is not UTF-8")?;
         let loc = Location { source: "filesystem", path, revision: None, blob: None };
-        if entry.metadata()?.len() > audit.limit {
+        if entry.depth() > 0 && is_generated_file(entry.path()) {
+            generated_items.set(generated_items.get() + 1);
+        } else if entry.metadata()?.len() > audit.limit {
             audit.skip(&loc, "file exceeds --max-bytes")?;
         } else {
             stream(File::open(entry.path()).context("opening input file")?, loc, audit)?;
         }
     }
     audit.note_not_read(".git item", git_items.get());
+    audit.note_not_read("generated item", generated_items.get());
     audit.note_not_read("special file", special);
     audit.note_not_read("symbolic link", links);
     Ok(())
@@ -62,6 +68,30 @@ struct Document {
     path: String,
     revision: Option<String>,
     content: String,
+}
+
+pub(crate) fn is_generated_dir(name: &std::ffi::OsStr) -> bool {
+    [
+        ".cache", ".next", ".nuxt", ".turbo", "__pycache__", ".venv", "build",
+        "coverage", "dist", "node_modules", "target", "venv",
+    ]
+    .iter()
+    .any(|excluded| name == *excluded)
+}
+
+pub(crate) fn is_generated_file(path: &Path) -> bool {
+    const EXTENSIONS: &[&str] = &[
+        "a", "class", "d", "dll", "dylib", "exe", "o", "pyc", "rlib", "rmeta", "so",
+    ];
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| EXTENSIONS.iter().any(|excluded| extension.eq_ignore_ascii_case(excluded)))
+}
+
+pub(crate) fn is_generated_path(path: &Path) -> bool {
+    path.parent().is_some_and(|parent| {
+        parent.components().any(|component| is_generated_dir(component.as_os_str()))
+    }) || is_generated_file(path)
 }
 
 pub fn records<W: Write>(mut input: impl BufRead, audit: &mut Audit<W>) -> Result<()> {

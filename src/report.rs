@@ -6,7 +6,7 @@
 pub(crate) mod html;
 mod host;
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 
 use crate::verify;
@@ -23,6 +23,7 @@ pub(crate) struct Occurrence<'a> {
     pub(crate) rule_id: &'a str,
     pub(crate) description: &'a str,
     pub(crate) path: &'a str,
+    pub(crate) scope: Option<&'static str>,
     pub(crate) entry: Option<&'a str>,
     pub(crate) line: usize,
     pub(crate) revision: Option<&'a str>,
@@ -142,6 +143,7 @@ pub(crate) struct Entry {
     /// Set when more than `MAX_LOCATIONS` rules matched the same bytes.
     more_detectors: bool,
     pub(crate) occurrences: u64,
+    pub(crate) scopes: BTreeSet<&'static str>,
     pub(crate) files: Distinct,
     pub(crate) commits: Distinct,
     pub(crate) versions: Distinct,
@@ -310,6 +312,7 @@ impl Entry {
             detectors: Vec::new(),
             more_detectors: false,
             occurrences: 0,
+            scopes: BTreeSet::new(),
             files: Distinct::default(),
             commits: Distinct::default(),
             versions: Distinct::default(),
@@ -326,6 +329,9 @@ impl Entry {
 
     fn record(&mut self, occurrence: &Occurrence<'_>, hasher: &RandomState) {
         self.occurrences += 1;
+        if let Some(scope) = occurrence.scope {
+            self.scopes.extend(scope.split(", "));
+        }
         if !self
             .detectors
             .iter()
@@ -420,6 +426,7 @@ pub(crate) struct Scope {
     /// Whether `--verify` or `--inventory` was given.
     pub(crate) verification_requested: bool,
     pub(crate) source_scope: Option<String>,
+    pub(crate) scope_details: Vec<String>,
 }
 
 impl Scope {
@@ -432,8 +439,9 @@ impl Scope {
         }
         let mut notes = Vec::new();
         if let Some(scope) = &self.source_scope {
-            lines.push(format!("Scope: {scope}"));
+            lines.push(format!("Scope: {}", escape(scope)));
         }
+        lines.extend(self.scope_details.iter().map(|detail| escape(detail)));
         if self.custom_rules {
             notes.push("includes custom rules".to_owned());
         }
@@ -567,6 +575,9 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
     if let Some(host) = entry.host {
         lines.push(row("Host", host.label()));
     }
+    if !entry.scopes.is_empty() {
+        lines.push(row("Scopes", &entry.scopes.iter().copied().collect::<Vec<_>>().join(", ")));
+    }
     lines.push(row("Seen", &seen(entry)));
     if let Some(first) = entry.first.revision.as_deref() {
         lines.push(row("First seen", &commit_text(first, entry.first_date.as_deref())));
@@ -664,6 +675,7 @@ mod tests {
             rule_id: "rule-a",
             description: "Rule A",
             path,
+            scope: None,
             entry: None,
             line,
             revision,
@@ -830,6 +842,7 @@ mod tests {
             rule_id: "database.postgres-uri",
             description: "Password inside a PostgreSQL connection URI",
             path: "compose.yaml",
+            scope: None,
             entry: None,
             line,
             revision: Some(revision),
@@ -1020,6 +1033,7 @@ mod tests {
                 rule_id: "rule-h",
                 description: "Rule\rX\u{85}",
                 path,
+                scope: None,
                 entry: None,
                 line: 1,
                 revision: None,
@@ -1091,6 +1105,7 @@ mod tests {
             confidence: Some("high"),
             verification_requested: false,
             source_scope: None,
+            scope_details: Vec::new(),
         };
         let text = header(6, &skipped, &scope, 0, &Collector::new());
         assert!(
