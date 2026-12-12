@@ -1264,7 +1264,7 @@ def coverage_scope() -> None:
         assert lines[2] == f"Rules: {compiled} of {catalog} run {note}", run.stdout
         assert lines[3] == "No credentials found." and TOKEN not in run.stdout, run.stdout
         explicit = scan("fs", str(tree / "target"), code=1)
-        assert len(explicit) == 1 and explicit[0]["location"]["path"].endswith("target/leak.txt")
+        assert len(explicit) == 1 and Path(explicit[0]["location"]["path"]).parts[-2:] == ("target", "leak.txt")
 
         low = subprocess.run(
             [BIN, "fs", str(tree), "--format", "text", "--confidence", "low"],
