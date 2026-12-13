@@ -499,7 +499,15 @@ fn path_string(path: &[u8]) -> Result<String> {
                 .all(|part| matches!(part, Component::Normal(_))),
         "Git returned a path outside the worktree"
     );
-    Ok(path.to_owned())
+    Ok(normalize_git_path(path, cfg!(windows)))
+}
+
+fn normalize_git_path(path: &str, windows: bool) -> String {
+    if windows {
+        path.replace('\\', "/")
+    } else {
+        path.to_owned()
+    }
 }
 
 fn history_unavailable<W: std::io::Write>(
