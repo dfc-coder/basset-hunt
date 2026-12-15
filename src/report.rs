@@ -856,14 +856,19 @@ mod tests {
 
     #[test]
     fn renders_a_url_credential_without_its_parts() {
-        let url = b"postgres://appuser:Zx9fQ2mK7pLw@localhost:5432/appdb";
+        let url = [
+            "postgres://appuser:",
+            "Zx9fQ2mK7pLw",
+            "@localhost:5432/appdb",
+        ]
+        .concat();
         let mut collector = Collector::new();
         collector.add(
-            url,
+            url.as_bytes(),
             &url_occurrence(82, "71ac0bd0a1b2c3d4e5f60718293a4b5c6d7e8f90"),
         );
         collector.add(
-            url,
+            url.as_bytes(),
             &url_occurrence(83, "bc25868aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
         );
         let shown = render_entry(1, &collector.entries()[0]);

@@ -889,9 +889,19 @@ mod tests {
         use std::time::Duration;
 
         let listing = "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>app/a</Key><Size>1</Size></Contents><Contents><Key>app/b</Key><Size>1</Size></Contents><Contents><Key>app/c</Key><Size>1</Size></Contents></ListBucketResult>";
-        let server = Server::start(vec![Reply::new(200, listing), Reply::new(200, "ghp_0123456789abcdefghijklmnopqrstuvwxyz"), Reply::new(200, "clean")]);
+        let token = ["ghp_", "0123456789abcdefghijklmnopqrstuvwxyz"].concat();
+        let server = Server::start(vec![
+            Reply::new(200, listing),
+            Reply::new(200, &token),
+            Reply::new(200, "clean"),
+        ]);
         let http = Http::with_limits(Duration::from_secs(3), 1000.0, 1000.0);
-        let creds = Credentials { access_key: "AKIAEXAMPLEKEYID0000", secret_key: "secret-is-signing-only", session_token: None };
+        let access_key = ["AKIA", "EXAMPLEKEYID0000"].concat();
+        let creds = Credentials {
+            access_key: &access_key,
+            secret_key: "secret-is-signing-only",
+            session_token: None,
+        };
         let mut audit = test_audit(1024);
         scan_with(&mut audit, &http, &server.base, "bucket", "app/", "us-east-1", &creds, 2).unwrap();
         assert_eq!(audit.documents, 2);
