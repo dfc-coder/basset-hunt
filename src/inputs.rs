@@ -61,7 +61,7 @@ struct FileJob {
 struct JobResult {
     sequence: usize,
     job: FileJob,
-    result: Result<FileOutput>,
+    output: FileOutput,
 }
 
 enum FileOutput {
@@ -150,6 +150,14 @@ fn analyze_file(job: &FileJob, context: &WorkerContext) -> Result<FileOutput> {
     Ok(FileOutput::Analyzed { bytes, analysis })
 }
 
+fn worker_output(result: std::thread::Result<Result<FileOutput>>) -> FileOutput {
+    match result {
+        Ok(Ok(output)) => output,
+        Ok(Err(_)) => FileOutput::Skipped("filesystem worker error"),
+        Err(_) => FileOutput::Skipped("filesystem worker panicked"),
+    }
+}
+
 fn worker_loop(
     jobs: Arc<Mutex<Receiver<(usize, FileJob)>>>,
     results: SyncSender<JobResult>,
@@ -158,8 +166,9 @@ fn worker_loop(
     loop {
         let received = jobs.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).recv();
         let Ok((sequence, job)) = received else { return; };
-        let result = analyze_file(&job, context);
-        if results.send(JobResult { sequence, job, result }).is_err() {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| analyze_file(&job, context)));
+        let output = worker_output(result);
+        if results.send(JobResult { sequence, job, output }).is_err() {
             return;
         }
     }
@@ -167,7 +176,7 @@ fn worker_loop(
 
 fn emit_result<W: Write>(result: JobResult, audit: &mut Audit<W>) -> Result<()> {
     let loc = Location { source: "filesystem", path: &result.job.display, revision: None, blob: None };
-    match result.result? {
+    match result.output {
         FileOutput::Skipped(reason) => audit.skip(&loc, reason),
         FileOutput::Archive(bytes) => audit.document(loc, &bytes),
         FileOutput::Analyzed { bytes, analysis } => audit.emit_worker_analysis(&loc, bytes.as_deref(), analysis),
@@ -188,16 +197,18 @@ fn receive_and_emit<W: Write>(
     received: &mut usize,
     pending_bytes: &mut u64,
     audit: &mut Audit<W>,
-) -> Result<bool> {
+) -> Result<()> {
     let result = results.recv().context("filesystem worker results closed unexpectedly")?;
     *received += 1;
-    let worker_failed = result.result.is_err();
     pending.insert(result.sequence, result);
     while let Some(result) = take_next(pending, next_to_emit) {
-        *pending_bytes = (*pending_bytes).saturating_sub(sizes.remove(&(*next_to_emit - 1)).unwrap_or_default());
+        let size = sizes.remove(&(*next_to_emit - 1))
+            .context("missing in-flight size for worker result")?;
+        *pending_bytes = (*pending_bytes).checked_sub(size)
+            .context("invalid in-flight byte count")?;
         emit_result(result, audit)?;
     }
-    Ok(worker_failed)
+    Ok(())
 }
 
 fn process_parallel<I, W>(
@@ -241,7 +252,6 @@ where
         let mut sent = 0usize;
         let mut received = 0usize;
         let mut failure = None;
-        let mut stop_dispatch = false;
         let mut walk_error = None;
         let mut exhausted = false;
 
@@ -268,14 +278,13 @@ where
             while sent - next_to_emit >= window
                 || (pending_bytes > 0 && pending_bytes.saturating_add(size) > MAX_IN_FLIGHT_BYTES)
             {
-                match receive_and_emit(&results_rx, &mut pending, &mut sizes,
+                if let Err(error) = receive_and_emit(&results_rx, &mut pending, &mut sizes,
                     &mut next_to_emit, &mut received, &mut pending_bytes, audit) {
-                    Ok(true) => { stop_dispatch = true; break; }
-                    Ok(false) => {}
-                    Err(error) => { failure = Some(error); break; }
+                    failure = Some(error);
+                    break;
                 }
             }
-            if failure.is_some() || stop_dispatch { break 'dispatch; }
+            if failure.is_some() { break 'dispatch; }
             let sequence = sent;
             let Some(sender) = jobs_tx.as_ref() else {
                 failure = Some(anyhow::anyhow!("filesystem worker input channel closed unexpectedly"));
