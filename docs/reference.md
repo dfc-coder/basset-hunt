@@ -274,6 +274,8 @@ Fingerprints are location-based, not value-based. Moving a finding to a differen
 
 Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it (maximum 256 MiB). Export records stream independently; raw stdin is one bounded document. Oversized documents and detector truncation mark the run incomplete. Directory scans include hidden files and inspect regular files only, skipping symlinks, `.git`, common generated/dependency directories (`.cache`, `.next`, `.nuxt`, `.turbo`, `__pycache__`, `.venv`, `build`, `coverage`, `dist`, `node_modules`, `target`, `venv`) and compiled artifacts (`.a`, `.class`, `.d`, `.dll`, `.dylib`, `.exe`, `.o`, `.pyc`, `.rlib`, `.rmeta`, `.so`). Exclusions are reported as not read; an explicitly supplied root file or directory is still scanned. `.gitignore` and `vendor` are not used as exclusion lists. Model weights are not decoded; see below for encoded content and archives. Use a stable local snapshot when scanning a concurrently changing directory.
 
+`--threads <N>` (`fs` and `audit` only) sets the worker threads for local scans. It accepts 1 to 4; `0`, larger values and non-numeric input exit 2 before any file is read. Without it Basset uses the available cores, at most 4. `--threads 1` is the sequential path, and the output does not depend on the value.
+
 ### Migrating baselines to the own catalog
 
 At repository commit `e3b96d7`, the new catalog still suppressed four findings from the old history baseline (47 entries) and none from the old vendor baseline (76 entries). To reproduce, scan a checkout at `e3b96d7` with the new binary and each file as it existed before regeneration:

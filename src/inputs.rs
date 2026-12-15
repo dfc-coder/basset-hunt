@@ -22,7 +22,7 @@ pub fn stream<W: Write>(input: impl Read, loc: Location<'_>, audit: &mut Audit<W
     }
 }
 
-pub fn files<W: Write>(root: &Path, audit: &mut Audit<W>) -> Result<()> {
+pub fn files<W: Write>(root: &Path, audit: &mut Audit<W>, _threads: usize) -> Result<()> {
     let metadata = root.symlink_metadata()?;
     ensure!(metadata.is_dir() || metadata.is_file(), "input must be a regular file or directory");
     let git_items = Cell::new(0u64);

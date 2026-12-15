@@ -113,12 +113,32 @@ impl From<ConfidenceLevel> for Confidence {
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum OutputFormat { Auto, Jsonl, Text, Sarif, Html }
 
+/// Worker threads never exceed this, whatever the machine offers.
+const MAX_THREADS: usize = 4;
+
+#[derive(clap::Args)]
+struct Threads {
+    /// Worker threads for local scans, from 1 to 4 (default: available cores, at most 4).
+    #[arg(long = "threads", value_name = "N", value_parser = clap::value_parser!(u8).range(1..=MAX_THREADS as i64))]
+    count: Option<u8>,
+}
+
+impl Threads {
+    fn resolve(&self) -> usize {
+        self.count.map_or_else(default_threads, usize::from)
+    }
+}
+
+fn default_threads() -> usize {
+    std::thread::available_parallelism().map_or(1, usize::from).min(MAX_THREADS)
+}
+
 #[derive(Subcommand)]
 enum Source {
     /// Scan a local file or directory, including hidden files.
-    Fs { path: PathBuf },
+    Fs { path: PathBuf, #[command(flatten)] threads: Threads },
     /// Scan Git-visible working-tree files while reporting ignored paths.
-    Audit { repo: PathBuf },
+    Audit { repo: PathBuf, #[command(flatten)] threads: Threads },
     /// Scan stdin as a single document.
     Stdin { #[arg(long, default_value = "stdin.txt")] name: String },
     /// Stream exported documents as JSON Lines from stdin.
@@ -774,8 +794,8 @@ fn run() -> Result<u8> {
     let query_limited = matches!(cli.command, Source::Slack { .. } | Source::Jira { .. } | Source::Confluence { .. });
     let show_partial_summary = source_scope.is_some() || matches!(cli.command, Source::Image { .. } | Source::S3 { .. });
     let result = match cli.command {
-        Source::Fs { path } => inputs::files(&path, &mut audit),
-        Source::Audit { repo } => audit::scan(&repo, &mut audit),
+        Source::Fs { path, threads } => inputs::files(&path, &mut audit, threads.resolve()),
+        Source::Audit { repo, threads } => audit::scan(&repo, &mut audit, threads.resolve()),
         Source::Stdin { name } => inputs::stream(io::stdin().lock(),
             Location { source: "stdin", path: &name, revision: None, blob: None }, &mut audit),
         Source::Records => inputs::records(io::stdin().lock(), &mut audit),

@@ -10,7 +10,7 @@ use anyhow::{Context, Result, ensure};
 
 use crate::{Audit, Location, git, inputs, report};
 
-pub(crate) fn scan<W: std::io::Write>(repo: &Path, audit: &mut Audit<W>) -> Result<()> {
+pub(crate) fn scan<W: std::io::Write>(repo: &Path, audit: &mut Audit<W>, _threads: usize) -> Result<()> {
     let root = fs::canonicalize(repo).context("resolving repository path")?;
     ensure!(root.is_dir(), "audit requires a local Git worktree");
 
