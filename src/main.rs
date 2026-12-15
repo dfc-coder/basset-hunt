@@ -240,13 +240,13 @@ struct AnalyzedHit {
 }
 
 struct LayerAnalysis {
-    document: decode::Document,
+    document: Option<decode::Document>,
     hits: Vec<AnalyzedHit>,
     unmapped_decoded_hit: bool,
 }
 
 /// Everything detection finds in one document, in emission order.
-struct Analysis {
+pub(crate) struct Analysis {
     hits: Vec<AnalyzedHit>,
     layers: Vec<LayerAnalysis>,
     truncated: bool,
@@ -315,7 +315,7 @@ fn detect_candidates(
 }
 
 /// Detection only: touches no `Audit` state, so it can run on any thread.
-fn analyze_document(
+pub(crate) fn analyze_document(
     engine: &Detector,
     path: &str,
     bytes: &[u8],
@@ -332,9 +332,24 @@ fn analyze_document(
         let (hits, unmapped_decoded_hit) = detect_candidates(
             engine, path, &document.bytes, added, Some(&document.segments), safelist_rule_ids,
         )?;
+        let document = (!hits.is_empty()).then_some(document);
         layers.push(LayerAnalysis { document, hits, unmapped_decoded_hit });
     }
     Ok(Analysis { hits, layers, truncated })
+}
+
+impl Analysis {
+    pub(crate) fn has_hits(&self) -> bool {
+        !self.hits.is_empty() || self.layers.iter().any(|layer| !layer.hits.is_empty())
+    }
+}
+
+pub(crate) struct WorkerContext {
+    pub(crate) engine: Arc<Detector>,
+    pub(crate) safelist_rule_ids: HashSet<String>,
+    pub(crate) max_bytes: u64,
+    pub(crate) max_decode_depth: u32,
+    pub(crate) max_archive_depth: u32,
 }
 
 pub struct Audit<W> {
@@ -454,6 +469,26 @@ impl<W: Write> Audit<W> {
         Ok(())
     }
 
+    pub(crate) fn worker_context(&self) -> WorkerContext {
+        WorkerContext {
+            engine: Arc::clone(&self.engine),
+            safelist_rule_ids: self.safelist_rule_ids.clone(),
+            max_bytes: self.limit,
+            max_decode_depth: self.max_decode_depth,
+            max_archive_depth: self.max_archive_depth,
+        }
+    }
+
+    pub(crate) fn emit_worker_analysis(
+        &mut self,
+        loc: &Location<'_>,
+        bytes: Option<&[u8]>,
+        analysis: Analysis,
+    ) -> Result<()> {
+        self.documents += 1;
+        self.emit_analysis(loc, bytes.unwrap_or_default(), analysis)
+    }
+
     fn scan_content(&mut self, loc: &Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
         let analysis = analyze_document(
             &self.engine, loc.path, bytes, added, self.max_decode_depth,
@@ -465,7 +500,9 @@ impl<W: Write> Audit<W> {
     fn emit_analysis(&mut self, loc: &Location<'_>, bytes: &[u8], analysis: Analysis) -> Result<()> {
         self.emit_hits(loc, bytes, &analysis.hits, None)?;
         for layer in &analysis.layers {
-            self.emit_hits(loc, &layer.document.bytes, &layer.hits, Some(&layer.document.segments))?;
+            if let Some(document) = &layer.document {
+                self.emit_hits(loc, &document.bytes, &layer.hits, Some(&document.segments))?;
+            }
             if layer.unmapped_decoded_hit {
                 self.skip(loc, "decoded finding crosses segment boundary")?;
             }
@@ -483,21 +520,8 @@ impl<W: Write> Audit<W> {
         hits: &[AnalyzedHit],
         segments: Option<&[decode::Segment]>,
     ) -> Result<()> {
-        for analyzed in hits {
-            let hit = detect::Finding {
-                rule_id: &analyzed.rule_id,
-                rule_description: &analyzed.rule_description,
-                replaces: &analyzed.replaces,
-                secret_start_offset: analyzed.secret_start_offset,
-                secret_end_offset: analyzed.secret_end_offset,
-                line: analyzed.line,
-                col: analyzed.col,
-                col_utf16: analyzed.col_utf16,
-                end_line: 0,
-                end_col: 0,
-                end_col_utf16: 0,
-            };
-            let segment = analyzed.segment.and_then(|index| segments?.get(index));
+        for hit in hits {
+            let segment = hit.segment.and_then(|index| segments?.get(index));
             let raw = bytes.get(hit.secret_start_offset..hit.secret_end_offset)
                 .context("invalid detector offsets")?;
             let (line, column, column_utf16, encoding) = match segment {
@@ -512,11 +536,11 @@ impl<W: Write> Audit<W> {
             self.candidates += 1;
             let entry = self.entry.as_deref();
             if let Some((_, baseline)) = &mut self.baseline_writer {
-                baseline.add(hit.rule_id, loc.path, entry, line, column)?;
+                baseline.add(&hit.rule_id, loc.path, entry, line, column)?;
                 continue;
             }
             if let Some(baseline) = &self.baseline_filter {
-                let ids = std::iter::once(hit.rule_id).chain(hit.replaces.iter().map(String::as_str));
+                let ids = std::iter::once(hit.rule_id.as_str()).chain(hit.replaces.iter().map(String::as_str));
                 if baseline.contains_any(ids, loc.path, entry, line, column)? {
                     self.baselined += 1;
                     continue;
@@ -532,9 +556,9 @@ impl<W: Write> Audit<W> {
                 }
                 Some(engine) if !raw.is_empty() => {
                     let candidate = verify::Candidate { secret: raw, document: bytes };
-                    let live = engine.check(hit.rule_id, &candidate);
+                    let live = engine.check(&hit.rule_id, &candidate);
                     if self.blast_radius {
-                        radius = engine.radius(hit.rule_id, &candidate);
+                        radius = engine.radius(&hit.rule_id, &candidate);
                     }
                     (verify::effective_status(status, live),
                      Some(verify::Verification { status: live.as_str(), source: "live" }))
@@ -555,8 +579,8 @@ impl<W: Write> Audit<W> {
             };
             if let Some(collector) = &mut self.report {
                 collector.add(raw, &report::Occurrence {
-                    rule_id: hit.rule_id,
-                    description: hit.rule_description,
+                    rule_id: &hit.rule_id,
+                    description: &hit.rule_description,
                     path: loc.path,
                     scope: self.scope,
                     entry: self.entry.as_deref(),
@@ -572,8 +596,8 @@ impl<W: Write> Audit<W> {
             } else if let Some(sarif) = &mut self.sarif {
                 let was_truncated = sarif.is_truncated();
                 let accepted = sarif.add(
-                    hit.rule_id,
-                    hit.rule_description,
+                    &hit.rule_id,
+                    &hit.rule_description,
                     sarif::FindingLocation {
                         path: loc.path,
                         line,
@@ -589,8 +613,8 @@ impl<W: Write> Audit<W> {
                     location: loc,
                     line,
                     column,
-                    detector: hit.rule_id,
-                    classification: hit.rule_description,
+                    detector: &hit.rule_id,
+                    classification: &hit.rule_description,
                     status,
                     fingerprint: digest.as_deref(),
                     inventory: record,
