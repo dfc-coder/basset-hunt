@@ -906,7 +906,7 @@ def coverage_header() -> None:
             finally:
                 (locked / "unreadable.env").chmod(0o644)
             assert run.returncode == 2, run.stderr
-            assert run.stdout.startswith("Coverage: INCOMPLETE") and "  1  scan stopped early" in run.stdout, run.stdout
+            assert run.stdout.startswith("Coverage: INCOMPLETE") and "  1  filesystem worker error" in run.stdout, run.stdout
             assert TOKEN not in run.stdout + run.stderr
 
 
@@ -1252,10 +1252,15 @@ def coverage_scope() -> None:
         except (OSError, AttributeError):  # Windows has no mkfifo
             pass
         run = subprocess.run(
-            [BIN, "fs", str(tree), "--format", "text", "--confidence", "high"],
+            [BIN, "fs", str(tree), "--format", "text", "--confidence", "high", "--threads", "4"],
             text=True, capture_output=True, env=ENV,
         )
         assert run.returncode == 0, run.stderr
+        single = subprocess.run(
+            [BIN, "fs", str(tree), "--format", "text", "--confidence", "high", "--threads", "1"],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert (single.returncode, single.stdout, single.stderr) == (run.returncode, run.stdout, run.stderr)
         lines = run.stdout.splitlines()
         assert lines[0] == "Coverage: COMPLETE · 1 document analyzed", run.stdout
         expected_not_read = " · ".join(sorted(not_read, key=lambda item: item.split(" ", 1)[1]))
