@@ -218,7 +218,7 @@ mod tests {
             append(&mut packed, config_name, config.as_bytes());
             let (engine, _) = Detector::from_bundled(None, Confidence::Medium).unwrap();
             let mut audit = Audit {
-                engine, key: None, inventory: Default::default(), verified_only: false, safelist_rule_ids: Default::default(),
+                engine: std::sync::Arc::new(engine), key: None, inventory: Default::default(), verified_only: false, safelist_rule_ids: Default::default(),
                 verifier: None, blast_radius: false, now: 0, max_age: 0, limit: 8192, max_decode_depth: 0,
                 max_archive_depth: 3, decode_bytes_left: 0, entry: None, field: None, out: Vec::new(), sarif: None,
                 report: None, baseline_writer: None, baseline_filter: None, baselined: 0, documents: 0, candidates: 0,

@@ -32,6 +32,7 @@ mod view;
 
 use std::collections::{BTreeMap, HashSet};
 use std::io::{self, BufWriter, IsTerminal, Read, Write};
+use std::sync::Arc;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -204,8 +205,65 @@ struct FindingReport<'a> {
     metadata: &'a FindingMetadata,
 }
 
+struct DetectedHit<'engine, 'segments> {
+    hit: detect::Finding<'engine>,
+    segment: Option<&'segments decode::Segment>,
+}
+
+struct Detection<'engine, 'segments> {
+    hits: Vec<DetectedHit<'engine, 'segments>>,
+    unmapped_decoded_hit: bool,
+}
+
+fn detect_candidates<'engine, 'segments>(
+    engine: &'engine Detector,
+    path: &str,
+    bytes: &[u8],
+    added: Option<&[RangeInclusive<usize>]>,
+    segments: Option<&'segments [decode::Segment]>,
+    safelist_rule_ids: &HashSet<String>,
+) -> Result<Detection<'engine, 'segments>> {
+    let mut hits = Vec::new();
+    let mut unmapped_decoded_hit = false;
+    if segments.is_some_and(|segments| segments.is_empty()) {
+        return Ok(Detection { hits, unmapped_decoded_hit });
+    }
+    for hit in engine.scan(path, bytes)? {
+        if segments.is_some() && hit.secret_start_offset == hit.secret_end_offset {
+            continue;
+        }
+        let raw = bytes.get(hit.secret_start_offset..hit.secret_end_offset)
+            .context("invalid detector offsets")?;
+        let segment = segments.and_then(|segments| segments.iter().find(|segment| {
+            hit.secret_start_offset >= segment.decoded_range.start
+                && hit.secret_end_offset <= segment.decoded_range.end
+        }));
+        if segments.is_some() && segment.is_none() {
+            unmapped_decoded_hit = true;
+            continue;
+        }
+        if let Some(added) = added {
+            let included = if let Some(segment) = segment {
+                added.iter().any(|range| {
+                    *range.start() <= segment.line && *range.end() >= segment.line
+                })
+            } else {
+                overlaps_added_lines(bytes, hit.secret_start_offset, raw, added)
+            };
+            if !included {
+                continue;
+            }
+        }
+        if safelist_rule_ids.contains(hit.rule_id) && safelist::is_placeholder(raw) {
+            continue;
+        }
+        hits.push(DetectedHit { hit, segment });
+    }
+    Ok(Detection { hits, unmapped_decoded_hit })
+}
+
 pub struct Audit<W> {
-    engine: Detector,
+    engine: Arc<Detector>,
     key: Option<evidence::Key>,
     inventory: evidence::Inventory,
     verified_only: bool,
@@ -340,28 +398,19 @@ impl<W: Write> Audit<W> {
         added: Option<&[RangeInclusive<usize>]>,
         segments: Option<&[decode::Segment]>,
     ) -> Result<()> {
-        if segments.is_some_and(|segments| segments.is_empty()) {
-            return Ok(());
-        }
-        let mut unmapped_decoded_hit = false;
-        for hit in self.engine.scan(loc.path, bytes)? {
-            if segments.is_some() && hit.secret_start_offset == hit.secret_end_offset {
-                continue;
-            }
+        let detection = detect_candidates(
+            &self.engine,
+            loc.path,
+            bytes,
+            added,
+            segments,
+            &self.safelist_rule_ids,
+        )?;
+        for detected in detection.hits {
+            let hit = detected.hit;
+            let segment = detected.segment;
             let raw = bytes.get(hit.secret_start_offset..hit.secret_end_offset)
                 .context("invalid detector offsets")?;
-            let segment = if let Some(segments) = segments {
-                segments.iter().find(|segment| {
-                    hit.secret_start_offset >= segment.decoded_range.start
-                        && hit.secret_end_offset <= segment.decoded_range.end
-                })
-            } else {
-                None
-            };
-            if segments.is_some() && segment.is_none() {
-                unmapped_decoded_hit = true;
-                continue;
-            }
             let (line, column, column_utf16, encoding) = match segment {
                 Some(segment) => (
                     segment.line,
@@ -371,21 +420,6 @@ impl<W: Write> Audit<W> {
                 ),
                 None => (hit.line, hit.col, hit.col_utf16, None),
             };
-            if let Some(added) = added {
-                let included = if let Some(segment) = segment {
-                    added.iter().any(|range| {
-                        *range.start() <= segment.line && *range.end() >= segment.line
-                    })
-                } else {
-                    overlaps_added_lines(bytes, hit.secret_start_offset, raw, added)
-                };
-                if !included {
-                    continue;
-                }
-            }
-            if self.safelist_rule_ids.contains(hit.rule_id) && safelist::is_placeholder(raw) {
-                continue;
-            }
             self.candidates += 1;
             let entry = self.entry.as_deref();
             if let Some((_, baseline)) = &mut self.baseline_writer {
@@ -478,7 +512,7 @@ impl<W: Write> Audit<W> {
                 self.emitted += 1;
             }
         }
-        if unmapped_decoded_hit {
+        if detection.unmapped_decoded_hit {
             self.skip(loc, "decoded finding crosses segment boundary")?;
         }
         Ok(())
@@ -668,7 +702,7 @@ fn run() -> Result<u8> {
         Err(error) => return preflight_failure(error, sarif_output),
     };
     let (engine, catalog_rules) = match Detector::from_bundled(custom.as_deref(), minimum) {
-        Ok(engine) => engine,
+        Ok((engine, count)) => (Arc::new(engine), count),
         Err(error) => return preflight_failure(error, sarif_output),
     };
     let count = engine.rule_count();
@@ -856,6 +890,7 @@ fn run() -> Result<u8> {
 #[cfg(test)]
 mod tests {
     use super::{Audit, FindingMetadata, FindingReport, Location, overlaps_added_lines};
+    use std::sync::Arc;
 
     pub(super) fn test_audit(limit: u64) -> Audit<Vec<u8>> {
         use crate::detect::{Confidence, Detector};
@@ -863,7 +898,7 @@ mod tests {
 
         let (engine, _) = Detector::from_bundled(None, Confidence::Medium).unwrap();
         Audit {
-            engine, key: None, inventory: Default::default(), verified_only: false,
+            engine: Arc::new(engine), key: None, inventory: Default::default(), verified_only: false,
             safelist_rule_ids: HashSet::new(), verifier: None, blast_radius: false,
             now: 0, max_age: 0, limit, max_decode_depth: 5, max_archive_depth: 0,
             decode_bytes_left: 0, entry: None, field: None, out: Vec::new(), sarif: None,
