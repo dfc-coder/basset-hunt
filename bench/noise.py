@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Count unique reported locations of Basset and Kingfisher on a fixed public-repository noise corpus.
+"""Count unique reported locations of Basset on a fixed public-repository noise corpus.
 
 Adds a `noise` block to OUT/report.json and keeps the fields run.py wrote there. Nothing is published
 unless every repository was fetched at its pinned commit and scanned to completion.
@@ -23,8 +23,6 @@ REPOSITORIES = {
     "django/django": {"url": "https://github.com/django/django.git",
                       "commit": "47fe39af56ecd0ad73b9c7562511015e96b91b80", "mode": "fs"},
 }
-# Kingfisher counts these audit fields when the repository scan did not finish.
-INCOMPLETE_FIELDS = ("scan_partial", "scan_failed", "fetch_failed", "pending")
 
 
 def git(work, *args):
@@ -55,33 +53,17 @@ def materialize(name, repository, root):
     return work
 
 
-def kingfisher_incomplete(raw):
-    """True when the first JSON document says a repository scan did not finish."""
-    try:
-        document = json.JSONDecoder().raw_decode(raw.lstrip())[0]
-    except ValueError:
-        sys.exit("kingfisher output is not JSON")
-    audit = document.get("audit") if isinstance(document, dict) else None
-    summary = audit.get("summary") if isinstance(audit, dict) else None
-    if not isinstance(summary, dict) or any(type(summary.get(key)) is not int or summary[key] < 0
-                                             for key in INCOMPLETE_FIELDS):
-        sys.exit("kingfisher output has an invalid audit summary")
-    return any(summary[key] for key in INCOMPLETE_FIELDS)
+def locations(raw):
+    """Count a (path, line) pair once, even if it appears across several commits."""
+    return {(h["path"], h["line"]) for h in bench_run.parse(raw)}
 
 
-def locations(tool, mode, raw, root):
-    """Unique (path, line) pairs. Commits are left out so both tools are counted the same way."""
-    return {(h["path"], h["line"]) for h in bench_run.parse(tool, mode, raw, root)}
-
-
-def scan(tool, binary, mode, name, work):
-    argv, _ = bench_run.commands(tool, binary, mode, "." if mode == "fs" else str(work), None)
+def scan(binary, mode, name, work):
+    argv = bench_run.scan_command(binary, mode, work)
     result = subprocess.run(argv, cwd=work, capture_output=True, encoding="utf-8")
-    if result.returncode not in bench_run.EXIT_CODES[tool]:
-        sys.exit(f"{tool} exited {result.returncode} on {name}")
-    if tool == "kingfisher" and kingfisher_incomplete(result.stdout):
-        sys.exit(f"kingfisher reported an incomplete scan on {name}")
-    return locations(tool, mode, result.stdout, work)
+    if result.returncode not in bench_run.EXIT_CODES:
+        sys.exit(f"basset exited {result.returncode} on {name}")
+    return locations(result.stdout)
 
 
 def strip_noise(out):
@@ -106,22 +88,19 @@ def publish(out, block):
     os.replace(temporary, path)
 
 
-def run_noise(out, basset, kingfisher, repositories):
+def run_noise(out, basset, repositories):
     """Scan every repository, then publish the noise block only when all of them completed."""
     # An inherited GIT_DIR would retarget git and the scanners, which must only see the paths they are given.
     for name in [name for name in os.environ if name.startswith("GIT_")]:
         del os.environ[name]
     strip_noise(out)
-    block = {"versions": {"basset": bench_run.check_version("basset", basset),
-                          "kingfisher": bench_run.check_version("kingfisher", kingfisher)},
-             "repositories": {}}
+    block = {"versions": {"basset": bench_run.check_version(basset)}, "repositories": {}}
     with tempfile.TemporaryDirectory(prefix="basset-noise-") as tmp:
         root = Path(tmp).resolve()
         for name, repository in repositories.items():
             work = materialize(name, repository, root)
-            counts = {tool: len(scan(tool, binary, repository["mode"], name, work))
-                      for tool, binary in (("basset", basset), ("kingfisher", kingfisher))}
-            block["repositories"][name] = {"commit": repository["commit"], **counts}
+            count = len(scan(basset, repository["mode"], name, work))
+            block["repositories"][name] = {"commit": repository["commit"], "basset": count}
     publish(out, block)
     return block
 
@@ -130,13 +109,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path, help="benchmark directory; created when missing, report.json is updated")
     parser.add_argument("--basset", default="target/release/basset")
-    parser.add_argument("--kingfisher", default="kingfisher")
     args = parser.parse_args()
-    binaries = {t: str(Path(getattr(args, t)).resolve()) if os.sep in getattr(args, t) else getattr(args, t)
-                for t in ("basset", "kingfisher")}
-    block = run_noise(args.out, binaries["basset"], binaries["kingfisher"], REPOSITORIES)
+    basset = str(Path(args.basset).resolve()) if os.sep in args.basset else args.basset
+    block = run_noise(args.out, basset, REPOSITORIES)
     for name, result in block["repositories"].items():
-        print(f"{name} {result['commit'][:12]}: basset {result['basset']}, kingfisher {result['kingfisher']}")
+        print(f"{name} {result['commit'][:12]}: basset {result['basset']}")
 
 
 if __name__ == "__main__":

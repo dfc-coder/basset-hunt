@@ -34,6 +34,10 @@ def validate(entry):
     for field, allowed in (("group", GROUPS), ("status", STATUSES)):
         if entry.get(field) not in allowed:
             raise FamilyError(f"{name}: {field} must be one of {', '.join(allowed)}")
+    if "shared_rule" in entry and (entry["status"] != "context-only"
+                                   or not isinstance(entry["shared_rule"], str)
+                                   or not entry["shared_rule"]):
+        raise FamilyError(f"{name}: shared_rule needs a rule ID and context-only status")
     reason = entry.get("reason")
     if entry["status"] == "omitted":
         if not isinstance(reason, str) or not reason.strip():
@@ -63,12 +67,18 @@ def load(path=MANIFEST):
 
 def validate_coverage(manifest, rules):
     known = {f["id"] for f in manifest}
-    covered = set()
+    covered, ids = set(), set()
     for rule in rules:
         provider = rule.get("provider")
         if not isinstance(provider, str) or provider not in known:
             raise FamilyError(f"{rule.get('id', '?')}: unknown provider {provider!r}")
         covered.add(provider)
+        ids.add(rule.get("id"))
+    for family in manifest:
+        if family["status"] == "context-only" and "shared_rule" in family:
+            if family["shared_rule"] not in ids:
+                raise FamilyError(f"{family['id']}: shared rule {family['shared_rule']} not found")
+            covered.add(family["id"])
     missing = [f["id"] for f in manifest if f["status"] in {"covered", "context-only", "format-only"}
                and f["id"] not in covered]
     if missing:

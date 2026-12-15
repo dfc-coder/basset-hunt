@@ -6,6 +6,7 @@ Precision uses every finding when there are at most ALL_BELOW, otherwise a seede
 positive; `unknown` is left out of precision and counted.
 """
 import datetime
+import hashlib
 import json
 import random
 import re
@@ -27,6 +28,12 @@ class LabelError(ValueError):
 def key(finding):
     return json.dumps([finding["repo"], finding["path"], finding["line"], finding["column"],
                        finding["revision"], finding["rule"]])
+
+
+def sample_digest(findings):
+    """Hash only the ordered metadata identities, never the labels or credential values."""
+    keys = sorted(map(key, findings))
+    return hashlib.sha256(json.dumps(keys).encode("utf-8")).hexdigest()
 
 
 def sample(findings, seed, introduced=frozenset()):

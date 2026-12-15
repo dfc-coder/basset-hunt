@@ -22,17 +22,14 @@ def tool(recall, time_s=0.1, leaked=0):
 
 
 def noise_block(extra=0):
-    repositories = {name: {"commit": spec["commit"], "basset": BASELINE[name]["locations"] + extra, "kingfisher": 0}
+    repositories = {name: {"commit": spec["commit"], "basset": BASELINE[name]["locations"] + extra}
                     for name, spec in noise.REPOSITORIES.items()}
-    return {"versions": {"basset": "1.0.2", "kingfisher": "2.20.0"}, "repositories": repositories}
+    return {"versions": {"basset": "0.2.0-beta.1"}, "repositories": repositories}
 
 
-def report(basset=None, rivals=None):
+def report(basset=None):
     basset = basset or tool({"token": 1.0, "api-key": 1.0})
-    rivals = rivals or tool({"token": 1.0, "api-key": 1.0})
-    return {"corpus": "internal-regression",
-            "tools": {"basset": basset, "gitleaks": rivals, "trufflehog": rivals, "kingfisher": rivals},
-            "noise": noise_block()}
+    return {"corpus": "internal-regression", "tools": {"basset": basset}, "noise": noise_block()}
 
 
 class GateTests(unittest.TestCase):
@@ -44,9 +41,8 @@ class GateTests(unittest.TestCase):
             gate_file = Path(tmp) / "gate.json"
             return result, json.loads(gate_file.read_text()) if gate_file.exists() else None
 
-    def test_pass_records_report_whatever_the_rivals_do(self) -> None:
-        data = report(rivals=tool({"token": 1.0, "api-key": 1.0}, time_s=0.001))
-        del data["tools"]["kingfisher"]
+    def test_pass_records_basset_report(self) -> None:
+        data = report()
         result, record = self.run_gate(data)
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertTrue(record["passed"])
@@ -58,9 +54,25 @@ class GateTests(unittest.TestCase):
         result, record = self.run_gate(data)
         self.assertEqual(result.returncode, 1)
         self.assertIsNone(record)
-        for expected in ("recall[token]: basset 0.95 < 1.0", "leak: 1", "noise[rails/rails]: basset 79 > baseline 78"):
+        for expected in ("recall[token]: basset 0.95 < 1.0", "leak: 1",
+                         "noise[schollz/croc]: basset 1 > baseline 0",
+                         "noise[rails/rails]: basset 22 > baseline 21",
+                         "noise[django/django]: basset 6 > baseline 5"):
             self.assertIn(expected, result.stdout)
         self.assertNotIn("recall[api-key]", result.stdout)
+
+    def test_release_requires_the_same_candidate_and_timely_pinned_workloads(self) -> None:
+        evaluation = {"binary": {"sha256": "candidate"}}
+        timing = {"sha256": {"candidate": "candidate"}, "workloads": {
+            name: {"commit": spec["commit"], "ratio": 0.8} for name, spec in noise.REPOSITORIES.items()}}
+        timing["workloads"]["generic-keywords"] = {"ratio": 0.8}
+        self.assertEqual(gate.timing_failures(timing, evaluation), [])
+        timing["sha256"]["candidate"] = "another-binary"
+        timing["workloads"]["rails/rails"] = {"commit": "wrong", "ratio": 0.79}
+        errors = "\n".join(gate.timing_failures(timing, evaluation))
+        self.assertIn("candidate differs", errors)
+        self.assertIn("throughput[rails/rails]: missing or wrong commit", errors)
+        self.assertIn("throughput[rails/rails]: 0.790x", errors)
 
     def test_noise_block_must_cover_every_pinned_repository(self) -> None:
         data = report()

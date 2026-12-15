@@ -5,60 +5,50 @@ use std::rc::Rc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 
-use super::{Candidate, Http, Status, Verifier};
+use super::{Candidate, Group, GroupState, Http, LISTING_LIMIT, Radius, Status, Verifier, group, undetermined};
 
 const USER_AGENT: (&str, &str) = ("User-Agent", "basset-hunt");
 
 pub(super) fn github_pat(rule: &str) -> bool {
-    matches!(
-        rule,
-        "github-pat" | "github-fine-grained-pat" | "github-oauth" | "github.pat" | "github.fine-grained-pat" | "github.oauth-token"
-    )
+    matches!(rule, "github.pat" | "github.fine-grained-pat" | "github.oauth-token")
 }
 
 pub(super) fn gitlab_pat(rule: &str) -> bool {
-    matches!(rule, "gitlab-pat" | "gitlab-pat-routable" | "gitlab.access-token")
+    matches!(rule, "gitlab.access-token")
 }
 
 /// Bot, user and legacy tokens work with `auth.test`. App-level, configuration and webhook
 /// secrets do not, and a webhook can only be tested by posting a message, so they stay out.
 pub(super) fn slack_token(rule: &str) -> bool {
-    matches!(
-        rule,
-        "slack-bot-token" | "slack-user-token" | "slack-legacy-bot-token" | "slack-legacy-token"
-            | "slack-legacy-workspace-token" | "slack.bot-user-token"
-    )
+    rule == "slack.bot-user-token"
 }
 
 pub(super) fn openai_key(rule: &str) -> bool {
-    matches!(
-        rule,
-        "openai-api-key" | "kingfisher.openai.1" | "kingfisher.openai.2" | "kingfisher.openai.3" | "openai.api-key"
-    )
+    rule == "openai.api-key"
 }
 
 /// Admin keys use other endpoints and are left out.
 pub(super) fn anthropic_key(rule: &str) -> bool {
-    matches!(rule, "anthropic-api-key" | "kingfisher.anthropic.1" | "anthropic.api-key")
+    rule == "anthropic.api-key"
 }
 
 pub(super) fn google_key(rule: &str) -> bool {
-    matches!(rule, "gcp-api-key" | "kingfisher.gcp.1" | "google.api-key")
+    rule == "google.api-key"
 }
 
 pub(super) fn npm_token(rule: &str) -> bool {
-    matches!(rule, "npm-access-token" | "kingfisher.npm.2" | "npm.access-token")
+    rule == "npm.access-token"
 }
 
 /// Azure DevOps personal access tokens. Other Azure secrets need more than one value
 /// (tenant, account, client id) and are not verified.
 pub(super) fn azure_devops_pat(rule: &str) -> bool {
-    rule == "kingfisher.azure.devops.2"
+    rule == "azure.devops-pat"
 }
 
 /// Secret keys only: a publishable key is public by design.
 pub(super) fn stripe_key(rule: &str) -> bool {
-    matches!(rule, "stripe-access-token" | "stripe.secret-key")
+    rule == "stripe.secret-key"
 }
 
 /// A token is sent in a header, so only plain token characters are accepted. Some detectors capture
@@ -116,13 +106,94 @@ impl Verifier for Probe {
     }
 }
 
-pub(super) fn github(http: &Rc<Http>, base: &str) -> Probe {
-    Probe {
+/// GitHub: the probe decides whether the token is active; the radius lists what it reaches.
+pub(super) struct GitHub {
+    probe: Probe,
+    http: Rc<Http>,
+    base: String,
+}
+
+impl Verifier for GitHub {
+    fn verify(&self, candidate: &Candidate<'_>) -> Status {
+        self.probe.verify(candidate)
+    }
+
+    fn radius(&self, candidate: &Candidate<'_>) -> Option<Radius> {
+        let token = token(candidate.secret)?;
+        let credential = format!("Bearer {token}");
+        let headers = [USER_AGENT, ("Authorization", credential.as_str()), ("Accept", "application/vnd.github+json")];
+        let kinds = ["token scopes", "repositories"];
+        let Some(user) = self.http.get(&format!("{}/user", self.base), &headers).filter(|user| user.status == 200) else {
+            return Some(undetermined(&kinds));
+        };
+        let Some(login) = serde_json::from_slice::<serde_json::Value>(&user.body)
+            .ok()
+            .and_then(|account| account.get("login")?.as_str().map(str::to_owned))
+        else {
+            return Some(undetermined(&kinds));
+        };
+        // Fine-grained tokens send no scope header, so their scopes are not reported.
+        let scopes = match user.headers.iter().find(|(name, _)| name == "x-oauth-scopes") {
+            Some((_, value)) => {
+                let names = value.split(',').map(|scope| scope.trim().to_owned()).filter(|scope| !scope.is_empty());
+                group("token scopes", names.collect(), false)
+            }
+            None => Group { kind: "token scopes", state: GroupState::NotReported, names: Vec::new() },
+        };
+        let repositories = self.repositories(&headers);
+        Some(Radius { account: Some(login), groups: vec![scopes, repositories] })
+    }
+}
+
+/// Repositories the token can reach, five pages at most, each with its highest permission.
+const REPO_PAGES: u32 = 5;
+const REPO_PAGE_SIZE: usize = 100;
+const PERMISSIONS: [&str; 5] = ["admin", "maintain", "push", "triage", "pull"];
+
+impl GitHub {
+    fn repositories(&self, headers: &[(&str, &str)]) -> Group {
+        let undetermined = Group { kind: "repositories", state: GroupState::NotDetermined, names: Vec::new() };
+        let mut names = Vec::new();
+        let mut full_last_page = false;
+        for page in 1..=REPO_PAGES {
+            let url = format!("{}/user/repos?per_page={REPO_PAGE_SIZE}&page={page}", self.base);
+            let Some(response) = self.http.get_limited(&url, headers, LISTING_LIMIT) else { return undetermined };
+            if response.status != 200 {
+                return undetermined;
+            }
+            let Ok(items) = serde_json::from_slice::<Vec<serde_json::Value>>(&response.body) else {
+                return undetermined;
+            };
+            names.extend(items.iter().filter_map(repository_line));
+            full_last_page = items.len() == REPO_PAGE_SIZE;
+            if !full_last_page {
+                break;
+            }
+        }
+        // A full last page may have more repositories behind it, past the five pages read.
+        group("repositories", names, full_last_page)
+    }
+}
+
+/// `owner/name (permission)` for one listed repository, or `None` when it names no permission.
+fn repository_line(item: &serde_json::Value) -> Option<String> {
+    let name = item.get("full_name")?.as_str()?;
+    let permissions = item.get("permissions")?;
+    let level = PERMISSIONS.iter().find(|level| permissions.get(**level).and_then(|value| value.as_bool()) == Some(true))?;
+    Some(format!("{name} ({level})"))
+}
+
+pub(super) fn github(http: &Rc<Http>, base: &str) -> GitHub {
+    GitHub {
+        probe: Probe {
+            http: Rc::clone(http),
+            url: format!("{base}/user"),
+            auth: Auth::Bearer,
+            headers: &[("Accept", "application/vnd.github+json"), ("X-GitHub-Api-Version", "2022-11-28")],
+            inactive: &[401],
+        },
         http: Rc::clone(http),
-        url: format!("{base}/user"),
-        auth: Auth::Bearer,
-        headers: &[("Accept", "application/vnd.github+json"), ("X-GitHub-Api-Version", "2022-11-28")],
-        inactive: &[401],
+        base: base.to_owned(),
     }
 }
 
@@ -284,6 +355,36 @@ mod tests {
     }
 
     #[test]
+    fn github_radius_lists_account_scopes_and_repositories_or_marks_them_undetermined() {
+        let repos = r#"[
+            {"full_name":"octo/a","permissions":{"admin":false,"maintain":false,"push":true,"triage":true,"pull":true}},
+            {"full_name":"octo/b","permissions":{"admin":true,"maintain":true,"push":true,"triage":true,"pull":true}},
+            {"full_name":"org/c","permissions":{"admin":false,"maintain":false,"push":false,"triage":false,"pull":true}}
+        ]"#;
+        let server = Server::start(vec![
+            Reply::new(200, r#"{"login":"octo"}"#).header("X-OAuth-Scopes", "repo, read:org"),
+            Reply::new(200, repos),
+        ]);
+        let candidate = Candidate { secret: SECRET.as_bytes(), document: b"" };
+        let radius = github(&Rc::new(Http::new()), &server.base).radius(&candidate).expect("a radius");
+        assert_eq!(radius.account.as_deref(), Some("octo"));
+        assert_eq!(radius.groups[0].names, ["repo", "read:org"]);
+        assert_eq!(radius.groups[1].names, ["octo/a (push)", "octo/b (admin)", "org/c (pull)"]);
+
+        let denied = Server::start(vec![Reply::new(200, r#"{"login":"octo"}"#), Reply::new(403, "forbidden")]);
+        let radius = github(&Rc::new(Http::new()), &denied.base).radius(&candidate).expect("a radius");
+        assert_eq!(radius.groups[0].state, crate::verify::GroupState::NotReported, "no scope header: not reported, not failed");
+        assert_eq!(radius.groups[1].kind, "repositories");
+        assert_eq!(radius.groups[1].state, crate::verify::GroupState::NotDetermined);
+        assert!(radius.groups[1].names.is_empty());
+
+        let refused_user = Server::start(vec![Reply::new(403, "forbidden")]);
+        let radius = github(&Rc::new(Http::new()), &refused_user.base).radius(&candidate).expect("a radius");
+        assert!(radius.account.is_none());
+        assert!(radius.groups.iter().all(|group| group.state == crate::verify::GroupState::NotDetermined));
+    }
+
+    #[test]
     fn github_contract_and_outcomes() {
         let server = Server::start(vec![
             Reply::new(200, "{\"login\":\"x\"}"),
@@ -332,12 +433,9 @@ mod tests {
 
     #[test]
     fn rules_are_routed_to_the_right_provider() {
-        assert!(github_pat("github-pat") && github_pat("github-fine-grained-pat") && github_pat("github-oauth"));
         assert!(github_pat("github.pat") && github_pat("github.fine-grained-pat") && github_pat("github.oauth-token"));
         assert!(!github_pat("github.app-token") && !github_pat("github.refresh-token"));
-        assert!(!github_pat("github-app-token") && !github_pat("gitlab-pat"));
-        assert!(gitlab_pat("gitlab-pat") && gitlab_pat("gitlab-pat-routable"));
-        assert!(!gitlab_pat("gitlab-ptt") && !gitlab_pat("github-pat"));
+        assert!(gitlab_pat("gitlab.access-token") && !gitlab_pat("gitlab.service-token") && !gitlab_pat("github.pat"));
     }
     #[test]
     fn stripe_contract_and_outcomes() {
@@ -382,10 +480,8 @@ mod tests {
 
     #[test]
     fn slack_and_stripe_rules_are_routed_narrowly() {
-        assert!(slack_token("slack-bot-token") && slack_token("slack-user-token") && slack_token("slack-legacy-token"));
         assert!(slack_token("slack.bot-user-token") && !slack_token("slack.app-token"));
-        assert!(!slack_token("slack-webhook-url") && !slack_token("slack-app-token") && !slack_token("kingfisher.slack.4"));
-        assert!(stripe_key("stripe-access-token") && stripe_key("stripe.secret-key") && !stripe_key("kingfisher.stripe.1") && !stripe_key("stripe.restricted-key"));
+        assert!(stripe_key("stripe.secret-key") && !stripe_key("stripe.restricted-key"));
     }
     fn join(parts: &[&str]) -> String {
         parts.concat()
@@ -435,11 +531,9 @@ mod tests {
 
     #[test]
     fn ai_and_google_rules_are_routed_narrowly() {
-        assert!(super::openai_key("openai-api-key") && super::openai_key("kingfisher.openai.3") && super::openai_key("openai.api-key"));
-        assert!(!super::openai_key("kingfisher.azureopenai.1"));
-        assert!(super::anthropic_key("anthropic-api-key") && !super::anthropic_key("anthropic-admin-api-key"));
-        assert!(!super::anthropic_key("kingfisher.anthropic.2"));
-        assert!(super::google_key("gcp-api-key") && !super::google_key("kingfisher.gcp.3") && super::google_key("google.api-key"));
+        assert!(super::openai_key("openai.api-key"));
+        assert!(super::anthropic_key("anthropic.api-key") && !super::anthropic_key("anthropic.admin-key"));
+        assert!(super::google_key("google.api-key"));
     }
     #[test]
     fn npm_contract_and_outcomes() {
@@ -474,8 +568,8 @@ mod tests {
 
     #[test]
     fn npm_and_azure_rules_are_routed_narrowly() {
-        assert!(super::npm_token("npm-access-token") && super::npm_token("kingfisher.npm.2") && super::npm_token("npm.access-token"));
-        assert!(super::azure_devops_pat("kingfisher.azure.devops.2"));
-        assert!(!super::azure_devops_pat("azure-ad-client-secret") && !super::azure_devops_pat("kingfisher.azure.1"));
+        assert!(super::npm_token("npm.access-token"));
+        assert!(super::azure_devops_pat("azure.devops-pat"));
+        assert!(!super::azure_devops_pat("azure.ad-client-secret"));
     }
 }

@@ -1,4 +1,5 @@
 mod archive;
+mod audit;
 mod baseline;
 mod decode;
 mod detect;
@@ -11,6 +12,21 @@ mod inputs;
 mod report;
 mod safelist;
 mod sarif;
+mod serve;
+#[path = "sources/git_url.rs"]
+mod git_url;
+#[path = "sources/image.rs"]
+mod image;
+#[path = "sources/http.rs"]
+mod http;
+#[path = "sources/s3.rs"]
+mod s3;
+#[path = "sources/slack.rs"]
+mod slack;
+#[path = "sources/jira.rs"]
+mod jira;
+#[path = "sources/confluence.rs"]
+mod confluence;
 mod verify;
 mod view;
 
@@ -47,6 +63,9 @@ struct Cli {
     /// Ask each credential's provider whether it is still active. Sends the value to that provider only.
     #[arg(long, global = true)]
     verify: bool,
+    /// Map what each verified credential can reach. Needs --verify and --format html.
+    #[arg(long, global = true)]
+    blast_radius: bool,
     /// Maximum bytes per document. Oversized inputs cause exit 2.
     #[arg(long, global = true, default_value_t = 8388608, value_parser = clap::value_parser!(u64).range(1..=268435456))]
     max_bytes: u64,
@@ -65,6 +84,9 @@ struct Cli {
     /// Output format. `auto` is the default for the destination; SARIF needs `git-range`.
     #[arg(long, global = true, value_enum, default_value = "auto")]
     format: OutputFormat,
+    /// File written by `--format html`. It must not exist and is readable only by its owner.
+    #[arg(long, global = true, value_name = "FILE")]
+    output: Option<PathBuf>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -88,26 +110,58 @@ impl From<ConfidenceLevel> for Confidence {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum OutputFormat { Auto, Jsonl, Text, Sarif }
+enum OutputFormat { Auto, Jsonl, Text, Sarif, Html }
 
 #[derive(Subcommand)]
 enum Source {
     /// Scan a local file or directory, including hidden files.
     Fs { path: PathBuf },
+    /// Scan Git-visible working-tree files while reporting ignored paths.
+    Audit { repo: PathBuf },
     /// Scan stdin as a single document.
     Stdin { #[arg(long, default_value = "stdin.txt")] name: String },
     /// Stream exported documents as JSON Lines from stdin.
     Records,
     /// Scan file versions reachable from local Git refs and HEAD.
     Git { repo: PathBuf },
+    /// Clone and scan a repository over HTTPS
+    GitUrl {
+        url: String,
+        #[arg(long, default_value_t = 600, value_parser = clap::value_parser!(u64).range(1..))]
+        clone_timeout: u64,
+    },
     /// Scan added lines between two commits in a local repository.
     GitRange { repo: PathBuf, #[arg(long)] base: String, #[arg(long)] head: String },
+    /// Scan objects under a prefix in an AWS S3 bucket
+    S3 {
+        uri: String,
+        #[arg(long)] region: Option<String>,
+        #[arg(long, default_value_t = s3::DEFAULT_MAX_OBJECTS)]
+        max_objects: usize,
+    },
+    /// Search Slack messages matching an explicit query.
+    Slack { #[arg(long)] query: Option<String>, #[arg(long, default_value_t = slack::DEFAULT_MAX_ITEMS)] max_items: usize },
+    /// Search Jira Cloud issues and comments with JQL.
+    Jira { base_url: String, #[arg(long)] jql: Option<String>, #[arg(long, default_value_t = jira::DEFAULT_MAX_ITEMS)] max_items: usize },
+    /// Search Confluence Cloud content with CQL.
+    Confluence { base_url: String, #[arg(long)] cql: Option<String>, #[arg(long, default_value_t = confluence::DEFAULT_MAX_ITEMS)] max_items: usize },
+    /// Scan the configuration and layers of a local container image
+    Image {
+        #[arg(allow_hyphen_values = true)]
+        name: String,
+        #[arg(long, value_enum, default_value = "docker")]
+        engine: image::Engine,
+        #[arg(long, default_value_t = image::DEFAULT_MAX_BYTES, value_parser = clap::value_parser!(u64).range(1..))]
+        max_image_bytes: u64,
+    },
     /// Scan changed files from the Git index.
     Staged { repo: PathBuf },
     /// Print the number of compiled detectors.
     Rules { #[arg(long)] list: bool },
     /// Review a local Basset SARIF report in the terminal.
     View { file: PathBuf },
+    /// Serve one HTML report on 127.0.0.1 until interrupted.
+    Serve { file: PathBuf, #[arg(long)] port: Option<u16> },
     /// Install a Git pre-commit hook that blocks commits staging a credential.
     InstallHook { #[arg(default_value = ".")] repo: PathBuf },
     /// HMAC the exact bytes of an owner-managed value received on stdin.
@@ -158,6 +212,7 @@ pub struct Audit<W> {
     /// Rules below `high` whose candidates the placeholder safe-list may discard.
     safelist_rule_ids: HashSet<String>,
     verifier: Option<verify::Engine>,
+    blast_radius: bool,
     now: u64,
     max_age: u64,
     limit: u64,
@@ -180,6 +235,11 @@ pub struct Audit<W> {
     skipped: BTreeMap<&'static str, report::Skip>,
     /// Inputs deliberately not opened (symbolic links, `.git` items), by singular noun.
     not_read: BTreeMap<&'static str, u64>,
+    scope_details: Vec<String>,
+    scope: Option<&'static str>,
+    disk_incomplete: bool,
+    staged_incomplete: bool,
+    history_incomplete: bool,
 }
 
 fn overlaps_added_lines(
@@ -201,20 +261,22 @@ impl<W: Write> Audit<W> {
     }
 
     fn document(&mut self, loc: Location<'_>, bytes: &[u8]) -> Result<()> {
-        self.document_selected(loc, bytes, None)
+        self.document_with_budget(loc, bytes, &mut archive::Budget::new())
+    }
+
+    fn document_with_budget(&mut self, loc: Location<'_>, bytes: &[u8], budget: &mut archive::Budget) -> Result<()> {
+        self.documents += 1;
+        self.decode_bytes_left = decode::MAX_DECODED_BYTES;
+        if self.max_archive_depth > 0 && archive::detect(bytes).is_some() {
+            return self.scan_archive(&loc, bytes, "", 0, budget);
+        }
+        self.scan_content(&loc, bytes, None)
     }
 
     fn document_added_lines(&mut self, loc: Location<'_>, bytes: &[u8], added: &[RangeInclusive<usize>]) -> Result<()> {
-        self.document_selected(loc, bytes, Some(added))
-    }
-
-    fn document_selected(&mut self, loc: Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
         self.documents += 1;
         self.decode_bytes_left = decode::MAX_DECODED_BYTES;
-        if added.is_none() && self.max_archive_depth > 0 && archive::detect(bytes).is_some() {
-            return self.scan_archive(&loc, bytes, "", 0, &mut archive::Budget::new());
-        }
-        self.scan_content(&loc, bytes, added)
+        self.scan_content(&loc, bytes, Some(added))
     }
 
     fn scan_archive(
@@ -340,12 +402,17 @@ impl<W: Write> Audit<W> {
             let digest = self.key.as_ref().filter(|_| !raw.is_empty())
                 .map(|key| evidence::fingerprint(key, raw));
             let (status, record) = self.inventory.lookup(digest.as_deref(), self.now, self.max_age);
+            let mut radius = None;
             let (status, verification) = match &mut self.verifier {
                 Some(_) if status == "verified" => {
                     (status, Some(verify::Verification { status: "active", source: "inventory" }))
                 }
                 Some(engine) if !raw.is_empty() => {
-                    let live = engine.check(hit.rule_id, &verify::Candidate { secret: raw, document: bytes });
+                    let candidate = verify::Candidate { secret: raw, document: bytes };
+                    let live = engine.check(hit.rule_id, &candidate);
+                    if self.blast_radius {
+                        radius = engine.radius(hit.rule_id, &candidate);
+                    }
                     (verify::effective_status(status, live),
                      Some(verify::Verification { status: live.as_str(), source: "live" }))
                 }
@@ -368,6 +435,7 @@ impl<W: Write> Audit<W> {
                     rule_id: hit.rule_id,
                     description: hit.rule_description,
                     path: loc.path,
+                    scope: self.scope,
                     entry: self.entry.as_deref(),
                     line,
                     revision: loc.revision,
@@ -375,6 +443,7 @@ impl<W: Write> Audit<W> {
                     encoding,
                     verification: outcome,
                     field: self.field,
+                    radius: radius.as_ref(),
                 });
                 self.emitted += 1;
             } else if let Some(sarif) = &mut self.sarif {
@@ -490,27 +559,69 @@ fn check_format(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
     if cli.format == OutputFormat::Sarif && !matches!(cli.command, Source::GitRange { .. }) {
         return Err(anyhow::anyhow!("sarif output requires git-range"));
     }
+    let html = cli.format == OutputFormat::Html;
+    if cli.blast_radius {
+        ensure!(
+            cli.verify && html,
+            "--blast-radius requires --verify and --format html"
+        );
+    }
+    if html && cli.output.is_none() {
+        return Err(anyhow::anyhow!("--format html requires --output FILE"));
+    }
+    ensure!(
+        !(html && cli.write_baseline.is_some()),
+        "--format html cannot be combined with --write-baseline"
+    );
+    if let Some(path) = cli.output.as_deref() {
+        ensure!(html, "--output requires --format html");
+        ensure!(
+            std::fs::symlink_metadata(path).is_err(),
+            "{} already exists; choose a new --output file",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
+fn check_audit_options(cli: &Cli) -> Result<()> {
+    if !matches!(cli.command, Source::Audit { .. }) {
+        return Ok(());
+    }
+    ensure!(matches!(cli.format, OutputFormat::Auto | OutputFormat::Text), "basset audit supports text output only");
+    ensure!(cli.output.is_none(), "--output is not accepted by basset audit");
+    ensure!(
+        !cli.verify && cli.inventory.is_none() && !cli.only_verified && cli.results == Filter::All
+            && !cli.blast_radius && cli.baseline.is_none() && cli.write_baseline.is_none(),
+        "verification, inventory, and baseline options are not accepted by basset audit"
+    );
     Ok(())
 }
 
 fn run() -> Result<u8> {
     let matches = Cli::command().get_matches();
     let cli = Cli::from_arg_matches(&matches)?;
-    if matches!(cli.command, Source::View { .. } | Source::InstallHook { .. }) {
-        const SCAN_OPTIONS: [&str; 13] = [
+    check_audit_options(&cli)?;
+    if matches!(cli.command, Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }) {
+        const SCAN_OPTIONS: [&str; 15] = [
             "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
-            "only_verified", "verify", "max_bytes", "max_decode_depth", "max_archive_depth",
-            "rules", "confidence", "format",
+            "only_verified", "verify", "blast_radius", "max_bytes", "max_decode_depth", "max_archive_depth",
+            "rules", "confidence", "format", "output",
         ];
-        let name = if matches!(cli.command, Source::View { .. }) { "view" } else { "install-hook" };
+        let name = match cli.command {
+            Source::View { .. } => "view",
+            Source::Serve { .. } => "serve",
+            _ => "install-hook",
+        };
         ensure!(
             !SCAN_OPTIONS.iter().any(|id| matches.value_source(id) == Some(ValueSource::CommandLine)),
             "scan-only options cannot be used with basset {name}"
         );
         match &cli.command {
             Source::View { file } => view::run(file)?,
+            Source::Serve { file, port } => serve::run(file, *port)?,
             Source::InstallHook { repo } => println!("installed the pre-commit hook at {}", hook::install(repo)?.display()),
-            _ => unreachable!("only these two commands reach here"),
+            _ => unreachable!("only these commands reach here"),
         }
         return Ok(0);
     }
@@ -519,9 +630,12 @@ fn run() -> Result<u8> {
     let text_output = match cli.format {
         OutputFormat::Text => true,
         // Records is a machine stream, so it keeps JSONL even on a terminal.
-        OutputFormat::Auto => !matches!(cli.command, Source::Records) && io::stdout().is_terminal(),
-        OutputFormat::Jsonl | OutputFormat::Sarif => false,
+        OutputFormat::Auto => matches!(cli.command, Source::Audit { .. })
+            || (!matches!(cli.command, Source::Records) && io::stdout().is_terminal()),
+        OutputFormat::Jsonl | OutputFormat::Sarif | OutputFormat::Html => false,
     };
+    // Text and HTML both group findings by credential, so both keep the collector.
+    let grouped_output = text_output || cli.format == OutputFormat::Html;
     if (cli.write_baseline.is_some() || cli.baseline.is_some())
         && matches!(cli.command, Source::Fingerprint | Source::Rules { .. })
     {
@@ -606,22 +720,53 @@ fn run() -> Result<u8> {
         .map(|rule| rule.id.clone())
         .collect();
     let mut audit = Audit {
-        engine, key, inventory, verified_only, safelist_rule_ids, verifier: cli.verify.then(verify::Engine::new), now, max_age: cli.max_age_seconds,
+        engine, key, inventory, verified_only, safelist_rule_ids, verifier: cli.verify.then(|| verify::Engine::new(cli.blast_radius)),
+        blast_radius: cli.blast_radius, now, max_age: cli.max_age_seconds,
         limit: cli.max_bytes, max_decode_depth: cli.max_decode_depth,
         max_archive_depth: cli.max_archive_depth, decode_bytes_left: decode::MAX_DECODED_BYTES, entry: None, field: None, out: BufWriter::new(io::stdout().lock()),
         sarif: sarif_output.then(sarif::Writer::default),
-        report: text_output.then(report::Collector::new),
+        report: grouped_output.then(report::Collector::new),
         baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
-        baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(), not_read: BTreeMap::new(),
+        baseline_filter, baselined: 0, documents: 0, candidates: 0, emitted: 0, incomplete: 0, skipped: BTreeMap::new(), not_read: BTreeMap::new(), scope_details: Vec::new(), scope: None, disk_incomplete: false, staged_incomplete: false, history_incomplete: false,
     };
-    let git_history = matches!(cli.command, Source::Git { .. } | Source::GitRange { .. });
+    let source_scope = match &cli.command {
+        Source::Audit { .. } => Some("Git-aware working tree".to_owned()),
+        Source::Slack { .. } => Some("Slack messages matching query scanned; files and attachments not read".to_owned()),
+        Source::Jira { .. } => Some("Jira issues matching JQL scanned; edit history and attachments not read".to_owned()),
+        Source::Confluence { .. } => Some("Confluence content matching CQL scanned; version history and attachments not read".to_owned()),
+        _ => None,
+    };
+    let git_history = matches!(cli.command, Source::Git { .. } | Source::GitUrl { .. } | Source::GitRange { .. });
+    let query_limited = matches!(cli.command, Source::Slack { .. } | Source::Jira { .. } | Source::Confluence { .. });
+    let show_partial_summary = source_scope.is_some() || matches!(cli.command, Source::Image { .. } | Source::S3 { .. });
     let result = match cli.command {
         Source::Fs { path } => inputs::files(&path, &mut audit),
+        Source::Audit { repo } => audit::scan(&repo, &mut audit),
         Source::Stdin { name } => inputs::stream(io::stdin().lock(),
             Location { source: "stdin", path: &name, revision: None, blob: None }, &mut audit),
         Source::Records => inputs::records(io::stdin().lock(), &mut audit),
         Source::Git { repo } => git::scan(&repo, false, &mut audit),
+        Source::GitUrl { url, clone_timeout } => git_url::scan(&url, clone_timeout, &mut audit),
         Source::GitRange { repo, base, head } => git::scan_range(&repo, &base, &head, &mut audit),
+        Source::Image { name, engine, max_image_bytes } => image::scan(&name, engine, max_image_bytes, &mut audit),
+        Source::S3 { uri, region, max_objects } => s3::scan(&mut audit, &uri, region.as_deref(), max_objects),
+        Source::Slack { query, max_items } => {
+            let query = query.as_deref().filter(|q| !q.trim().is_empty()).context("basset slack requires --query")?;
+            let token = std::env::var("BASSET_SLACK_TOKEN").ok().filter(|v| !v.is_empty()).context("set BASSET_SLACK_TOKEN")?;
+            slack::scan(&mut audit, query, &token, max_items)
+        },
+        Source::Jira { base_url, jql, max_items } => {
+            let jql = jql.as_deref().filter(|q| !q.trim().is_empty()).context("basset jira requires --jql")?;
+            let email = std::env::var("BASSET_ATLASSIAN_EMAIL").ok().filter(|v| !v.is_empty()).context("set BASSET_ATLASSIAN_EMAIL")?;
+            let token = std::env::var("BASSET_ATLASSIAN_TOKEN").ok().filter(|v| !v.is_empty()).context("set BASSET_ATLASSIAN_TOKEN")?;
+            jira::scan(&mut audit, &base_url, jql, &email, &token, max_items)
+        },
+        Source::Confluence { base_url, cql, max_items } => {
+            let cql = cql.as_deref().filter(|q| !q.trim().is_empty()).context("basset confluence requires --cql")?;
+            let email = std::env::var("BASSET_ATLASSIAN_EMAIL").ok().filter(|v| !v.is_empty()).context("set BASSET_ATLASSIAN_EMAIL")?;
+            let token = std::env::var("BASSET_ATLASSIAN_TOKEN").ok().filter(|v| !v.is_empty()).context("set BASSET_ATLASSIAN_TOKEN")?;
+            confluence::scan(&mut audit, &base_url, cql, &email, &token, max_items)
+        },
         Source::Staged { repo } => git::scan(&repo, true, &mut audit),
         _ => unreachable!("handled before scanning"),
     };
@@ -651,6 +796,8 @@ fn run() -> Result<u8> {
                 ConfidenceLevel::High => Some("high"),
             },
             verification_requested: cli.verify || cli.inventory.is_some(),
+            source_scope: source_scope.clone(),
+            scope_details: std::mem::take(&mut audit.scope_details),
         };
         if audit.baseline_writer.is_some() {
             // A baseline run lists nothing, so say what it recorded instead of "No credentials found."
@@ -670,33 +817,62 @@ fn run() -> Result<u8> {
             let header = report::baseline_header(audit.documents, &audit.skipped, &scope, written);
             writeln!(audit.out, "{header}")?;
         } else {
-            let entries: Vec<String> = collector.ordered().into_iter().enumerate()
-                .map(|(index, entry)| report::render_entry(index + 1, entry))
-                .collect();
             let header =
                 report::header(audit.documents, &audit.skipped, &scope, audit.baselined, &collector);
-            writeln!(audit.out, "{header}")?;
-            if !entries.is_empty() {
-                writeln!(audit.out, "\n{}", entries.join("\n\n"))?;
+            match cli.output.as_deref() {
+                Some(path) => report::html::write(path, &report::html::document(&header, &collector.ordered(), cli.blast_radius))?,
+                None => {
+                    let entries: Vec<String> = collector.ordered().into_iter().enumerate()
+                        .map(|(index, entry)| report::render_entry(index + 1, entry))
+                        .collect();
+                    writeln!(audit.out, "{header}")?;
+                    if !entries.is_empty() {
+                        writeln!(audit.out, "\n{}", entries.join("\n\n"))?;
+                    }
+                }
             }
         }
     }
     audit.out.flush()?;
-    result?;
-    if let Some((path, baseline)) = audit.baseline_writer.take() {
+    if result.is_ok() && let Some((path, baseline)) = audit.baseline_writer.take() {
         ensure!(audit.incomplete == 0, "cannot write a baseline from an incomplete scan");
         baseline.write(&path)?;
     }
-    if !text_output {
+    if show_partial_summary && !grouped_output {
+        if let Err(error) = result { eprintln!("basset: {error:#}"); }
+    } else {
+        result?;
+    }
+    if !grouped_output {
         eprintln!("{}", json!({"documents":audit.documents, "candidates":audit.candidates,
             "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete}));
+    }
+    if query_limited {
+        eprintln!("{}", json!({"scope":"query-limited","documents":audit.documents,"incomplete":audit.incomplete}));
     }
     Ok(if audit.incomplete > 0 { 2 } else if audit.emitted > 0 { 1 } else { 0 })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{FindingMetadata, FindingReport, Location, overlaps_added_lines};
+    use super::{Audit, FindingMetadata, FindingReport, Location, overlaps_added_lines};
+
+    pub(super) fn test_audit(limit: u64) -> Audit<Vec<u8>> {
+        use crate::detect::{Confidence, Detector};
+        use std::collections::{BTreeMap, HashSet};
+
+        let (engine, _) = Detector::from_bundled(None, Confidence::Medium).unwrap();
+        Audit {
+            engine, key: None, inventory: Default::default(), verified_only: false,
+            safelist_rule_ids: HashSet::new(), verifier: None, blast_radius: false,
+            now: 0, max_age: 0, limit, max_decode_depth: 5, max_archive_depth: 0,
+            decode_bytes_left: 0, entry: None, field: None, out: Vec::new(), sarif: None,
+            report: None, baseline_writer: None, baseline_filter: None, baselined: 0,
+            documents: 0, candidates: 0, emitted: 0, incomplete: 0,
+            skipped: BTreeMap::new(), not_read: BTreeMap::new(), scope_details: Vec::new(), scope: None,
+            disk_incomplete: false, staged_incomplete: false, history_incomplete: false,
+        }
+    }
 
     #[test]
     fn range_filter_uses_secret_capture_start_line() {
@@ -704,6 +880,39 @@ mod tests {
         let secret_start = bytes.iter().position(|&byte| byte == b's').unwrap();
         assert!(overlaps_added_lines(bytes, secret_start, b"secret", &[2..=2]));
         assert!(!overlaps_added_lines(bytes, secret_start, b"secret", &[1..=1]));
+    }
+
+    #[test]
+    fn s3_reports_incomplete_coverage() {
+        use crate::s3::{Credentials, scan_with};
+        use crate::verify::{Http, testing::{Reply, Server}};
+        use std::time::Duration;
+
+        let listing = "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>app/a</Key><Size>1</Size></Contents><Contents><Key>app/b</Key><Size>1</Size></Contents><Contents><Key>app/c</Key><Size>1</Size></Contents></ListBucketResult>";
+        let token = ["ghp_", "0123456789abcdefghijklmnopqrstuvwxyz"].concat();
+        let server = Server::start(vec![
+            Reply::new(200, listing),
+            Reply::new(200, &token),
+            Reply::new(200, "clean"),
+        ]);
+        let http = Http::with_limits(Duration::from_secs(3), 1000.0, 1000.0);
+        let access_key = ["AKIA", "EXAMPLEKEYID0000"].concat();
+        let creds = Credentials {
+            access_key: &access_key,
+            secret_key: "secret-is-signing-only",
+            session_token: None,
+        };
+        let mut audit = test_audit(1024);
+        scan_with(&mut audit, &http, &server.base, "bucket", "app/", "us-east-1", &creds, 2).unwrap();
+        assert_eq!(audit.documents, 2);
+        assert_eq!(audit.incomplete, 1);
+        assert_eq!(audit.skipped.get("--max-objects reached").unwrap().count, 1);
+        assert!(audit.not_read.is_empty());
+        let requests = server.requests();
+        assert_eq!(requests.len(), 3, "third object must not be fetched");
+        assert_eq!(requests[1].request_line, "GET /app/a HTTP/1.1");
+        assert_eq!(requests[2].request_line, "GET /app/b HTTP/1.1");
+        assert!(String::from_utf8(audit.out).unwrap().contains("s3://bucket/app/a"));
     }
 
     #[test]

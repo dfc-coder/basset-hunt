@@ -2,7 +2,7 @@
 
 [[rules]]
 id = "huggingface.access-token"
-provider = "huggingface"
+provider = "hugging-face"
 description = "Hugging Face user access token (hf_)"
 source = "https://huggingface.co/docs/hub/security-tokens"
 informed_by = ["huggingface-access-token", "kingfisher.huggingface.1"]

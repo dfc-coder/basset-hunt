@@ -30,6 +30,7 @@ The examples assume `basset` is on your PATH. Otherwise use the path to the extr
 
 ```bash
 basset fs ./my-project
+basset audit ./my-project
 basset staged ./my-project
 basset git ./my-project
 basset git-range ./my-project --base origin/main --head HEAD

@@ -3,11 +3,13 @@
 //! The grouping key is a salted SHA-256 of the exact matched bytes. It lives only in this
 //! process and is never printed, logged or written; the matched bytes themselves are not kept.
 
+pub(crate) mod html;
 mod host;
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
 
+use crate::verify;
 use host::HostClass;
 use sha2::{Digest, Sha256};
 
@@ -21,6 +23,7 @@ pub(crate) struct Occurrence<'a> {
     pub(crate) rule_id: &'a str,
     pub(crate) description: &'a str,
     pub(crate) path: &'a str,
+    pub(crate) scope: Option<&'static str>,
     pub(crate) entry: Option<&'a str>,
     pub(crate) line: usize,
     pub(crate) revision: Option<&'a str>,
@@ -31,6 +34,8 @@ pub(crate) struct Occurrence<'a> {
     pub(crate) verification: Option<(&'static str, &'static str)>,
     /// Commit metadata field (`message`, `notes`, ...), or `None` for file content.
     pub(crate) field: Option<&'a str>,
+    /// What the credential reaches, when `--blast-radius` mapped it.
+    pub(crate) radius: Option<&'a verify::Radius>,
 }
 
 #[derive(Debug, Clone)]
@@ -44,7 +49,7 @@ pub(crate) struct Location {
 }
 
 /// Bounds what is retained for display. Counting uses the full text, so clipped names still differ.
-fn clip(text: &str) -> String {
+pub(crate) fn clip(text: &str) -> String {
     if text.len() <= MAX_TEXT {
         return text.to_owned();
     }
@@ -138,6 +143,7 @@ pub(crate) struct Entry {
     /// Set when more than `MAX_LOCATIONS` rules matched the same bytes.
     more_detectors: bool,
     pub(crate) occurrences: u64,
+    pub(crate) scopes: BTreeSet<&'static str>,
     pub(crate) files: Distinct,
     pub(crate) commits: Distinct,
     pub(crate) versions: Distinct,
@@ -145,6 +151,8 @@ pub(crate) struct Entry {
     pub(crate) in_head: Option<Presence>,
     /// The strongest verification outcome among the occurrences, with its source.
     verification: Option<(&'static str, &'static str)>,
+    /// What the credential reaches, when `--blast-radius` mapped it.
+    pub(crate) radius: Option<verify::Radius>,
     pub(crate) first: Location,
     /// Commit dates (`2026-11-27`) of the first and latest copies, when Git could give them.
     first_date: Option<String>,
@@ -256,6 +264,9 @@ impl Collector {
                 self.entries.len() - 1
             }
         };
+        if self.entries[position].radius.is_none() {
+            self.entries[position].radius = occurrence.radius.cloned();
+        }
         self.entries[position].record(occurrence, &self.hasher);
     }
 
@@ -301,11 +312,13 @@ impl Entry {
             detectors: Vec::new(),
             more_detectors: false,
             occurrences: 0,
+            scopes: BTreeSet::new(),
             files: Distinct::default(),
             commits: Distinct::default(),
             versions: Distinct::default(),
             in_head: None,
             verification: None,
+            radius: None,
             first: Location::new(occurrence),
             first_date: None,
             latest_date: None,
@@ -316,6 +329,9 @@ impl Entry {
 
     fn record(&mut self, occurrence: &Occurrence<'_>, hasher: &RandomState) {
         self.occurrences += 1;
+        if let Some(scope) = occurrence.scope {
+            self.scopes.extend(scope.split(", "));
+        }
         if !self
             .detectors
             .iter()
@@ -409,6 +425,8 @@ pub(crate) struct Scope {
     pub(crate) confidence: Option<&'static str>,
     /// Whether `--verify` or `--inventory` was given.
     pub(crate) verification_requested: bool,
+    pub(crate) source_scope: Option<String>,
+    pub(crate) scope_details: Vec<String>,
 }
 
 impl Scope {
@@ -420,6 +438,10 @@ impl Scope {
             lines.push(format!("Not read: {}", items.join(" · ")));
         }
         let mut notes = Vec::new();
+        if let Some(scope) = &self.source_scope {
+            lines.push(format!("Scope: {}", escape(scope)));
+        }
+        lines.extend(self.scope_details.iter().map(|detail| escape(detail)));
         if self.custom_rules {
             notes.push("includes custom rules".to_owned());
         }
@@ -546,15 +568,15 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
     if entry.more_detectors {
         lines.push("   +more detectors".to_owned());
     }
-    lines.push(row("Verification", &match entry.verification {
-        Some((outcome, source)) => format!("{outcome} ({source})"),
-        None => "not verified".to_owned(),
-    }));
+    lines.push(row("Verification", &verification_text(entry)));
     if let Some(presence) = entry.in_head {
         lines.push(row("In HEAD", presence.label()));
     }
     if let Some(host) = entry.host {
         lines.push(row("Host", host.label()));
+    }
+    if !entry.scopes.is_empty() {
+        lines.push(row("Scopes", &entry.scopes.iter().copied().collect::<Vec<_>>().join(", ")));
     }
     lines.push(row("Seen", &seen(entry)));
     if let Some(first) = entry.first.revision.as_deref() {
@@ -572,6 +594,14 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
         lines.push(row("", &format!("+{omitted} more")));
     }
     lines.join("\n")
+}
+
+/// The verification outcome as both reports show it, e.g. `active (live)`.
+fn verification_text(entry: &Entry) -> String {
+    match entry.verification {
+        Some((outcome, source)) => format!("{outcome} ({source})"),
+        None => "not verified".to_owned(),
+    }
 }
 
 fn row(label: &str, value: &str) -> String {
@@ -645,6 +675,7 @@ mod tests {
             rule_id: "rule-a",
             description: "Rule A",
             path,
+            scope: None,
             entry: None,
             line,
             revision,
@@ -652,6 +683,7 @@ mod tests {
             encoding: None,
             verification: None,
             field: None,
+            radius: None,
         }
     }
 
@@ -807,9 +839,10 @@ mod tests {
 
     fn url_occurrence(line: usize, revision: &str) -> Occurrence<'_> {
         Occurrence {
-            rule_id: "kingfisher.postgres.1",
-            description: "Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)",
+            rule_id: "database.postgres-uri",
+            description: "Password inside a PostgreSQL connection URI",
             path: "compose.yaml",
+            scope: None,
             entry: None,
             line,
             revision: Some(revision),
@@ -817,25 +850,31 @@ mod tests {
             encoding: None,
             verification: None,
             field: None,
+            radius: None,
         }
     }
 
     #[test]
     fn renders_a_url_credential_without_its_parts() {
-        let url = b"postgres://appuser:Zx9fQ2mK7pLw@localhost:5432/appdb";
+        let url = [
+            "postgres://appuser:",
+            "Zx9fQ2mK7pLw",
+            "@localhost:5432/appdb",
+        ]
+        .concat();
         let mut collector = Collector::new();
         collector.add(
-            url,
+            url.as_bytes(),
             &url_occurrence(82, "71ac0bd0a1b2c3d4e5f60718293a4b5c6d7e8f90"),
         );
         collector.add(
-            url,
+            url.as_bytes(),
             &url_occurrence(83, "bc25868aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
         );
         let shown = render_entry(1, &collector.entries()[0]);
         assert_eq!(
             shown,
-            "1  kingfisher.postgres.1  Detected Postgres URL with hardcoded password (kingfisher, confidence: medium)\n\
+            "1  database.postgres-uri  Password inside a PostgreSQL connection URI\n\
              \x20\x20\x20Verification  not verified\n\
              \x20\x20\x20Host          loopback\n\
              \x20\x20\x20Seen          2 occurrences · 1 file · 2 commits\n\
@@ -999,6 +1038,7 @@ mod tests {
                 rule_id: "rule-h",
                 description: "Rule\rX\u{85}",
                 path,
+                scope: None,
                 entry: None,
                 line: 1,
                 revision: None,
@@ -1006,6 +1046,7 @@ mod tests {
                 encoding: None,
                 verification: None,
                 field: None,
+                radius: None,
             },
         );
         let shown = render_entry(1, &collector.entries()[0]);
@@ -1068,6 +1109,8 @@ mod tests {
             custom_rules: false,
             confidence: Some("high"),
             verification_requested: false,
+            source_scope: None,
+            scope_details: Vec::new(),
         };
         let text = header(6, &skipped, &scope, 0, &Collector::new());
         assert!(

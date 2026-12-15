@@ -37,7 +37,7 @@ def measure(binaries, command, cwd, size, data=None):
             order.reverse()
         for name, binary in order:
             start = time.perf_counter()
-            # v1.0.2 has no --format; both binaries use JSONL when stdout is not a TTY.
+            # Keep the command compatible with older binaries that only emit JSONL.
             proc = subprocess.run([binary, *command], cwd=cwd, input=data,
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=300)
             elapsed = time.perf_counter() - start

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::ops::RangeInclusive;
 use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::str;
 
 use anyhow::{Context, Result, ensure};
@@ -10,37 +10,64 @@ use anyhow::{Context, Result, ensure};
 use crate::{Audit, Location};
 
 pub(crate) fn git(repo: &Path) -> Command {
-    let mut cmd = Command::new("git");
-    cmd.arg("-C").arg(repo).args(["--no-pager", "--no-replace-objects"])
-        .env("GIT_LITERAL_PATHSPECS", "1")
-        .args(["-c", "core.fsmonitor=false", "-c", "log.showSignature=false"])
-        .env_remove("BASSET_HMAC_KEY").env_remove("CREDCHECK_HMAC_KEY")
-        .env("GIT_ALLOW_PROTOCOL", "").env("GIT_NO_LAZY_FETCH", "1")
-        .env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0")
-        .stderr(Stdio::null()).stdin(Stdio::null()).stdout(Stdio::piped());
-    cmd
+    Repository::from(repo).command()
 }
 
-fn metadata<T>(repo: &Path, args: &[&str], consume: impl FnOnce(BufReader<ChildStdout>) -> Result<T>) -> Result<T> {
-    let mut child = git(repo).args(args).spawn().context("starting Git")?;
+#[derive(Clone, Copy)]
+struct Repository<'a> {
+    path: &'a Path,
+    remote: bool,
+}
+
+impl<'a> From<&'a Path> for Repository<'a> {
+    fn from(path: &'a Path) -> Self { Self { path, remote: false } }
+}
+
+impl Repository<'_> {
+    fn command(self) -> Command {
+        let mut cmd = if self.remote { crate::git_url::isolated_git() } else { Command::new("git") };
+        cmd.arg("-C").arg(self.path).args(["--no-pager", "--no-replace-objects"])
+            .env("GIT_LITERAL_PATHSPECS", "1")
+            .args(["-c", "core.fsmonitor=false", "-c", "log.showSignature=false"])
+            .env_remove("BASSET_HMAC_KEY").env_remove("CREDCHECK_HMAC_KEY").env_remove("BASSET_GIT_TOKEN")
+            .env("GIT_ALLOW_PROTOCOL", "").env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0")
+            .stderr(Stdio::null()).stdin(Stdio::null()).stdout(Stdio::piped());
+        cmd
+    }
+
+    fn spawn(self, args: &[&str], stdin: Stdio) -> Result<process::Process> {
+        self.spawn_with_pathspecs(args, stdin, true)
+    }
+
+    fn spawn_with_pathspecs(self, args: &[&str], stdin: Stdio, literal: bool) -> Result<process::Process> {
+        let mut command = self.command();
+        command.args(args).stdin(stdin);
+        if !literal { command.env_remove("GIT_LITERAL_PATHSPECS"); }
+        process::Process::spawn(&mut command, self.remote).context("starting Git")
+    }
+}
+
+fn metadata<'a, T>(repo: impl Into<Repository<'a>>, args: &[&str], consume: impl FnOnce(BufReader<ChildStdout>) -> Result<T>) -> Result<T> {
+    let mut child = repo.into().spawn(args, Stdio::null())?;
     let reader = BufReader::new(child.stdout.take().context("missing Git stdout")?);
     let result = consume(reader);
-    if result.is_err() { let _ = child.kill(); }
-    let status = child.wait()?;
+    if result.is_err() { child.kill(); }
+    let status = child.wait();
     let value = result?;
-    ensure!(status.success(), "Git {} failed", args[0]);
+    ensure!(status?.success(), "Git {} failed", args[0]);
     Ok(value)
 }
 
 struct Objects {
-    child: Child,
+    child: process::Process,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
 }
 
 impl Objects {
-    fn open(repo: &Path) -> Result<Self> {
-        let mut child = git(repo).args(["cat-file", "--batch-command"]).stdin(Stdio::piped()).spawn()?;
+    fn open(repo: Repository<'_>) -> Result<Self> {
+        let mut child = repo.spawn(&["cat-file", "--batch-command"], Stdio::piped())?;
         let input = child.stdin.take().context("missing object input")?;
         let output = BufReader::new(child.stdout.take().context("missing object output")?);
         Ok(Self { child, input, output })
@@ -56,16 +83,23 @@ impl Objects {
         Ok(fields.next().context("missing blob size")?.parse()?)
     }
 
-    fn scan<W: Write>(&mut self, oid: &str, loc: Location<'_>, audit: &mut Audit<W>) -> Result<()> {
+    fn read(&mut self, oid: &str, limit: u64) -> Result<Option<Vec<u8>>> {
         let size = self.query("info", oid)?;
-        if size > audit.limit { return audit.skip(&loc, "Git blob exceeds --max-bytes"); }
+        if size > limit { return Ok(None); }
         ensure!(self.query("contents", oid)? == size, "inconsistent Git blob size");
         let mut bytes = vec![0; usize::try_from(size)?];
         self.output.read_exact(&mut bytes)?;
         let mut newline = [0u8];
         self.output.read_exact(&mut newline)?;
         ensure!(newline == [b'\n'], "invalid Git object framing");
-        audit.document(loc, &bytes)
+        Ok(Some(bytes))
+    }
+
+    fn scan<W: Write>(&mut self, oid: &str, loc: Location<'_>, audit: &mut Audit<W>) -> Result<()> {
+        match self.read(oid, audit.limit)? {
+            Some(bytes) => audit.document(loc, &bytes),
+            None => audit.skip(&loc, "Git blob exceeds --max-bytes"),
+        }
     }
 
     fn scan_added<W: Write>(&mut self, oid: &str, loc: Location<'_>, added: &[RangeInclusive<usize>], audit: &mut Audit<W>) -> Result<()> {
@@ -84,7 +118,7 @@ impl Objects {
 
 impl Drop for Objects {
     fn drop(&mut self) {
-        let _ = self.child.kill();
+        self.child.kill();
         let _ = self.child.wait();
     }
 }
@@ -94,7 +128,7 @@ fn is_oid(value: &str) -> bool {
 }
 
 struct History<'a, W> {
-    repo: &'a Path,
+    repo: Repository<'a>,
     source: &'a str,
     objects: Objects,
     seen: HashSet<(String, String)>,
@@ -105,59 +139,154 @@ const RAW_FLAGS: [&str; 9] = ["--raw", "-z", "--no-abbrev", "--no-renames", "--n
     "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--root"];
 const COMMIT_MARK: u8 = 1;
 
+fn walk_changes(
+    repo: Repository<'_>,
+    staged: bool,
+    pathspec: Option<&str>,
+    mut visit: impl FnMut(&str, &[u8], Option<&str>) -> Result<()>,
+) -> Result<()> {
+    let mut args = vec!["diff", "--cached"];
+    if !staged {
+        args = vec!["log", "--all", "--reverse", "--topo-order", "-m", "--format=%x01%H",
+            "--no-show-signature", "--no-color"];
+    }
+    args.extend(RAW_FLAGS);
+    if pathspec.is_some() { args.push("--full-history"); }
+    args.push("--");
+    if let Some(pathspec) = pathspec { args.push(pathspec); }
+    let mut child = repo.spawn_with_pathspecs(&args, Stdio::null(), pathspec.is_none())?;
+    let reader = BufReader::new(child.stdout.take().context("missing Git stdout")?);
+    let result = (|| {
+        let mut fields = reader.split(0);
+        let mut revision: Option<String> = None;
+        while let Some(header) = fields.next() {
+            let header = header?;
+            let header = header.strip_prefix(b"\n").unwrap_or(&header);
+            if header.is_empty() { continue; }
+            if let Some(oid) = header.strip_prefix(&[COMMIT_MARK]) {
+                let oid = str::from_utf8(oid)?;
+                ensure!(is_oid(oid), "invalid commit ID");
+                revision = Some(oid.to_owned());
+                continue;
+            }
+            ensure!(staged || revision.is_some(), "missing Git commit ID");
+            let name = fields.next().context("missing Git path")??;
+            visit(str::from_utf8(header)?, &name, revision.as_deref())?;
+        }
+        Ok(())
+    })();
+    if result.is_err() { child.kill(); }
+    let status = child.wait()?;
+    result?;
+    ensure!(status.success(), "Git {} failed", args[0]);
+    Ok(())
+}
+
+fn parse_change(header: &str, name: &[u8]) -> Result<Option<(String, String)>> {
+    let parts: Vec<_> = header.split_whitespace().collect();
+    ensure!(parts.len() == 5 && parts[0].starts_with(':'), "invalid Git change header");
+    ensure!(parts[4] != "U", "unmerged Git index");
+    if !matches!(parts[1], "100644" | "100755") { return Ok(None); }
+    let oid = parts[3];
+    ensure!(is_oid(oid), "invalid blob ID");
+    let path = str::from_utf8(name).context("Git path is not UTF-8")?;
+    Ok(Some((path.to_owned(), oid.to_owned())))
+}
+
+pub(crate) struct StagedFile {
+    pub(crate) path: String,
+    pub(crate) oid: String,
+}
+
+pub(crate) fn staged_files(repo: &Path) -> Result<Vec<StagedFile>> {
+    let mut files = Vec::new();
+    walk_changes(Repository::from(repo), true, None, |header, name, _| {
+        if let Some((path, oid)) = parse_change(header, name)? {
+            files.push(StagedFile { path, oid });
+        }
+        Ok(())
+    })?;
+    files.sort_by(|left, right| left.path.cmp(&right.path));
+    Ok(files)
+}
+
+pub(crate) struct HistoryPath {
+    pub(crate) path: String,
+    pub(crate) commit: String,
+}
+
+pub(crate) fn environment_history(
+    repo: &Path,
+    mut visit: impl FnMut(HistoryPath) -> Result<()>,
+) -> Result<()> {
+    walk_changes(Repository::from(repo), false, Some(":(glob)**/.env"), |header, name, revision| {
+        let Some((path, _)) = parse_change(header, name)? else { return Ok(()) };
+        if Path::new(&path).file_name().and_then(|name| name.to_str()) == Some(".env") {
+            visit(HistoryPath {
+                path,
+                commit: revision.context("missing Git commit ID")?.to_owned(),
+            })?;
+        }
+        Ok(())
+    })
+}
+
+pub(crate) fn shallow(repo: &Path) -> Result<bool> {
+    metadata(repo, &["rev-parse", "--is-shallow-repository"], |mut reader| {
+        let mut answer = String::new();
+        reader.read_line(&mut answer)?;
+        match answer.trim() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => anyhow::bail!("invalid shallow-repository status"),
+        }
+    })
+}
+
+pub(crate) struct StagedBlobReader(Objects);
+
+impl StagedBlobReader {
+    pub(crate) fn open(repo: &Path) -> Result<Self> {
+        Ok(Self(Objects::open(Repository::from(repo))?))
+    }
+
+    pub(crate) fn read(&mut self, oid: &str, limit: u64) -> Result<Option<Vec<u8>>> {
+        self.0.read(oid, limit)
+    }
+}
+
 impl<W: Write> History<'_, W> {
     /// Scans the index (`staged`) or every commit reachable from any ref, in one Git process.
     fn changes(&mut self, staged: bool) -> Result<()> {
-        let mut args = vec!["diff", "--cached"];
-        if !staged {
-            args = vec!["log", "--all", "--reverse", "--topo-order", "-m", "--format=%x01%H",
-                "--no-show-signature", "--no-color"];
-        }
-        args.extend(RAW_FLAGS);
-        args.push("--");
-        metadata(self.repo, &args, |reader| {
-            let mut fields = reader.split(0);
-            let mut revision: Option<String> = None;
-            while let Some(header) = fields.next() {
-                let header = header?;
-                let header = header.strip_prefix(b"\n").unwrap_or(&header);
-                if header.is_empty() { continue; }
-                if let Some(oid) = header.strip_prefix(&[COMMIT_MARK]) {
-                    let oid = str::from_utf8(oid)?;
-                    ensure!(is_oid(oid), "invalid commit ID");
-                    revision = Some(oid.to_owned());
-                    continue;
-                }
-                ensure!(staged || revision.is_some(), "missing Git commit ID");
-                let name = fields.next().context("missing Git path")??;
-                self.change(str::from_utf8(header)?, &name, revision.as_deref())?;
-            }
-            Ok(())
-        })
+        let repo = self.repo;
+        walk_changes(repo, staged, None, |header, name, revision| self.change(header, name, revision))
     }
 
     fn change(&mut self, header: &str, name: &[u8], revision: Option<&str>) -> Result<()> {
-        let parts: Vec<_> = header.split_whitespace().collect();
-        ensure!(parts.len() == 5 && parts[0].starts_with(':'), "invalid Git change header");
-        ensure!(parts[4] != "U", "unmerged Git index");
-        if !matches!(parts[1], "100644" | "100755") { return Ok(()); }
-        let oid = parts[3];
-        ensure!(is_oid(oid), "invalid blob ID");
-        let path = str::from_utf8(name).context("Git path is not UTF-8")?;
-        if !self.seen.insert((oid.to_owned(), path.to_owned())) { return Ok(()); }
-        let loc = Location { source: self.source, path, revision, blob: Some(oid) };
-        self.objects.scan(oid, loc, self.audit)
+        let Some((path, oid)) = parse_change(header, name)? else { return Ok(()) };
+        if !self.seen.insert((oid.clone(), path.clone())) { return Ok(()); }
+        let loc = Location { source: self.source, path: &path, revision, blob: Some(&oid) };
+        self.objects.scan(&oid, loc, self.audit)
     }
 }
 
 mod combined;
 mod metadata;
+mod process;
 mod range;
 pub(crate) use range::scan as scan_range;
 
 pub fn scan<W: Write>(repo: &Path, staged: bool, audit: &mut Audit<W>) -> Result<()> {
     let label = repo.canonicalize()?.to_string_lossy().into_owned();
-    let mut history = History { repo, source: &label, objects: Objects::open(repo)?, seen: HashSet::new(), audit };
+    scan_labeled(repo.into(), &label, staged, audit)
+}
+
+pub(crate) fn scan_remote<W: Write>(path: &Path, label: &str, audit: &mut Audit<W>) -> Result<()> {
+    scan_labeled(Repository { path, remote: true }, label, false, audit)
+}
+
+fn scan_labeled<W: Write>(repo: Repository<'_>, label: &str, staged: bool, audit: &mut Audit<W>) -> Result<()> {
+    let mut history = History { repo, source: label, objects: Objects::open(repo)?, seen: HashSet::new(), audit };
     if staged { return history.changes(true); }
     metadata(repo, &["rev-parse", "--is-shallow-repository"], |mut reader| {
         let mut answer = String::new();
@@ -166,7 +295,7 @@ pub fn scan<W: Write>(repo: &Path, staged: bool, audit: &mut Audit<W>) -> Result
         Ok(())
     })?;
     history.changes(false)?;
-    metadata::scan(repo, &label, &["--all"], &mut *history.audit)?;
+    metadata::scan(repo, label, &["--all"], &mut *history.audit)?;
     annotate_report(repo, "HEAD", true, history.audit);
     Ok(())
 }
@@ -174,7 +303,7 @@ pub fn scan<W: Write>(repo: &Path, staged: bool, audit: &mut Audit<W>) -> Result
 /// What the text report adds for Git scans: presence in `rev` and the dates of the commits it names.
 /// `whole_blobs` says the scan read every blob whole. A version missing from `rev` is only gone
 /// when nothing was skipped or baselined: a skipped or baselined copy in `rev` was never recorded.
-fn annotate_report<W: Write>(repo: &Path, rev: &str, whole_blobs: bool, audit: &mut Audit<W>) {
+fn annotate_report<W: Write>(repo: Repository<'_>, rev: &str, whole_blobs: bool, audit: &mut Audit<W>) {
     let whole_blobs = whole_blobs && audit.incomplete == 0 && audit.baselined == 0;
     mark_presence(repo, rev, whole_blobs, audit);
     let Some(collector) = audit.report.as_mut() else { return };
@@ -186,10 +315,9 @@ fn annotate_report<W: Write>(repo: &Path, rev: &str, whole_blobs: bool, audit: &
 }
 
 /// Commit dates for `commits` from a single Git process.
-fn commit_dates(repo: &Path, commits: Vec<String>) -> Result<HashMap<String, String>> {
-    let mut child = git(repo)
-        .args(["log", "--no-walk=unsorted", "--stdin", "--no-show-signature", "--format=%H %cs"])
-        .stdin(Stdio::piped()).spawn().context("starting Git")?;
+fn commit_dates(repo: Repository<'_>, commits: Vec<String>) -> Result<HashMap<String, String>> {
+    let mut child = repo.spawn(&["log", "--no-walk=unsorted", "--stdin", "--no-show-signature", "--format=%H %cs"],
+        Stdio::piped())?;
     let mut input = child.stdin.take().context("missing Git input")?;
     let output = child.stdout.take().context("missing Git output")?;
     // Written on its own thread so a full output pipe cannot block the input.
@@ -211,7 +339,7 @@ fn commit_dates(repo: &Path, commits: Vec<String>) -> Result<HashMap<String, Str
 /// For the text report: marks which credentials still have a file version in the tree of `rev`
 /// and counts the submodules that tree holds but the scan cannot read. A tree that cannot be
 /// read leaves presence `unknown` and never changes the exit code.
-fn mark_presence<W: Write>(repo: &Path, rev: &str, whole_blobs: bool, audit: &mut Audit<W>) {
+fn mark_presence<W: Write>(repo: Repository<'_>, rev: &str, whole_blobs: bool, audit: &mut Audit<W>) {
     let Some(collector) = audit.report.as_mut() else { return };
     collector.index_versions();
     let mut submodules = 0u64;

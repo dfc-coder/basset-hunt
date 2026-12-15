@@ -59,7 +59,7 @@ pre-commit builds the hook with Cargo the first time, so Rust must be installed.
 
 ## Quick start
 
-Use stable Rust with Cargo (edition 2024), and Git 2.36 or newer for Git modes. The first build downloads crates. Scanning runs locally.
+Use stable Rust with Cargo (edition 2024), and Git 2.36 or newer for Git modes. The first build downloads crates. Local scan modes run locally; `s3` contacts AWS over HTTPS.
 
 ```bash
 cargo build --release --locked
@@ -67,11 +67,14 @@ cargo install --path . --locked
 basset rules
 basset rules --list
 basset fs ./service
+basset audit ./service
 basset git ./service
 basset git-range ./service --base origin/main --head HEAD
 basset staged ./service
 printf '%s\n' 'ordinary configuration' | basset stdin --name deployment.env
 ```
+
+`basset audit` scans tracked working-tree files and untracked files visible under repository `.gitignore` rules. Git-ignored untracked paths are left unopened and summarized; tracked files that match an ignore rule are still scanned. It does not apply personal global excludes or `.git/info/exclude`. Existing generated-artifact exclusions still apply to untracked files. Use `fs` to inspect Git-ignored files deliberately. The staged scope adds regular-file versions changed in the index relative to `HEAD`; it does not imply that the entire index was scanned. When an eligible disk file and staged blob have the same path and bytes, detection runs once and reports both scopes. The history scope reports only path/commit evidence for regular files named exactly `.env` in reachable local commits. It does not read historical blobs or establish that a current value was committed or pushed. Use `basset git` to inspect historical content. Shallow history or a failed scope makes the aggregate result incomplete (exit 2) without discarding available findings.
 
 Git history mode requires a full local clone. It scans regular-file versions reachable from all local refs, including fetched branches, tags and detached HEAD. It reads raw blobs and scans each distinct (path, blob) once, including files later deleted. The revision is one commit containing that version, not necessarily the original introduction. Staged mode reads the changed index blobs even when the working copy differs. Submodules need their own scan. Git LFS pointer files contain only pointers; scan the materialized LFS assets separately.
 
@@ -79,7 +82,9 @@ Git history mode requires a full local clone. It scans regular-file versions rea
 
 ## Output formats and the audit report
 
-`--format auto|jsonl|text|sarif` is accepted by `fs`, `stdin`, `git`, `staged` and `git-range`. `auto`, the default, resolves to `text` when stdout is a terminal and to `jsonl` otherwise, so redirected or piped output, stderr and exit codes are the same as before. `sarif` is only valid for `git-range`. `records`, `rules`, `fingerprint` and `view` reject an explicit `--format`. To get JSON Lines in a terminal, pass `--format jsonl`.
+`--format auto|jsonl|text|sarif|html` is accepted by `fs`, `stdin`, `git`, `staged` and `git-range`; `audit` accepts only `auto` or `text` and always defaults to text. `auto`, the default, resolves to `text` when stdout is a terminal and to `jsonl` otherwise, so redirected or piped output, stderr and exit codes are the same as before. `sarif` is only valid for `git-range`. `records`, `rules`, `fingerprint`, `view` and `serve` reject an explicit `--format`. To get JSON Lines in a terminal, pass `--format jsonl`.
+
+`--format html --output FILE` writes the coverage and one card per credential to a new HTML file, and stdout stays empty. The exit codes are the same as the text report's. `--output` is required with `html` and is rejected otherwise; `html` cannot be combined with `--write-baseline`. An existing `FILE` is never replaced: Basset exits 2 before scanning. The file is created readable only by its owner, has no script and loads nothing external, and shows the same facts as the text report. It never holds a credential value or a digest of one, but it does hold paths, entry names, commit IDs and rule names. Treat it as sensitive and share it only where those may go. It is also written when the scan is incomplete (exit 2), with the reasons in its coverage block.
 
 `--verify` and `--inventory` work with the text report: each entry shows the strongest outcome among its occurrences (`active`, `inactive`, `error` or `unsupported`) with its source (`live` or `inventory`), and `not verified` when nothing was requested, which is not the same as `inactive`.
 
@@ -117,6 +122,15 @@ Reading it:
 - **Untrusted text** from scanned content (paths, entry names, commit fields) is shown with controls, line breaks, bidirectional and invisible characters as visible escapes. The report holds paths, commit IDs and rule names but never values: protect it like the JSONL output.
 
 Compatibility: `action.yml`, `.github/workflows/check.yml` and the example `Jenkinsfile` pin `--format jsonl`. That needs a `basset` that knows `--format` on `git`; an older binary exits 2.
+
+### Open an HTML report in a browser
+
+`basset serve FILE [--port N]` shows one HTML report written by `--format html` to the local browser. It reads the file once, listens on `127.0.0.1` only (`--port` defaults to a free port), prints the address and runs until interrupted. It never opens a browser by itself: open the printed URL. Only `GET /` is served; other paths get 404 and other methods 405. Requests must name `127.0.0.1:<port>` or `localhost:<port>` in `Host`, so a page on another site cannot read the report through a name that points at 127.0.0.1. Other hosts get 421. A request head that is not complete within 8 KiB and 5 seconds is closed without a reply, and a response not fully delivered within 10 seconds is cut off. A busy port exits 2 and names `--port`. `serve` accepts only a basset HTML report up to 64 MiB and rejects scan options. The report is served as-is, with a script-free policy and `no-store`, so it still contains the paths and identifiers described above.
+
+```bash
+basset fs . --format html --output report.html
+basset serve report.html
+```
 
 ## Detection and triage
 
@@ -190,7 +204,7 @@ basset stdin --max-archive-depth 0 < image.tgz
 
 ### Live verification (`--verify`)
 
-By default Basset never touches the network. With `--verify` it asks the provider that issued each detected credential whether it still works. **The credential value is sent to that provider, and only to it**, over TLS with certificate validation.
+Local scan modes never touch the network unless explicitly requested; `basset s3` is itself an explicit remote source. With `--verify`, Basset asks the provider that issued each detected credential whether it still works. **The credential value is sent to that provider, and only to it**, over TLS with certificate validation.
 
 ```bash
 basset git ./service --verify                    # add a verification field to each finding
@@ -221,6 +235,22 @@ Any other family, including Slack webhooks, Stripe publishable keys and Azure se
 - **Keep it out of untrusted jobs.** Verification contacts third parties with real credentials; do not enable it for pull requests from forks.
 - **Not validated against live providers yet.** The requests follow each provider's documentation and are covered by contract tests against a local server, not by tests against the real services.
 
+### Blast radius map (`--blast-radius`)
+
+`--blast-radius` adds to `--verify` a map of what an **active** credential can reach, drawn in the HTML report. It needs `--verify` and `--format html --output FILE`; without them Basset exits 2 before it scans. Only GitHub tokens and AWS access keys are mapped; other providers show a note that nothing is mapped.
+
+For GitHub it makes two kinds of read-only request: `GET /user` (login and the `X-OAuth-Scopes` header) and `GET /user/repos` for up to five pages of 100. The map shows at most 100 repositories, each with the highest permission the token reports, and says `100+` when more exist. Each listing is read up to 1 MiB: a GitHub page larger than that cannot be parsed, so its group shows `not determined`; a larger AWS listing shows `100+`. Fine-grained tokens send no scope header, so their scopes are not reported.
+
+For AWS it signs three read-only calls with the key, sent to `sts.amazonaws.com`, `iam.amazonaws.com` and `s3.amazonaws.com`: `sts:GetCallerIdentity` (account and ARN), `iam:ListAttachedUserPolicies` (only when the ARN is an IAM user; a role or session shows `not determined`) and `s3:ListBuckets`. It lists names only. It does not evaluate policies, so an attached policy name does not say what the key may do.
+
+A `not determined` group means the request was refused, timed out or could not be read; it does not mean the credential has no access.
+
+The map shows what the provider lists for the credential, not its effective permissions. Use it only on credentials that belong to your organization. Account IDs, principal ARNs, repository, scope, policy and bucket names appear only in the HTML report, never in JSON Lines, text, SARIF or stderr, and the file is as sensitive as the `--format html` report (`0600`, paths and names inside).
+
+```bash
+basset fs . --verify --blast-radius --format html --output radius.html
+```
+
 ### Accepting reviewed historical findings with a baseline
 
 A baseline accepts only findings whose detector and location fingerprint match an entry. Generate one after reviewing the existing findings:
@@ -242,7 +272,23 @@ Matched entries are omitted and counted as `baselined` in the stderr summary. Ne
 
 Fingerprints are location-based, not value-based. Moving a finding to a different path or line makes it new; replacing a value at the exact same detector/path/line/column can still match the existing entry. Review baseline changes carefully, and regenerate it only from findings that have been explicitly accepted.
 
-Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it (maximum 256 MiB). Export records stream independently; raw stdin is one bounded document. Oversized documents and detector truncation mark the run incomplete. Directory scans include hidden files and inspect regular files only, skipping symlinks and .git entries. Model weights are not decoded; see below for encoded content and archives. Use a stable local snapshot when scanning a concurrently changing directory.
+Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it (maximum 256 MiB). Export records stream independently; raw stdin is one bounded document. Oversized documents and detector truncation mark the run incomplete. Directory scans include hidden files and inspect regular files only, skipping symlinks, `.git`, common generated/dependency directories (`.cache`, `.next`, `.nuxt`, `.turbo`, `__pycache__`, `.venv`, `build`, `coverage`, `dist`, `node_modules`, `target`, `venv`) and compiled artifacts (`.a`, `.class`, `.d`, `.dll`, `.dylib`, `.exe`, `.o`, `.pyc`, `.rlib`, `.rmeta`, `.so`). Exclusions are reported as not read; an explicitly supplied root file or directory is still scanned. `.gitignore` and `vendor` are not used as exclusion lists. Model weights are not decoded; see below for encoded content and archives. Use a stable local snapshot when scanning a concurrently changing directory.
+
+### Migrating baselines to the own catalog
+
+At repository commit `e3b96d7`, the new catalog still suppressed four findings from the old history baseline (47 entries) and none from the old vendor baseline (76 entries). To reproduce, scan a checkout at `e3b96d7` with the new binary and each file as it existed before regeneration:
+
+```bash
+old=$(mktemp -d)
+for scope in history vendor; do
+  git show "762d9c2^:bench/$scope-secrets.baseline.json" > "$old/$scope.json"
+  basset git /path/to/e3b96d7-checkout --format jsonl --baseline "$old/$scope.json" > "$old/$scope.jsonl"
+  # Exit 1 is expected here (unmatched findings); exit 2 means the measurement failed.
+  jq -c 'select(has("baselined")) | {baselined}' "$old/$scope.jsonl"
+done
+```
+
+To migrate your own baseline, generate a separate file with `basset git ./service --write-baseline /secure/service-new-baseline.json`. Review any new matches before replacing the old baseline; do not accept every match just to make CI pass. Keep baseline artifacts private if the location metadata is sensitive.
 
 ## Inventory-backed verification
 
@@ -308,12 +354,17 @@ An active entry reflects AWS's response at the recorded time. Inactive and expir
 |---|---|
 | Code, configs, mounted object storage, downloaded Hugging Face files | `basset fs PATH` |
 | Repositories, locally available forks, gist clones, Hugging Face Git histories | `basset git PATH` per clone |
+| A named remote Git repository | `basset git-url HTTPS_URL` |
+| A container image already stored in the local engine | `basset image NAME[:TAG\|@DIGEST] [--engine docker\|podman]` |
+| A named AWS S3 bucket prefix | `basset s3 s3://BUCKET[/PREFIX] [--region REGION] [--max-objects N]` |
 | GitHub issue, PR and review-comment exports | Local JSON array with title, body or diff hunk. Use the jq adapter below |
 | Gists | Local gist JSON with complete file content, or a local clone |
-| Slack | Local day JSON from a Slack export. Text messages only |
-| Other collaboration services and exported objects | One JSON Lines record per document |
+| Slack | `basset slack --query QUERY [--max-items N]` (text messages returned by search only) |
+| Jira Cloud | `basset jira BASE_URL --jql JQL [--max-items N]` (issues and comments returned by search) |
+| Confluence Cloud | `basset confluence BASE_URL --cql CQL [--max-items N]` (pages and comments returned by search) |
+| Other exported objects | One JSON Lines record per document |
 
-Use explicit exports for org-wide audits. The scanner consumes the local collection. It does not crawl organizations, discover public forks or unreachable objects, download cloud accounts, or fetch attachments; an attachment is scanned only if the export includes it (zip, tar and gzip inside it are opened). Include the full set of authorized repositories, discussions, pages and attachments in your export when that coverage matters. Mount or materialize Hugging Face snapshot data as regular files; some cache layouts use symlinks.
+Use explicit exports for org-wide audits. The scanner consumes the local collection and does not crawl organizations, discover public forks or unreachable objects, or fetch attachments; an attachment is scanned only if the export includes it (zip, tar and gzip inside it are opened). Slack, Jira and Confluence connector coverage is limited to content returned by the explicit query; see query scope and limits below. Mount or materialize Hugging Face snapshot data as regular files; some cache layouts use symlinks.
 
 ```bash
 set -o pipefail
@@ -323,6 +374,73 @@ jq -c --arg path 'release/2026-11-01.json' -f adapters/slack-day.jq slack-day.js
 ```
 
 Each record uses `source`, `path`, optional `revision` and string `content`. Malformed or oversized records produce exit 2. Lines and columns refer to the decoded document, so multiline messages and private keys retain their boundaries.
+
+### S3 buckets
+
+```bash
+basset s3 s3://logs/app/ --region us-east-1
+basset s3 s3://logs/app/ --max-objects 25000
+```
+
+The command scans only the named bucket and exact prefix. `--region` overrides `AWS_REGION`; credentials come only from `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`, with optional `AWS_SESSION_TOKEN`. Missing credentials or region, an invalid bucket, and bucket names with dots exit 2 before a request. Basset uses the default AWS HTTPS virtual-hosted endpoint for that bucket and region. It does not support anonymous access, custom endpoints, AWS profiles, or buckets with dots. Grant the caller `s3:ListBucket` for the bucket (scoped to the prefix where possible) and `s3:GetObject` for the objects to read.
+
+`ListObjectsV2` requests URL-encoded keys and follows opaque continuation tokens in key order. Objects are read sequentially in memory, never written to disk, and scanned at `s3://BUCKET/KEY`; supported archives use the normal archive limits. The default `--max-objects` is 10,000. If more unique objects remain, the first N are scanned, coverage is `INCOMPLETE`, and exit is 2. An object larger than `--max-bytes`, in `GLACIER` or `DEEP_ARCHIVE`, denied or otherwise unreadable is skipped and counted as incomplete. A denied listing scans no objects. Findings found before a later read failure remain in the report.
+
+S3 requests use SigV4; the secret access key signs requests but is never sent. The isolated client uses a 30-second timeout, 15 requests per second with burst 5, disables redirects, retries HTTP 429 up to three times when `Retry-After` gives a safe wait (capped at 60 seconds), and does not retry HTTP 503. Listing response bodies are capped at 4 MiB; a malformed or oversized listing is incomplete. No concurrency is used.
+
+The implementation was checked against local contract tests, not a live AWS account. Official AWS references consulted 2026-12-05: [ListObjectsV2](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectsV2.html), [SigV4 header signing](https://docs.aws.amazon.com/AmazonS3/latest/API/sig-v4-header-based-auth.html), [GetObject](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html), and [S3 performance guidance](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html).
+
+### Slack, Jira and Confluence
+
+```bash
+export BASSET_SLACK_TOKEN='xoxp-…' # user token with search:read; bot tokens cannot search
+basset slack --query '"production" after:2026-01-01' --max-items 1000
+
+export BASSET_ATLASSIAN_EMAIL='operator@example.com'
+export BASSET_ATLASSIAN_TOKEN='…'
+basset jira https://example.atlassian.net --jql 'project = OPS ORDER BY created DESC'
+basset confluence https://example.atlassian.net --cql 'type = comment AND text ~ "credential"'
+```
+
+Queries and credentials are required; missing or empty values exit 2 before a request. Credentials come only from `BASSET_SLACK_TOKEN`, or `BASSET_ATLASSIAN_EMAIL` and `BASSET_ATLASSIAN_TOKEN`. Query text is not echoed. Jira and Confluence accept only credential-free HTTPS standard `*.atlassian.net` Cloud sites on port 443. API requests do not follow redirects. Search pagination stays on the named origin; repeated links and more than 10,000 followed links make coverage incomplete. A search or comment page over 1 MiB is unreadable, and `--max-bytes` applies to each scanned document. Reports say coverage is limited to the query results; `--max-items` defaults to 1,000, must be positive, and reaching it with more results makes coverage `INCOMPLETE` and exit 2.
+
+Slack uses only messages returned by the legacy `search.messages` API, up to 100 per page. Files and attachments are not read. Jira uses the Cloud `/rest/api/3/search/jql` API, scans summary, description (including code blocks) and every visible comment page; edit history and attachments are not read. Confluence searches with CQL and scans returned page/comment storage bodies only; it does not fan out to comments that did not match, and it does not read version history or attachments. Earlier findings remain when a later page fails.
+
+The connectors were checked against local contract tests, not live services. Official references consulted 2026-12-05: Slack [search.messages](https://docs.slack.dev/reference/methods/search.messages/) (documented legacy GET and `search:read`); Jira [issue search](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/) and [issue comments](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/); Confluence [content search](https://developer.atlassian.com/cloud/confluence/rest/v1/api-group-content/#api-wiki-rest-api-content-search-get) and [CQL](https://developer.atlassian.com/cloud/confluence/advanced-searching-using-cql/#type).
+
+Preflight examples use no query or credentials and make no service calls; each exits 2 locally:
+
+```bash
+env -i PATH="$PATH" target/debug/basset slack
+env -i PATH="$PATH" target/debug/basset jira https://example.atlassian.net
+env -i PATH="$PATH" target/debug/basset confluence https://example.atlassian.net
+```
+
+### Remote Git repositories
+
+```bash
+basset git-url https://git.example.org/team/service.git
+basset git-url https://git.example.org/team/service.git --clone-timeout 120 --format jsonl
+```
+
+`git-url` contacts only the named HTTPS host. Use the canonical clone URL: redirects, userinfo, queries and fragments are rejected. Local scan commands still work offline, and live credential verification is a separate opt-in (`--verify`).
+
+For a private repository, set `BASSET_GIT_TOKEN` in the calling process environment using a read-only token. Basset passes the token only as a URL-scoped Git HTTP authorization header, with `x-access-token` as the Basic username. Do not put the token in the URL or command line. Git's system and global configuration and credential helpers are not used by the clone.
+
+Basset makes a temporary bare clone and scans its branches and tags with the same detector as `basset git`. It does not fetch submodules or pull/merge request refs that are not reachable from those branches or tags. Findings name the HTTPS URL and repository-relative file rather than the temporary directory. The clone uses your temporary storage (there is no disk size cap) and is removed when the scan completes or fails. A rejected clone, partial scan or expired clone timeout is not clean: it exits 2. The default timeout is 600 seconds.
+
+### Local container images
+
+```bash
+basset image my-app:latest
+basset image my-app:latest --engine podman --max-image-bytes 8589934592
+```
+
+`image` uses the engine's `save` command. Docker uses its default local endpoint, ignoring `DOCKER_HOST` and `DOCKER_CONTEXT`. Podman runs locally on Linux and WSL2; remote connections and Podman Desktop on macOS or native Windows are not supported. Basset does not pull images. If the engine or image is missing, the command exits 2.
+
+The scan reads the manifest, configuration (including environment variables and build history), and each layer. Files deleted by a later layer can still appear in an earlier one, reported as `layer!path`. Nothing is extracted to disk; directories, links and devices are not read.
+
+Basset buffers one layer file at a time, up to `--max-bytes` (8 MiB by default), in addition to its normal archive and decode buffers. The expanded image has a separate `--max-image-bytes` cap (4 GiB by default) and a cap of 200,000 entries. An oversized file, a limit reached, or a partial export makes the scan `INCOMPLETE` (exit 2) without discarding earlier findings.
 
 ## CI and containers
 
@@ -368,7 +486,7 @@ The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 resu
 
 ## Benchmark
 
-`bench/run.py` reports `internal-regression` results on a seeded synthetic corpus written by this project. It exercises plain files, encoded and archived data, and Git history, with remote verification disabled. Scores from this corpus are not independent evidence of detection quality, either on real code or relative to another scanner. The legacy `bench/gate.py` checks are unchanged during the transition. See [benchmark instructions](../bench/README.md) for reproduction and separate evaluation of the published release.
+`bench/run.py` runs only Basset, without remote verification, on a seeded synthetic corpus (`internal-regression`) covering plain files, encoded and archived data, and Git history. The release gate checks this corpus, the pinned noise baseline, and that Basset does not print secret values. Synthetic scores are not evidence of accuracy on real code. See [benchmark instructions](../bench/README.md) for reproduction and independent evaluation.
 
 ## Known limitations
 
@@ -382,7 +500,6 @@ The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 resu
 - **Windows is covered by the end-to-end suite in CI. macOS and arm64 builds are compiled and smoke-tested** (they report the rule count) but do not run the end-to-end suite.
 - **Limited catalog.** The catalog has 101 rules, all written for Basset; some credential types are not detected, such as the generic high-entropy key, until more families ship. Rules whose provider publishes no example are checked only against examples written by this project.
 - **Detection quality is not fully measured.** Precision on real repositories has not been measured with manual labels, so the false-positive rate of the new rules is unknown. Recall on provider-documented examples covers only the families whose provider publishes one.
-- **Security assessment scope.** Parsers were fuzzed with seeded mutation (not coverage-guided) and the binary was tested against hostile inputs; see `docs/security-assessment.md` for evidence, findings and what was not covered. Nothing here is a certification or a claim of OWASP compliance.
 
 ## Development and license
 
@@ -396,5 +513,3 @@ python3 tests/e2e.py target/release/basset
 The Python integration suite generates synthetic values and exercises the compiled CLI. `Cargo.lock` is versioned; use `--locked` for reproducible builds, installs and tests. Update the lockfile intentionally when dependencies change.
 
 Original project code is MIT-licensed. The detection rules are Basset's own; the catalogs they were written after, and their licenses, are listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
-
-[Development roadmap (Español)](docs/plan-de-actualizacion.md)

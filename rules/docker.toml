@@ -2,7 +2,7 @@
 
 [[rules]]
 id = "docker.access-token"
-provider = "docker"
+provider = "docker-hub"
 description = "Docker Hub personal or organization access token (dckr_pat_, dckr_oat_)"
 source = "https://docs.docker.com/security/access-tokens/"
 informed_by = ["kingfisher.dockerhub.1", "kingfisher.dockerhub.3"]

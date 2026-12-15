@@ -4,6 +4,18 @@ use super::{Confidence, Detector, Origin};
 mod catalog_build;
 
 #[test]
+fn retired_engine_and_catalog_are_not_packaged() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    assert!(!root.join("vendor/secrets_scanner").exists());
+    let lock: toml::Table = toml::from_str(include_str!("../../Cargo.lock")).unwrap();
+    assert!(lock["package"].as_array().unwrap().iter().all(|package| {
+        package["name"].as_str().unwrap().replace('-', "_") != "secrets_scanner"
+    }));
+    let catalog = include_str!(concat!(env!("OUT_DIR"), "/own-rules.toml"));
+    super::rules::load(catalog, Origin::Bundled).expect("all packaged rules must satisfy the Basset schema");
+}
+
+#[test]
 fn rule_files_are_assembled_in_byte_order() {
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

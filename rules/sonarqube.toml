@@ -2,7 +2,7 @@
 
 [[rules]]
 id = "sonarqube.token"
-provider = "sonarqube"
+provider = "sonarcloud"
 description = "SonarQube or SonarCloud token (squ_, sqp_, sqa_ followed by 40 hex characters)"
 source = "https://docs.sonarsource.com/sonarqube-server/user-guide/managing-tokens"
 informed_by = ["kingfisher.sonarqube.1"]
@@ -36,3 +36,34 @@ text = ["squ_", "SHORT"]
 
 [[rules.negatives]]
 text = ["sqz_", "5d8020ecc873", "be42c7e18314", "808da2f48e4a", "a5fd"]
+
+[[rules]]
+id = "sonarcloud.personal-token"
+provider = "sonarcloud"
+description = "Unprefixed SonarQube Cloud personal token assigned to its scanner setting"
+source = "https://docs.sonarsource.com/sonarqube-cloud/managing-your-account/managing-tokens"
+informed_by = ["kingfisher.sonarcloud.1"]
+confidence = "medium"
+replaces = ["kingfisher.sonarcloud.1"]
+regex = '(?i)\bsonar[._]token\b["\x27]?[\t ]*[:=][\t ]*["\x27]?([a-z0-9]{40})\b'
+secretGroup = 1
+entropy = 3.0
+keywords = ["sonar.token", "sonar_token"]
+
+[[rules.positives]]
+before = "sonar.token="
+secret = ["e9wbt70kmy4a6g1v52r3", "q7zn8fc6b19j2wv0mt54"]
+after = "\n"
+fires = ["sonarcloud.personal-token"]
+
+[[rules.positives]]
+before = "SONAR_TOKEN="
+secret = ["e9wbt70kmy4a6g1v52r3", "q7zn8fc6b19j2wv0mt54"]
+after = "\n"
+fires = ["sonarcloud.personal-token"]
+
+[[rules.negatives]]
+text = ["sonar.token=", "${SONAR_TOKEN}"]
+
+[[rules.negatives]]
+text = ["checksum=", "e9wbt70kmy4a6g1v52r3", "q7zn8fc6b19j2wv0mt54"]

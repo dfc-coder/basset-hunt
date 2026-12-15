@@ -52,7 +52,12 @@ impl Detector {
     ) -> Result<(Self, usize)> {
         let own = include_str!(concat!(env!("OUT_DIR"), "/own-rules.toml"));
         let (detector, count) = Self::from_catalogs(own, Some(OWN_ALLOWLIST), custom, threshold)?;
-        ensure!(count > 0, "bundled catalog is empty");
+        let default_count = detector.rules[..count]
+            .iter()
+            .filter(|rule| rule.enabled && rule.confidence >= Confidence::Medium)
+            .count();
+        ensure!(count >= 100 && default_count >= 100,
+            "bundled catalog below minimum: {count} catalog rules, {default_count} at default confidence (100 each required)");
         Ok((detector, count))
     }
 

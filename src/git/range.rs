@@ -394,8 +394,9 @@ pub(crate) fn scan<W: std::io::Write>(
     ensure!(base != head, "base and head resolve to the same commit");
     let commits = revisions(&repo, &base, &head)?;
     let excluded = format!("^{base}");
-    super::metadata::scan(&repo, &repo_label, &[&head, &excluded], audit)?;
-    let mut objects = Objects::open(&repo)?;
+    let repository = repo.as_path().into();
+    super::metadata::scan(repository, &repo_label, &[&head, &excluded], audit)?;
+    let mut objects = Objects::open(repository)?;
     let mut processed_changes = 0usize;
 
     for commit in commits {
@@ -540,7 +541,7 @@ pub(crate) fn scan<W: std::io::Write>(
         }
     }
     // A range reads only added lines, so a changed file in `head` may still hold the secret.
-    super::annotate_report(&repo, &head, false, audit);
+    super::annotate_report(repository, &head, false, audit);
     Ok(())
 }
 

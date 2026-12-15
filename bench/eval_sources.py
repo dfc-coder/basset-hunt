@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -24,6 +25,7 @@ KINDS = ("repository", "binary", "document")
 ORIGINS = ("provider-documented", "third-party-repository", "manual-label", "internal-regression")
 COMMIT = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"[0-9a-f]{64}")
+SOURCE_ID = re.compile(r"[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)*", re.I)
 MAX_BYTES = 512 << 20
 
 
@@ -48,7 +50,8 @@ def validate(source, noise_repositories):
     if not isinstance(source, dict):
         raise ManifestError("a source is not an object")
     name = source["id"] if isinstance(source.get("id"), str) and source["id"].strip() else "?"
-    text(source, name, "id")
+    if not SOURCE_ID.fullmatch(text(source, name, "id")):
+        raise ManifestError("source id: expected path components without traversal")
     for field, allowed in (("kind", KINDS), ("origin", ORIGINS)):
         if text(source, name, field) not in allowed:
             raise ManifestError(f"{name}: {field} must be one of {', '.join(allowed)}")
@@ -69,7 +72,8 @@ def validate(source, noise_repositories):
     else:
         pinned(source, name, "commit" if source["kind"] == "repository" else "sha256",
                COMMIT if source["kind"] == "repository" else DIGEST)
-        text(source, name, "url")
+        if not is_https(text(source, name, "url")):
+            raise ManifestError(f"{name}: manifest URLs must be HTTPS without credentials")
     return resolved
 
 
@@ -98,15 +102,39 @@ def fetch_repository(source, root):
     return noise.materialize(source["id"], {"mode": "fs", **source}, root)
 
 
+def is_https(url):
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        return parsed.scheme == "https" and bool(parsed.hostname) and parsed.username is None
+    except ValueError:
+        return False
+
+
+class HttpsRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not is_https(newurl) or urllib.parse.urlsplit(newurl).netloc != urllib.parse.urlsplit(req.full_url).netloc:
+            raise ManifestError("evaluation source redirect left its HTTPS origin")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def open_source(url):
+    if is_https(url):
+        return urllib.request.build_opener(HttpsRedirect()).open(url, timeout=60)
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme == "file" and not parsed.netloc:
+        # Only direct, trusted callers use local fixtures; manifests accept HTTPS only.
+        return Path(urllib.request.url2pathname(parsed.path)).open("rb")
+    sys.exit("evaluation sources require HTTPS or an explicit local fixture")
+
+
 def fetch_file(source, root):
     """Download a binary or document and keep it only when its SHA-256 equals the pin."""
-    if urllib.parse.urlparse(source["url"]).scheme not in ("https", "file"):
-        sys.exit(f"{source['id']}: only https and file URLs are fetched")
     destination = root / source["id"].replace("/", "__")
-    partial = destination.with_name(destination.name + ".part")
+    partial = None
     digest, size = hashlib.sha256(), 0
     try:
-        with urllib.request.urlopen(source["url"], timeout=60) as response, open(partial, "wb") as out:
+        with open_source(source["url"]) as response, tempfile.NamedTemporaryFile(dir=root, delete=False) as out:
+            partial = Path(out.name)
             for chunk in iter(lambda: response.read(1 << 20), b""):
                 size += len(chunk)
                 if size > MAX_BYTES:
@@ -117,7 +145,8 @@ def fetch_file(source, root):
             sys.exit(f"{source['id']}: sha256 {digest.hexdigest()} is not the pinned {source['sha256']}")
         os.replace(partial, destination)
     finally:
-        partial.unlink(missing_ok=True)
+        if partial is not None:
+            partial.unlink(missing_ok=True)
     return destination
 
 

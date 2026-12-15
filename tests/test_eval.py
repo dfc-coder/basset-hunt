@@ -10,6 +10,7 @@ import unittest
 BENCH = Path(__file__).resolve().parents[1] / "bench"
 sys.path.insert(0, str(BENCH))
 import eval as evaluation  # noqa: E402
+import eval_gate  # noqa: E402
 
 # A stand-in for `basset stdin`: reports every "TOKEN" in the text as a finding at its line and byte column.
 FAKE = r'''#!/usr/bin/env python3
@@ -31,6 +32,29 @@ sys.exit(1 if records else 0)
 
 def vector(vid="v-1", before="key = ", secret=("TO", "KEN"), after="", origin="provider-documented"):
     return {"id": vid, "origin": origin, "before": before, "secret": list(secret), "after": after}
+
+
+class EvaluationGateTests(unittest.TestCase):
+    def test_all_required_evidence_is_checked(self):
+        manifest = [{"id": "sample", "status": "covered"}]
+        pins = {"owner/repo": {"commit": "a" * 40, "mode": "fs"}}
+        data = {"schema": 1, "binary": {"rules": {"catalog_rules": 100, "compiled_rules": 90}},
+                "families": {"statuses": {"covered": 1}, "scoring": {
+                    "sample": {"vectors": 2, "detected": 2, "recall": 1.0, "missed": []}}},
+                "precision": {"precision": 1.0, "true_positive": 1, "false_positive": 0,
+                              "unknown": 0, "unlabeled": 0, "sampled": 1, "findings": 1},
+                "noise": {"owner/repo": {**pins["owner/repo"], "locations": 1, "findings": 1}}}
+        baseline = {"noise": data["noise"].copy(), "precision": data["precision"].copy()}
+        self.assertEqual(eval_gate.failures(data, baseline, manifest, pins, {"sample": 2}), [])
+        data["families"]["scoring"]["sample"].update(detected=1, recall=0.5, missed=["case-2"])
+        data["families"]["statuses"]["pending"] = 1
+        data["noise"]["owner/repo"] = {**pins["owner/repo"], "locations": 2, "findings": 2}
+        data["precision"].update(precision=0.0, true_positive=0, false_positive=1, unlabeled=1)
+        data["binary"]["rules"].update(catalog_rules=99, compiled_rules=89)
+        errors = "\n".join(eval_gate.failures(data, baseline, manifest, pins, {"sample": 2}))
+        for expected in ("recall[sample]", "pending", "noise[owner/repo]", "precision", "unlabeled",
+                         "catalog_rules", "compiled_rules"):
+            self.assertIn(expected, errors)
 
 
 class DetectionTests(unittest.TestCase):
@@ -156,6 +180,9 @@ class ReportTests(unittest.TestCase):
         self.assertEqual(report["precision"]["precision"], 2 / 3)
         self.assertEqual(report["noise"]["owner/repo"]["locations"], 1)
         self.assertEqual(report["noise"]["owner/repo"]["findings"], 3)
+        self.assertEqual(self.build(found, reference=report)["precision"]["unlabeled"], 0)
+        shifted = [finding("r1", 1, column=5), *found[1:]]
+        self.assertEqual(self.build(shifted, reference=report)["precision"]["unlabeled"], 3)
 
     def test_precision_uses_labels_and_counts_unlabeled_as_false(self):
         import eval_labels

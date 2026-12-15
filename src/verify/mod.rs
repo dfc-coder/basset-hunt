@@ -4,7 +4,7 @@
 //! provider's official host only, never follows redirects, and reports failures
 //! as [`Status::Error`] without any detail: error text could echo the credential.
 
-mod aws;
+pub(crate) mod aws;
 mod providers;
 
 use std::cell::RefCell;
@@ -53,6 +53,58 @@ pub(crate) trait Verifier {
     fn cache_context(&self, _candidate: &Candidate<'_>) -> Vec<u8> {
         Vec::new()
     }
+
+    /// Read-only lookups of what an active credential reaches. `None` means no map for this provider.
+    fn radius(&self, _candidate: &Candidate<'_>) -> Option<Radius> {
+        None
+    }
+
+    /// Drops anything `verify` kept for `radius`, when no radius will be asked.
+    fn forget(&self) {}
+}
+
+/// Most names a group keeps; the rest make the group `Truncated`.
+pub(crate) const MAX_GROUP_NAMES: usize = 100;
+/// Largest listing read in one response, so a long list is cut at a known size, not silently.
+pub(crate) const LISTING_LIMIT: u64 = 1024 * 1024;
+
+/// A group from a provider's names. `more` says the provider had names it did not send.
+pub(crate) fn group(kind: &'static str, names: Vec<String>, more: bool) -> Group {
+    let state = if more || names.len() > MAX_GROUP_NAMES { GroupState::Truncated } else { GroupState::Listed };
+    let names = names.iter().take(MAX_GROUP_NAMES).map(|name| crate::report::clip(name)).collect();
+    Group { kind, state, names }
+}
+
+/// What the radius says when the provider does not answer: every group not determined.
+pub(crate) fn undetermined(kinds: &[&'static str]) -> Radius {
+    let groups = kinds
+        .iter()
+        .map(|&kind| Group { kind, state: GroupState::NotDetermined, names: Vec::new() })
+        .collect();
+    Radius { account: None, groups }
+}
+
+/// What a verified credential can reach, grouped by kind of resource (`--blast-radius`).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Radius {
+    pub(crate) account: Option<String>,
+    pub(crate) groups: Vec<Group>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Group {
+    pub(crate) kind: &'static str,
+    pub(crate) state: GroupState,
+    pub(crate) names: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum GroupState {
+    Listed,
+    Truncated,
+    /// The provider does not send this fact (no scope header); not a failed lookup.
+    NotReported,
+    NotDetermined,
 }
 
 struct Route {
@@ -85,23 +137,33 @@ pub(crate) fn provider_for_rule(rule: &str) -> Option<&'static str> {
 pub(crate) struct Engine {
     routes: Vec<Route>,
     answers: HashMap<[u8; 32], Status>,
+    radii: HashMap<[u8; 32], Option<Radius>>,
+    /// False unless `--blast-radius`: verifiers then keep nothing a radius would need.
+    keep_radius: bool,
     salt: [u64; 2],
 }
 
 impl Engine {
     /// The live verifiers, each pinned to its provider's official HTTPS host.
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(keep_radius: bool) -> Self {
         let http = Rc::new(Http::new());
-        Self::with_routes(LIVE_ROUTES.iter().map(|&(provider, matches, build)| Route {
+        let routes = LIVE_ROUTES.iter().map(|&(provider, matches, build)| Route {
             provider,
             matches,
             verifier: build(&http),
-        }).collect())
+        });
+        Self { keep_radius, ..Self::with_routes(routes.collect()) }
     }
 
     fn with_routes(routes: Vec<Route>) -> Self {
         let state = RandomState::new();
-        Self { routes, answers: HashMap::new(), salt: [state.hash_one(0u8), state.hash_one(1u8)] }
+        Self {
+            routes,
+            answers: HashMap::new(),
+            radii: HashMap::new(),
+            keep_radius: true,
+            salt: [state.hash_one(0u8), state.hash_one(1u8)],
+        }
     }
 
     /// `Unsupported` families make no request. A value seen again in this run reuses the
@@ -115,10 +177,29 @@ impl Engine {
             return *status;
         }
         let status = route.verifier.verify(candidate);
+        if !self.keep_radius {
+            route.verifier.forget();
+        }
         if status != Status::Error {
             self.answers.insert(key, status);
         }
         status
+    }
+
+    /// Only for a value `check` has just found `Active`: it reads the answer, never asks again, and
+    /// a value seen again reuses the map.
+    pub(crate) fn radius(&mut self, rule_id: &str, candidate: &Candidate<'_>) -> Option<Radius> {
+        let route = self.routes.iter().find(|route| (route.matches)(rule_id))?;
+        let key = self.key(route.provider, candidate.secret, &route.verifier.cache_context(candidate));
+        if self.answers.get(&key) != Some(&Status::Active) {
+            return None;
+        }
+        if let Some(radius) = self.radii.get(&key) {
+            return radius.clone();
+        }
+        let radius = route.verifier.radius(candidate);
+        self.radii.insert(key, radius.clone());
+        radius
     }
 
     /// Salted so the table is useless outside this process; it is never printed.
@@ -150,6 +231,8 @@ pub(crate) struct Verification {
 
 pub(crate) struct Response {
     pub(crate) status: u16,
+    /// Names are lowercase, as the HTTP client reports them.
+    pub(crate) headers: Vec<(String, String)>,
     pub(crate) body: Vec<u8>,
 }
 
@@ -209,36 +292,51 @@ impl Http {
     }
 
     pub(crate) fn get(&self, url: &str, headers: &[(&str, &str)]) -> Option<Response> {
+        self.get_limited(url, headers, MAX_BODY_BYTES)
+    }
+
+    /// Like `get`, but reads at most `limit` body bytes for this call.
+    pub(crate) fn get_limited(&self, url: &str, headers: &[(&str, &str)], limit: u64) -> Option<Response> {
         self.acquire(url);
         let mut request = self.agent.get(url);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        Self::finish(request.call())
+        Self::finish(request.call(), limit)
     }
 
     pub(crate) fn post(&self, url: &str, headers: &[(&str, &str)], body: &str) -> Option<Response> {
+        self.post_limited(url, headers, body, MAX_BODY_BYTES)
+    }
+
+    /// Like `post`, but reads at most `limit` body bytes for this call.
+    pub(crate) fn post_limited(&self, url: &str, headers: &[(&str, &str)], body: &str, limit: u64) -> Option<Response> {
         self.acquire(url);
         let mut request = self.agent.post(url);
         for (name, value) in headers {
             request = request.header(*name, *value);
         }
-        Self::finish(request.send(body))
+        Self::finish(request.send(body), limit)
     }
 
     /// Any transport failure or redirect yields `None`; callers map it to `Error`. The status is the
     /// verdict, so a body larger than `MAX_BODY_BYTES` (a live key's list of models) is truncated, not
     /// refused: callers that parse the body treat a cut-off one as unparseable, which is also `Error`.
-    fn finish(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Option<Response> {
+    fn finish(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>, limit: u64) -> Option<Response> {
         use std::io::Read;
         let response = result.ok()?;
         let status = response.status().as_u16();
         if (300..400).contains(&status) {
             return None;
         }
+        let headers = response
+            .headers()
+            .iter()
+            .map(|(name, value)| (name.as_str().to_owned(), String::from_utf8_lossy(value.as_bytes()).into_owned()))
+            .collect();
         let mut body = Vec::new();
-        response.into_body().into_reader().take(MAX_BODY_BYTES).read_to_end(&mut body).ok()?;
-        Some(Response { status, body })
+        response.into_body().into_reader().take(limit).read_to_end(&mut body).ok()?;
+        Some(Response { status, headers, body })
     }
 }
 
@@ -371,7 +469,7 @@ pub(crate) mod testing {
 #[cfg(test)]
 mod tests {
     use super::testing::{Reply, Server};
-    use super::{Candidate, Engine, Http, Route, Status, Verifier, effective_status};
+    use super::{Candidate, Engine, Http, Radius, Route, Status, Verifier, effective_status};
     use std::time::{Duration, Instant};
 
     #[test]
@@ -387,6 +485,20 @@ mod tests {
         assert_eq!(seen[0].header("authorization"), Some("Bearer abc"));
         assert_eq!(seen[1].request_line, "POST /x HTTP/1.1");
         assert_eq!(seen[1].body, "a=b");
+    }
+
+    #[test]
+    fn body_limit_is_per_call() {
+        let big = "x".repeat(200 * 1024);
+        let server = Server::start(vec![
+            Reply::new(200, &big),
+            Reply::new(200, &big),
+        ]);
+        let http = Http::new();
+        let wide = http.get_limited(&format!("{}/a", server.base), &[], 1024 * 1024).unwrap();
+        assert_eq!(wide.body.len(), big.len());
+        let default = http.get(&format!("{}/b", server.base), &[]).unwrap();
+        assert_eq!(default.body.len(), 8 * 1024);
     }
 
     #[test]
@@ -473,7 +585,7 @@ mod tests {
         let mut engine = engine(&calls, Status::Active);
         assert_eq!(engine.check("other-rule", &candidate(b"s")), Status::Unsupported);
         assert_eq!(calls.get(), 0);
-        assert_eq!(Engine::new().check("slack-webhook-url", &candidate(b"s")), Status::Unsupported);
+        assert_eq!(Engine::new(false).check("slack.app-token", &candidate(b"s")), Status::Unsupported);
     }
 
     #[test]
@@ -494,6 +606,51 @@ mod tests {
         assert_eq!(errors.get(), 2, "an error is transient and must not be cached");
     }
 
+    struct Mapped(std::rc::Rc<std::cell::Cell<usize>>, Status);
+
+    impl Verifier for Mapped {
+        fn verify(&self, _: &Candidate<'_>) -> Status {
+            self.1
+        }
+
+        fn radius(&self, _: &Candidate<'_>) -> Option<Radius> {
+            self.0.set(self.0.get() + 1);
+            Some(Radius { account: None, groups: Vec::new() })
+        }
+    }
+
+    #[test]
+    fn a_radius_is_read_once_per_active_value_and_never_for_an_inactive_one() {
+        let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut engine = Engine::with_routes(vec![Route {
+            provider: "mock",
+            matches: |rule| rule.starts_with("mock-"),
+            verifier: Box::new(Mapped(calls.clone(), Status::Active)),
+        }]);
+        for _ in 0..3 {
+            assert_eq!(engine.check("mock-a", &candidate(b"same")), Status::Active);
+            assert!(engine.radius("mock-a", &candidate(b"same")).is_some());
+        }
+        assert_eq!(calls.get(), 1);
+
+        let inactive = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut dead = Engine::with_routes(vec![Route {
+            provider: "mock",
+            matches: |rule| rule.starts_with("mock-"),
+            verifier: Box::new(Mapped(inactive.clone(), Status::Inactive)),
+        }]);
+        assert_eq!(dead.check("mock-a", &candidate(b"same")), Status::Inactive);
+        assert!(dead.radius("mock-a", &candidate(b"same")).is_none());
+        assert_eq!(inactive.get(), 0);
+
+        // A failed check is not cached, but asking for the radius must not verify the value again.
+        let errors = std::rc::Rc::new(std::cell::Cell::new(0));
+        let mut flaky = self::engine(&errors, Status::Error);
+        assert_eq!(flaky.check("mock-a", &candidate(b"v")), Status::Error);
+        assert!(flaky.radius("mock-a", &candidate(b"v")).is_none());
+        assert_eq!(errors.get(), 1, "the radius must not send a second verification");
+    }
+
     /// AWS answers depend on the secret found next to the key ID, not only on the ID, so a result
     /// for one document must not be reused for another document that holds the same ID.
     #[test]
@@ -509,7 +666,7 @@ mod tests {
         let only_id = format!("aws_access_key_id = {ID}\n");
         let pair = format!("aws_access_key_id = {ID}\naws_secret_access_key = {SECRET}\n");
         let check = |engine: &mut Engine, document: &str| {
-            engine.check("aws-access-token", &Candidate { secret: ID.as_bytes(), document: document.as_bytes() })
+            engine.check("aws.access-key-id", &Candidate { secret: ID.as_bytes(), document: document.as_bytes() })
         };
         assert_eq!(check(&mut engine, &only_id), Status::Unsupported);
         assert_eq!(check(&mut engine, &pair), Status::Active, "the first answer was reused");

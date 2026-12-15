@@ -3,7 +3,7 @@
 The corpus comes from bench/generate.py and is scored with bench/run.py, so the
 labels and matching rules are the benchmark's own. Usage: test_confidence_recall.py <basset>.
 """
-import importlib.util
+import base64
 import json
 from pathlib import Path
 import shutil
@@ -12,9 +12,10 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("bench_run", ROOT / "bench" / "run.py")
-bench_run = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(bench_run)
+sys.path.insert(0, str(ROOT / "bench"))
+import run as bench_run  # noqa: E402
+from eval import recall  # noqa: E402
+from eval_vectors import load_all  # noqa: E402
 
 BIN = Path(sys.argv[1]).resolve()
 SEED = 1
@@ -41,7 +42,29 @@ def labeled_positives(cases, findings):
             and any(bench_run.matches(case, mode, hit) for mode, hit in findings)}
 
 
+def check_credential_files():
+    value = "x4Nq" + "8uBb2"
+    docker_auth = base64.b64encode(f"fixture-user:{value}".encode()).decode()
+    cases = (
+        (".pypirc", "settings.ini", f"[pypi]\npassword = {value}\n", value, "pypirc-password"),
+        (".docker/config.json", "config.json",
+         json.dumps({"auths": {"registry.invalid": {"auth": docker_auth}}}), docker_auth, "docker-auth"),
+    )
+    for path, unrelated, body, secret, kind in cases:
+        detector = [f"credential-files.{kind}"]
+        windows_path = "fixtures\\" + path.replace("/", "\\")
+        for name, expected in ((path, detector), (windows_path, detector), (unrelated, [])):
+            result = subprocess.run([BIN, "stdin", "--name", name, "--format", "jsonl"],
+                                    input=body, capture_output=True, text=True)
+            assert result.returncode == (1 if expected else 0), (name, result.returncode)
+            assert all(secret not in output for output in (result.stdout, result.stderr)), name
+            detectors = [row["detector"] for row in map(json.loads, result.stdout.splitlines())
+                         if "location" in row]
+            assert detectors == expected, (name, detectors)
+
+
 def main():
+    check_credential_files()
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         corpus = root / "corpus"
@@ -66,7 +89,10 @@ def main():
 
         assert detected_by_threshold["default"] == detected_by_threshold["low"]
 
-    print(f"confidence recall checks passed: {POSITIVE_CASES} positives at default and low")
+    family = "authorization-header"
+    authorization = recall(str(BIN), {family: load_all()[family]})["scoring"][family]
+    assert authorization["detected"] == authorization["vectors"] == 3, authorization["missed"]
+    print(f"confidence recall checks passed: {POSITIVE_CASES} synthetic positives, 3 Authorization vectors and credential files")
 
 
 if __name__ == "__main__":

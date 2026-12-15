@@ -1,4 +1,4 @@
-# IDs from the published Basset v1.0.2 catalog, in byte order.
+# Legacy Basset rule IDs, in byte order. Keep them for identifier compatibility.
 # Provider values describe the legacy ID namespace; live routes are recorded separately.
 schema = 1
 

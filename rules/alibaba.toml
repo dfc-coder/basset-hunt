@@ -2,7 +2,7 @@
 
 [[rules]]
 id = "alibaba.access-key-id"
-provider = "alibaba"
+provider = "alibaba-cloud"
 description = "Alibaba Cloud AccessKey ID (LTAI prefix)"
 source = "https://www.alibabacloud.com/help/en/sdk/developer-reference/get-started-with-alibaba-cloud-classic-sdk-for-go"
 informed_by = ["alibaba-access-key-id", "spdb-alibaba-2"]

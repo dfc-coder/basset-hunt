@@ -9,6 +9,8 @@ import os
 import re
 from pathlib import Path
 import secrets
+import shutil
+import signal
 import string
 import subprocess
 import sys
@@ -253,6 +255,32 @@ def offline_without_verify() -> None:
     raise AssertionError("a scan without --verify opened a network connection")
 
 
+def blast_radius_flags() -> None:
+    """--blast-radius needs --verify and --format html; without both it exits 2 before any connection."""
+    import socket
+    with tempfile.TemporaryDirectory() as tmp:
+        cases = [
+            ["--blast-radius", "--format", "jsonl"],
+            ["--blast-radius", "--verify", "--format", "jsonl"],
+            ["--blast-radius", "--format", "html", "--output", str(Path(tmp) / "r.html")],
+        ]
+        for flags in cases:
+            listener = socket.socket()
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(8)
+            listener.settimeout(2.0)
+            env = proxied_env(listener.getsockname()[1])
+            run = subprocess.run([BIN, "stdin", *flags], input=f"GITHUB_TOKEN={TOKEN}\n", text=True,
+                                 capture_output=True, env=env)
+            assert run.returncode == 2 and "--blast-radius requires --verify and --format html" in run.stderr, (flags, run.returncode, run.stderr)
+            try:
+                listener.accept()
+            except socket.timeout:
+                listener.close()
+                continue
+            raise AssertionError(f"{flags} opened a network connection")
+
+
 def proxied_env(port: int) -> dict:
     proxy = f"http://127.0.0.1:{port}"
     return {**ENV, "ALL_PROXY": proxy, "HTTPS_PROXY": proxy, "HTTP_PROXY": proxy, "https_proxy": proxy}
@@ -407,7 +435,7 @@ def view_dispatch() -> None:
 
     no_path = {**ENV, "PATH": ""}
     rules = subprocess.run([BIN, "rules"], text=True, capture_output=True, env=no_path)
-    assert rules.returncode == 0 and json.loads(rules.stdout)["catalog_rules"] >= 20, rules.stderr
+    assert rules.returncode == 0 and json.loads(rules.stdout)["catalog_rules"] >= 100, rules.stderr
     scan_without_view_tools = subprocess.run(
         [BIN, "stdin"], input="ordinary text", text=True, capture_output=True, env=no_path
     )
@@ -495,6 +523,310 @@ def text_format() -> None:
         assert "verification not requested (add --verify)" in run.stdout, run.stdout
         wheres = [line for line in run.stdout.splitlines() if line.startswith("   Where")]
         assert len(wheres) == 2 and "sample.env:1" in wheres[0] and "sample.env:2" in wheres[1], run.stdout
+
+
+def html_output() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        sample = Path(tmp) / "sample.env"
+        sample.write_text(f"TOKEN={TOKEN}\n")
+        report = Path(tmp) / "report.html"
+        run = subprocess.run(
+            [BIN, "fs", str(sample), "--format", "html", "--output", str(report)],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert run.returncode == 1 and run.stdout == "", (run.returncode, run.stderr)
+        assert_no_fragment(run.stderr, TOKEN)
+        if os.name == "posix":
+            assert report.stat().st_mode & 0o777 == 0o600, oct(report.stat().st_mode)
+        html = report.read_text(encoding="utf-8")
+        assert '<meta name="generator" content="basset-report">' in html, html
+        assert "Coverage: COMPLETE" in html and TOKEN not in html
+
+        missing = subprocess.run(
+            [BIN, "fs", str(sample), "--format", "html"], text=True, capture_output=True, env=ENV,
+        )
+        assert missing.returncode == 2 and "--output" in missing.stderr and not missing.stdout, missing.stderr
+        again = subprocess.run(
+            [BIN, "fs", str(sample), "--format", "html", "--output", str(report)],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert again.returncode == 2 and "already exists" in again.stderr, again.stderr
+        assert report.read_text(encoding="utf-8") == html, "an existing report must be left untouched"
+
+
+def html_cards() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp) / "project"
+        root.mkdir()
+        hostile = "<img src=x onerror=alert(1)>.env"
+        for name in ("a.env", "b.env"):
+            (root / name).write_text(f"TOKEN={TOKEN}\n")
+        # A ZIP entry can carry angle brackets without creating an invalid Windows path.
+        with zipfile.ZipFile(root / "bundle.zip", "w") as archive:
+            archive.writestr(hostile, f"TOKEN={TOKEN}\n")
+        report = Path(tmp) / "report.html"
+        run = subprocess.run(
+            [BIN, "fs", str(root), "--format", "html", "--output", str(report)],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert run.returncode == 1 and run.stdout == "", (run.returncode, run.stderr)
+        html = report.read_text(encoding="utf-8")
+        assert_no_fragment(run.stderr, TOKEN)
+        assert_no_fragment(html, TOKEN)
+        assert hashlib.sha256(TOKEN.encode()).hexdigest() not in html, "digest exposed"
+        assert html.count('<section class="credential">') == 1, html
+        assert html.count('<li class="location">') == 3, html
+        assert "&lt;img src=x onerror=alert(1)&gt;.env" in html and hostile not in html, html
+        assert not re.search(r"<[^>]*\s(src|href)\s*=", html), "external reference in a tag"
+        assert "url(" not in html, "external reference in a style"
+
+
+def git_url() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        repo = root / "source"
+        git(root, "init", "-q", str(repo))
+        (repo / "a.env").write_text(f"hello\nTOKEN={TOKEN}\n")
+        git(repo, "add", "a.env")
+        git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
+        stub = root / "mock.rs"
+        stub.write_text(r'''
+use std::{env, fs, path::Path, process::{self, Command}};
+fn main() {
+    let root = env::current_exe().unwrap().parent().unwrap().to_owned();
+    let real = fs::read_to_string(root.join("real-git")).unwrap();
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "wait") {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        fs::write(root.join("still-running"), b"child escaped").unwrap();
+        return;
+    }
+    if args.first().is_some_and(|arg| arg == "blocked") {
+        fs::write(root.join("scan-blocked"), b"").unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(5));
+        return;
+    }
+    let mut git = Command::new(real);
+    if args.iter().any(|arg| arg == "clone") {
+        let dest = args.last().unwrap();
+        fs::write(root.join("destination"), Path::new(dest).to_str().unwrap()).unwrap();
+        fs::write(root.join("argv"), format!("{args:?}")).unwrap();
+        assert!(env::var_os("GIT_CONFIG_VALUE_0").is_some());
+        assert!(env::var_os("BASSET_GIT_TOKEN").is_none());
+        if args.iter().any(|arg| arg == "https://example.invalid/rejected.git") {
+            eprintln!("{}", env::var("GIT_CONFIG_VALUE_0").unwrap());
+            process::exit(128);
+        }
+        if args.iter().any(|arg| arg == "https://example.invalid/slow.git") {
+            process::exit(Command::new(env::current_exe().unwrap()).arg("wait")
+                .status().unwrap().code().unwrap());
+        }
+        git.env_remove("GIT_ALLOW_PROTOCOL").args(["clone", "--bare", "--"])
+            .arg(root.join("source")).arg(dest);
+    } else if root.join("stall-scan").exists() && args.iter().any(|arg| arg == "rev-parse") {
+        process::exit(Command::new(env::current_exe().unwrap()).arg("blocked")
+            .status().unwrap().code().unwrap());
+    } else {
+        git.args(args);
+    }
+    process::exit(git.status().unwrap().code().unwrap());
+}
+''', encoding="utf-8")
+        real_git = shutil.which("git")
+        assert real_git is not None
+        (root / "real-git").write_text(real_git, encoding="utf-8")
+        executable = root / ("git.exe" if os.name == "nt" else "git")
+        subprocess.run(["rustc", str(stub), "-o", str(executable)], check=True)
+        token = "synthetic-clone-credential"
+        url = "https://example.invalid/project.git"
+        env = {**ENV, "PATH": str(root) + os.pathsep + ENV["PATH"], "BASSET_GIT_TOKEN": token}
+        run = subprocess.run([BIN, "git-url", url, "--format", "jsonl"], env=env,
+                             text=True, capture_output=True, timeout=20)
+        assert run.returncode == 1, run.stderr
+        assert token not in run.stdout + run.stderr + (root / "argv").read_text(encoding="utf-8")
+        dest = (root / "destination").read_text(encoding="utf-8")
+        assert not Path(dest).exists() and dest not in run.stdout + run.stderr
+        rows = [row for row in map(json.loads, run.stdout.splitlines()) if "location" in row]
+        assert [(row["location"]["source"], row["location"]["path"], row["line"]) for row in rows] == [
+            (url, "a.env", 2)]
+        unrelated = root / "unrelated.git"
+        git(root, "init", "--bare", "-q", str(unrelated))
+        isolated = subprocess.run([BIN, "git-url", url, "--format", "jsonl"],
+                                  env={**env, "GIT_DIR": str(unrelated)}, text=True, capture_output=True, timeout=20)
+        assert isolated.returncode == 1 and isolated.stdout == run.stdout, (isolated.returncode, isolated.stderr)
+
+        rejected = subprocess.run([BIN, "git-url", "https://example.invalid/rejected.git"], env=env,
+                                  text=True, capture_output=True, timeout=3)
+        header = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        assert rejected.returncode == 2 and "HTTPS Git clone failed" in rejected.stderr, rejected.stderr
+        assert all(value not in rejected.stdout + rejected.stderr for value in (token, header))
+        assert not Path((root / "destination").read_text(encoding="utf-8")).exists()
+
+        started = time.monotonic()
+        slow = subprocess.run([BIN, "git-url", "https://example.invalid/slow.git", "--clone-timeout", "1"],
+                              env=env, text=True, capture_output=True, timeout=3)
+        assert slow.returncode == 2 and time.monotonic() - started < 3, slow.stderr
+        assert "timed out" in slow.stderr and token not in slow.stdout + slow.stderr, slow.stderr
+        assert not Path((root / "destination").read_text(encoding="utf-8")).exists()
+        time.sleep(max(0, 2.4 - (time.monotonic() - started)))
+        assert not (root / "still-running").exists(), "Git descendant survived the timeout"
+
+        if os.name == "posix":
+            (root / "stall-scan").touch()
+            with subprocess.Popen([BIN, "git-url", url], env=env, text=True,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as blocked:
+                deadline = time.monotonic() + 3
+                while blocked.poll() is None and not (root / "scan-blocked").exists() and time.monotonic() < deadline:
+                    time.sleep(0.025)
+                assert (root / "scan-blocked").exists(), "Git scan did not reach the blocked read"
+                blocked.send_signal(signal.SIGTERM)
+                _, stderr = blocked.communicate(timeout=2)
+                assert blocked.returncode == 2 and "Git scan interrupted" in stderr, stderr
+                assert not Path((root / "destination").read_text(encoding="utf-8")).exists()
+
+
+def image_scan() -> None:
+    def layer(name: str, body: bytes) -> bytes:
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode="w") as archive:
+            entry = tarfile.TarInfo(name)
+            entry.size = len(body)
+            archive.addfile(entry, io.BytesIO(body))
+        return packed.getvalue()
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        with tarfile.open(root / "image.tar", "w") as archive:
+            for name, body in (
+                ("first/layer.tar", layer("app/.env", f"TOKEN={TOKEN}\n".encode())),
+                ("second/layer.tar", layer("app/.wh..env", b"")),
+            ):
+                entry = tarfile.TarInfo(name)
+                entry.size = len(body)
+                archive.addfile(entry, io.BytesIO(body))
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode="w:gz") as archive:
+            secret = f"TOKEN={TOKEN}\n".encode()
+            entry = tarfile.TarInfo("app/.env")
+            entry.size = len(secret)
+            archive.addfile(entry, io.BytesIO(secret))
+            entry = tarfile.TarInfo("large.bin")
+            entry.size = 3 * 1024 * 1024
+            archive.addfile(entry, io.BytesIO(b"\0" * entry.size))
+        with tarfile.open(root / "expanded.tar", "w") as archive:
+            body = packed.getvalue()
+            entry = tarfile.TarInfo("blobs/sha256/compressed-layer")
+            entry.size = len(body)
+            archive.addfile(entry, io.BytesIO(body))
+        stub = root / "mock.rs"
+        stub.write_text(r'''
+use std::{env, fs, io, process};
+fn main() {
+    let root = env::current_exe().unwrap().parent().unwrap().to_owned();
+    fs::write(root.join("engine-called"), b"").unwrap();
+    let args: Vec<_> = env::args().skip(1).collect();
+    assert_eq!(&args[..3], ["--context", "default", "save"]);
+    assert!(env::var_os("DOCKER_HOST").is_none() && env::var_os("DOCKER_CONTEXT").is_none());
+    if args[3] == "missing:test" { process::exit(1); }
+    let file = match args[3].as_str() {
+        "fixture:test" => "image.tar",
+        "fixture:expanded" => "expanded.tar",
+        _ => panic!("unexpected image"),
+    };
+    io::copy(&mut fs::File::open(root.join(file)).unwrap(), &mut io::stdout().lock()).unwrap();
+}
+''', encoding="utf-8")
+        executable = root / ("docker.exe" if os.name == "nt" else "docker")
+        subprocess.run(["rustc", str(stub), "-o", str(executable)], check=True)
+        env = {**ENV, "PATH": str(root) + os.pathsep + ENV["PATH"],
+               "DOCKER_HOST": "tcp://example.invalid:2375", "DOCKER_CONTEXT": "remote"}
+        run = subprocess.run([BIN, "image", "fixture:test", "--format", "jsonl"], env=env,
+                             text=True, capture_output=True, timeout=15)
+        assert run.returncode == 1, run.stderr
+        assert TOKEN not in run.stdout + run.stderr
+        rows = [row for row in map(json.loads, run.stdout.splitlines()) if "location" in row]
+        assert [(row["location"]["path"], row["line"]) for row in rows] == [("first/layer.tar!app/.env", 1)]
+        called = root / "engine-called"
+        assert called.is_file()
+        called.unlink()
+        bad = subprocess.run([BIN, "image", "-v"], env=env, text=True, capture_output=True, timeout=15)
+        assert bad.returncode == 2 and not called.exists(), bad.stderr
+        missing = subprocess.run([BIN, "image", "missing:test"], env=env,
+                                 text=True, capture_output=True, timeout=15)
+        assert missing.returncode == 2 and "local image export failed" in missing.stderr, missing.stderr
+
+        limited = subprocess.run([BIN, "image", "fixture:expanded", "--max-image-bytes", "1048576",
+                                  "--format", "text"], env=env, text=True, capture_output=True, timeout=15)
+        assert limited.returncode == 2 and "INCOMPLETE" in limited.stdout, (limited.stdout, limited.stderr)
+        assert "blobs/sha256/compressed-layer!app/.env:1" in limited.stdout, limited.stdout
+        assert "image expanded byte limit" in limited.stderr, limited.stderr
+        assert TOKEN not in limited.stdout + limited.stderr
+        partial = subprocess.run([BIN, "image", "fixture:expanded", "--max-image-bytes", "1048576",
+                                  "--format", "jsonl"], env=env, text=True, capture_output=True, timeout=15)
+        assert partial.returncode == 2 and len(partial.stdout.splitlines()) == 1, partial.stderr
+        summary = json.loads(partial.stderr.splitlines()[-1])
+        assert summary["incomplete"] == summary["reported"] == 1, partial.stderr
+        oversized = subprocess.run([BIN, "image", "fixture:expanded", "--max-bytes", "1024",
+                                    "--format", "text"], env=env, text=True, capture_output=True, timeout=15)
+        assert oversized.returncode == 2 and "INCOMPLETE" in oversized.stdout, oversized.stdout
+        assert "oversized image file" in oversized.stdout and "!app/.env:1" in oversized.stdout, oversized.stdout
+
+
+def html_verification_and_head() -> None:
+    """The card states the same verification and HEAD presence as the text report."""
+    import html as html_text
+    import socket
+    import threading
+
+    def refusing_proxy() -> int:
+        listener = socket.socket()
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+
+        def serve() -> None:
+            connection, _ = listener.accept()
+            connection.recv(4096)
+            connection.close()
+            listener.close()
+
+        threading.Thread(target=serve, daemon=True).start()
+        return listener.getsockname()[1]
+
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        init_repo(repo)
+        (repo / "kept.env").write_text(f"TOKEN={TOKEN}\n")
+        git(repo, "add", "--", "kept.env")
+        git(repo, "commit", "-qm", "add config")
+
+        text_run = subprocess.run(
+            [BIN, "git", str(repo), "--verify", "--format", "text"],
+            text=True, capture_output=True, env=proxied_env(refusing_proxy()), timeout=60,
+        )
+        report = Path(tmp) / "report.html"
+        html_run = subprocess.run(
+            [BIN, "git", str(repo), "--verify", "--format", "html", "--output", str(report)],
+            text=True, capture_output=True, env=proxied_env(refusing_proxy()), timeout=60,
+        )
+        for run in (text_run, html_run):
+            assert run.returncode == 1, run.stderr
+            assert_no_fragment(run.stdout + run.stderr, TOKEN)
+        page = report.read_text(encoding="utf-8")
+        assert_no_fragment(page, TOKEN)
+
+        verification = re.search(r"^   Verification +(.+)$", text_run.stdout, re.M).group(1)
+        head = re.search(r"^   In HEAD +(\S+)$", text_run.stdout, re.M).group(1)
+        assert verification == "error (live)" and head == "yes", text_run.stdout
+        card_verification = re.search(r"<dt>Verification</dt><dd>(.*?)</dd>", page)
+        card_head = re.search(r"<dt>In HEAD</dt><dd>(.*?)</dd>", page)
+        assert card_verification and card_head, page
+        assert html_text.unescape(card_verification.group(1)) == verification, page
+        assert html_text.unescape(card_head.group(1)) == head, page
+        for label in ("First seen", "Latest copy"):
+            text_value = re.search(rf"^   {label} +(.+)$", text_run.stdout, re.M).group(1)
+            card_value = re.search(rf"<dt>{label}</dt><dd>(.*?)</dd>", page)
+            assert card_value and html_text.unescape(card_value.group(1)) == text_value, (label, page)
 
 
 def coverage_header() -> None:
@@ -816,6 +1148,80 @@ def baseline_in_text() -> None:
         assert "Baseline written" not in run.stdout and not target.exists(), "an incomplete scan must not write"
 
 
+def git_aware_local_audit() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp) / "repo"
+        repo.mkdir()
+        init_repo(repo)
+        (repo / ".gitignore").write_text(".env\n", encoding="utf-8")
+        (repo / ".config").mkdir()
+        (repo / ".config" / ".gitignore").write_text("*.secret\n!keep.secret\n", encoding="utf-8")
+        (repo / ".env").write_text(f"TOKEN={TOKEN}\n", encoding="utf-8")
+        (repo / ".config" / "drop.secret").write_text(f"TOKEN={TOKEN}\n", encoding="utf-8")
+        (repo / ".config" / "keep.secret").write_text(f"TOKEN={TOKEN}\n", encoding="utf-8")
+        (repo / "target").mkdir()
+        (repo / "target" / ".env").write_text(f"TOKEN={TOKEN}\n", encoding="utf-8")
+        git(repo, "add", ".gitignore")
+        git(repo, "add", "-f", "target/.env")
+        git(repo, "-c", "user.name=Test", "-c", "user.email=test@invalid.local", "commit", "-qm", "fixture")
+
+        run = subprocess.run([BIN, "audit", str(repo), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert run.returncode == 1, run.stderr
+        report = run.stdout
+        assert TOKEN not in report + run.stderr
+        assert "2 occurrences in 1 credential" in report, report
+        assert ".config/keep.secret" in report and "target/.env" in report, report
+        where = report.split("   Where         ", 1)[1]
+        locations = [line.strip() for line in where.splitlines()]
+        assert not any(path.startswith(".env:") or path.endswith("drop.secret:1") for path in locations), report
+        assert "Git-ignored untracked paths omitted: 2" in report, report
+        assert "Tracked paths matching .gitignore (still scanned): 1" in report, report
+
+        git(repo, "add", "-f", ".env")
+        staged = subprocess.run([BIN, "audit", str(repo), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert staged.returncode == 1, staged.stderr
+        assert TOKEN not in staged.stdout + staged.stderr
+        assert "3 occurrences · 3 files" in staged.stdout, staged.stdout
+        assert "Scopes        disk, staged" in staged.stdout, staged.stdout
+
+        changed = "ghp_" + "z" * 36
+        (repo / ".env").write_text(f"TOKEN={changed}\n", encoding="utf-8")
+        split = subprocess.run([BIN, "audit", str(repo), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert split.returncode == 1, split.stderr
+        assert TOKEN not in split.stdout + split.stderr and changed not in split.stdout + split.stderr
+        assert split.stdout.count("Scopes        disk, staged") == 1, split.stdout
+        assert split.stdout.count("Scopes        disk\n") == 1, split.stdout
+        assert "3 occurrences · 3 files" in split.stdout and "1 occurrence · 1 file" in split.stdout, split.stdout
+
+        historical = "ghp_" + "h" * 36
+        (repo / ".env").write_text(f"TOKEN={historical}\n", encoding="utf-8")
+        git(repo, "add", "-f", ".env")
+        git(repo, "commit", "-qm", "add environment file")
+        env_commit = git(repo, "rev-parse", "HEAD")
+        (repo / ".env").unlink()
+        git(repo, "add", "-u", "--", ".env")
+        git(repo, "commit", "-qm", "remove environment file")
+        (repo / "target" / ".env").write_text("TOKEN=clean\n", encoding="utf-8")
+        (repo / ".config" / "keep.secret").write_text("ordinary configuration\n", encoding="utf-8")
+        git(repo, "add", "-f", "target/.env")
+        git(repo, "commit", "-qm", "clean current configuration")
+
+        history = subprocess.run([BIN, "audit", str(repo), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert history.returncode == 0, history.stderr
+        assert historical not in history.stdout + history.stderr
+        assert "No credentials found." in history.stdout, history.stdout
+        assert "published" not in history.stdout.lower() and "pushed to remote" not in history.stdout.lower(), history.stdout
+        assert f".env @ {env_commit[:7]}" in history.stdout, history.stdout
+
+        shallow = Path(tmp) / "shallow"
+        subprocess.run(["git", "clone", "--quiet", "--depth=1", f"file://{repo}", str(shallow)], check=True)
+        (shallow / "current.txt").write_text(f"TOKEN={TOKEN}\n", encoding="utf-8")
+        partial = subprocess.run([BIN, "audit", str(shallow), "--format", "text"], text=True, capture_output=True, env=ENV)
+        assert partial.returncode == 2, partial.stderr
+        assert TOKEN not in partial.stdout + partial.stderr
+        assert "INCOMPLETE" in partial.stdout and "1 occurrence" in partial.stdout, partial.stdout
+
+
 def coverage_scope() -> None:
     summary = scan("rules", "--confidence", "high")[0]
     catalog, compiled = summary["catalog_rules"], summary["compiled_rules"]
@@ -827,9 +1233,14 @@ def coverage_scope() -> None:
         (tree / "vendor" / ".git").mkdir(parents=True)
         (tree / "vendor" / ".git" / "config").write_text(f"TOKEN={TOKEN}\n")
         (tree / "plain.txt").write_text("nothing\n")
+        for directory in ("target", "node_modules"):
+            generated = tree / directory
+            generated.mkdir()
+            (generated / "leak.txt").write_text(f"TOKEN={TOKEN}\n")
+        (tree / "compiled.rlib").write_bytes(f"TOKEN={TOKEN}\n".encode())
         (root / "outside").mkdir()
         (root / "outside" / "real.env").write_text(f"TOKEN={TOKEN}\n")
-        not_read = ["1 .git item"]
+        not_read = ["1 .git item", "3 generated items"]
         try:
             os.symlink(root / "outside" / "real.env", tree / "link.env")
             not_read.append("1 symbolic link")
@@ -847,10 +1258,13 @@ def coverage_scope() -> None:
         assert run.returncode == 0, run.stderr
         lines = run.stdout.splitlines()
         assert lines[0] == "Coverage: COMPLETE · 1 document analyzed", run.stdout
-        assert lines[1] == "Not read: " + " · ".join(sorted(not_read)), run.stdout
+        expected_not_read = " · ".join(sorted(not_read, key=lambda item: item.split(" ", 1)[1]))
+        assert lines[1] == "Not read: " + expected_not_read, run.stdout
         note = "(confidence high or higher; --confidence low runs all)"
         assert lines[2] == f"Rules: {compiled} of {catalog} run {note}", run.stdout
         assert lines[3] == "No credentials found." and TOKEN not in run.stdout, run.stdout
+        explicit = scan("fs", str(tree / "target"), code=1)
+        assert len(explicit) == 1 and Path(explicit[0]["location"]["path"]).parts[-2:] == ("target", "leak.txt")
 
         low = subprocess.run(
             [BIN, "fs", str(tree), "--format", "text", "--confidence", "low"],
@@ -869,13 +1283,56 @@ def coverage_scope() -> None:
             assert "No credentials found" not in run.stdout, run.stdout
 
 
+def html_write_failure_leaves_no_file() -> None:
+    """A write that fails midway must exit 2 and leave no partial report behind."""
+    if os.name != "posix":
+        return
+    import resource
+    import signal
+
+    def small_file_limit() -> None:
+        # Ignore SIGXFSZ so the write fails with EFBIG instead of killing the process.
+        resource.setrlimit(resource.RLIMIT_FSIZE, (300, 300))
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+
+    with tempfile.TemporaryDirectory() as tmp:
+        sample = Path(tmp) / "sample.env"
+        sample.write_text(f"TOKEN={TOKEN}\n")
+        report = Path(tmp) / "report.html"
+        run = subprocess.run(
+            [BIN, "fs", str(sample), "--format", "html", "--output", str(report)],
+            text=True, capture_output=True, env=ENV, preexec_fn=small_file_limit,
+        )
+        assert run.returncode == 2 and not report.exists(), (run.returncode, report.exists(), run.stderr)
+        assert_no_fragment(run.stderr, TOKEN)
+
+
+def serve_refuses_fifo() -> None:
+    """A named pipe must be refused with exit 2, not opened: opening it would wait for a writer."""
+    if not hasattr(os, "mkfifo"):
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        pipe = Path(tmp) / "report.html"
+        os.mkfifo(pipe)
+        run = subprocess.run([BIN, "serve", str(pipe)], text=True, capture_output=True, env=ENV, timeout=5)
+        assert run.returncode == 2 and "not a regular file" in run.stderr, (run.returncode, run.stderr)
+
+
 def main() -> None:
     # RUSAGE_CHILDREN is the peak of all children, so measure before any larger scans.
     startup_budget()
     format_option()
     coverage_scope()
+    git_aware_local_audit()
     baseline_in_text()
     text_format()
+    html_output()
+    html_cards()
+    git_url()
+    image_scan()
+    html_verification_and_head()
+    serve_refuses_fifo()
+    html_write_failure_leaves_no_file()
     coverage_header()
     report_locations()
     git_presence_and_dates()
@@ -891,7 +1348,7 @@ def main() -> None:
     summary = scan("rules")[0]
     version = subprocess.check_output([BIN, "--version"], text=True, env=ENV).split()[-1]
     assert summary["engine"] == f"basset/{version}", summary
-    assert summary["catalog_rules"] >= 20, summary
+    assert summary["catalog_rules"] >= 100 and summary["compiled_rules"] >= 100, summary
     catalog = scan("rules", "--list")
     assert len(catalog) == summary["catalog_rules"]
     assert all(r["confidence"] in {"low", "medium", "high"} for r in catalog)
@@ -1716,6 +2173,7 @@ def main() -> None:
     binaries_in_range()
     offline_without_verify()
     verify_flag()
+    blast_radius_flags()
     placeholder_safelist()
     install_hook()
     print("CLI integration checks passed")

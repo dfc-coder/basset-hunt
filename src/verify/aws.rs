@@ -1,12 +1,13 @@
 //! AWS: `sts:GetCallerIdentity` signed with SigV4. The verifier needs the access key ID and
 //! its secret key, so the secret is looked for next to the ID in the same document.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
-use super::{Candidate, Http, Status, Verifier};
+use super::{Candidate, Group, GroupState, Http, LISTING_LIMIT, Radius, Response, Status, Verifier, group, undetermined};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -32,7 +33,7 @@ pub(super) fn signing_key(secret: &str, date: &str, region: &str, service: &str)
 }
 
 /// Signs a request whose canonical form is already built; returns the Authorization header.
-pub(super) fn authorization(
+pub(crate) fn authorization(
     access_key: &str,
     secret: &str,
     amz_date: &str,
@@ -49,7 +50,7 @@ pub(super) fn authorization(
 }
 
 pub(super) fn aws_access_token(rule: &str) -> bool {
-    matches!(rule, "aws-access-token" | "aws.access-key-id")
+    rule == "aws.access-key-id"
 }
 
 /// Long-term access key IDs only: temporary `ASIA` keys also need a session token.
@@ -92,24 +93,78 @@ enum Attempt {
     Error,
 }
 
+/// The key ID and secret that last signed as active; `radius` takes them once.
+struct Pair {
+    key_id: String,
+    secret: String,
+}
+
 pub(super) struct Sts {
     http: Rc<Http>,
     base: String,
+    iam: String,
+    s3: String,
+    working: RefCell<Option<Pair>>,
 }
 
+const IAM_BASE: &str = "https://iam.amazonaws.com";
+const S3_BASE: &str = "https://s3.amazonaws.com";
+
 pub(super) fn sts(http: &Rc<Http>, base: &str) -> Sts {
-    Sts { http: Rc::clone(http), base: base.to_owned() }
+    Sts {
+        http: Rc::clone(http),
+        base: base.to_owned(),
+        iam: IAM_BASE.to_owned(),
+        s3: S3_BASE.to_owned(),
+        working: RefCell::new(None),
+    }
+}
+
+#[cfg(test)]
+impl Sts {
+    fn with_endpoints(mut self, iam: &str, s3: &str) -> Self {
+        self.iam = iam.to_owned();
+        self.s3 = s3.to_owned();
+        self
+    }
+}
+
+/// Every `<tag>` value in order; enough for the fixed AWS responses read here.
+fn xml_values<'a>(body: &'a str, tag: &str) -> Vec<&'a str> {
+    let close = format!("</{tag}>");
+    body.split(format!("<{tag}>").as_str())
+        .skip(1)
+        .filter_map(|rest| rest.split_once(close.as_str()).map(|(value, _)| value))
+        .collect()
+}
+
+fn names(text: &str, tag: &str) -> Vec<String> {
+    xml_values(text, tag).into_iter().map(str::to_owned).collect()
+}
+
+/// A user name that needs no form encoding; anything else stays undetermined.
+fn plain_user(name: &str) -> bool {
+    !name.is_empty() && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+}
+
+/// The text of the first `<tag>` element; enough for the fixed AWS responses read here.
+fn xml_tag<'a>(body: &'a str, tag: &str) -> Option<&'a str> {
+    let open = format!("<{tag}>");
+    let start = body.find(&open)? + open.len();
+    let end = body[start..].find(&format!("</{tag}>"))? + start;
+    Some(&body[start..end])
 }
 
 impl Sts {
-    fn attempt(&self, key_id: &str, secret: &str, amz_date: &str) -> Attempt {
-        let host = self.base.split_once("://").map_or(self.base.as_str(), |(_, rest)| rest);
+    /// One signed POST with a form body to `base` for `service`; `None` when the request itself failed.
+    fn signed_post(&self, base: &str, service: &str, body: &str, key_id: &str, secret: &str, amz_date: &str) -> Option<Response> {
+        let host = base.split_once("://").map_or(base, |(_, rest)| rest);
         let content_type = "application/x-www-form-urlencoded; charset=utf-8";
         let canonical = format!(
             "POST\n/\n\ncontent-type:{content_type}\nhost:{host}\nx-amz-date:{amz_date}\n\ncontent-type;host;x-amz-date\n{}",
-            sha256_hex(BODY)
+            sha256_hex(body)
         );
-        let authorization = authorization(key_id, secret, amz_date, REGION, SERVICE, &canonical, "content-type;host;x-amz-date");
+        let authorization = authorization(key_id, secret, amz_date, REGION, service, &canonical, "content-type;host;x-amz-date");
         let headers = [
             ("Content-Type", content_type),
             ("X-Amz-Date", amz_date),
@@ -117,7 +172,16 @@ impl Sts {
             ("Accept", "text/xml"),
             ("User-Agent", "basset-hunt"),
         ];
-        let Some(response) = self.http.post(&format!("{}/", self.base), &headers, BODY) else {
+        self.http.post_limited(&format!("{base}/"), &headers, body, LISTING_LIMIT)
+    }
+
+    /// One signed `GetCallerIdentity`; `None` when the request itself failed.
+    fn signed_call(&self, key_id: &str, secret: &str, amz_date: &str) -> Option<Response> {
+        self.signed_post(&self.base, SERVICE, BODY, key_id, secret, amz_date)
+    }
+
+    fn attempt(&self, key_id: &str, secret: &str, amz_date: &str) -> Attempt {
+        let Some(response) = self.signed_call(key_id, secret, amz_date) else {
             return Attempt::Error;
         };
         let body = String::from_utf8_lossy(&response.body);
@@ -131,6 +195,10 @@ impl Sts {
 }
 
 impl Verifier for Sts {
+    fn forget(&self) {
+        self.working.take();
+    }
+
     /// The answer depends on which strings near the ID are tried as the secret.
     fn cache_context(&self, candidate: &Candidate<'_>) -> Vec<u8> {
         let Some(key_id) = access_key_id(candidate.secret) else { return Vec::new() };
@@ -153,7 +221,10 @@ impl Verifier for Sts {
                 outcome = self.attempt(key_id, secret, &amz_date);
             }
             match outcome {
-                Attempt::Active => return Status::Active,
+                Attempt::Active => {
+                    *self.working.borrow_mut() = Some(Pair { key_id: key_id.to_owned(), secret: secret.to_string() });
+                    return Status::Active;
+                }
                 Attempt::UnknownKey => return Status::Inactive,
                 Attempt::WrongSecret => wrong += 1,
                 Attempt::Error => return Status::Error,
@@ -162,9 +233,79 @@ impl Verifier for Sts {
         // The ID exists but no secret next to it signs for it: this pair is not a working credential.
         if wrong == secrets.len() { Status::Inactive } else { Status::Error }
     }
+
+    fn radius(&self, candidate: &Candidate<'_>) -> Option<Radius> {
+        let pair = self.working.borrow_mut().take()?;
+        if access_key_id(candidate.secret) != Some(pair.key_id.as_str()) {
+            return None;
+        }
+        let Some((account, arn)) = self.identity(&pair) else {
+            return Some(undetermined(&["principal", "attached policies", "buckets"]));
+        };
+        let principal = group("principal", vec![arn.clone()], false);
+        let policies = self.attached_policies(&pair, &arn);
+        let buckets = self.buckets(&pair);
+        Some(Radius { account: Some(account), groups: vec![principal, policies, buckets] })
+    }
 }
 
-fn amz_date_now() -> String {
+impl Sts {
+    fn identity(&self, pair: &Pair) -> Option<(String, String)> {
+        let response = self.signed_call(&pair.key_id, &pair.secret, &amz_date_now())?;
+        if response.status != 200 {
+            return None;
+        }
+        let body = String::from_utf8_lossy(&response.body);
+        Some((xml_tag(&body, "Account")?.to_owned(), xml_tag(&body, "Arn")?.to_owned()))
+    }
+
+    /// Only for an IAM user: a role or a session has no user name to list by.
+    fn attached_policies(&self, pair: &Pair, arn: &str) -> Group {
+        let undetermined = Group { kind: "attached policies", state: GroupState::NotDetermined, names: Vec::new() };
+        let Some((_, path)) = arn.split_once(":user/") else { return undetermined };
+        let user = path.rsplit('/').next().unwrap_or(path);
+        if !plain_user(user) {
+            return undetermined;
+        }
+        let body = format!("Action=ListAttachedUserPolicies&Version=2010-05-08&UserName={user}");
+        let Some(response) = self.signed_post(&self.iam, "iam", &body, &pair.key_id, &pair.secret, &amz_date_now()) else {
+            return undetermined;
+        };
+        if response.status != 200 {
+            return undetermined;
+        }
+        let text = String::from_utf8_lossy(&response.body);
+        let more = xml_values(&text, "IsTruncated").contains(&"true") || response.body.len() as u64 >= LISTING_LIMIT;
+        group("attached policies", names(&text, "PolicyName"), more)
+    }
+
+    fn buckets(&self, pair: &Pair) -> Group {
+        let undetermined = Group { kind: "buckets", state: GroupState::NotDetermined, names: Vec::new() };
+        let host = self.s3.split_once("://").map_or(self.s3.as_str(), |(_, rest)| rest);
+        let amz_date = amz_date_now();
+        let payload = sha256_hex("");
+        let canonical = format!(
+            "GET\n/\n\nhost:{host}\nx-amz-content-sha256:{payload}\nx-amz-date:{amz_date}\n\nhost;x-amz-content-sha256;x-amz-date\n{payload}"
+        );
+        let authorization = authorization(&pair.key_id, &pair.secret, &amz_date, REGION, "s3", &canonical, "host;x-amz-content-sha256;x-amz-date");
+        let headers = [
+            ("X-Amz-Date", amz_date.as_str()),
+            ("X-Amz-Content-Sha256", payload.as_str()),
+            ("Authorization", authorization.as_str()),
+            ("User-Agent", "basset-hunt"),
+        ];
+        let Some(response) = self.http.get_limited(&format!("{}/", self.s3), &headers, LISTING_LIMIT) else {
+            return undetermined;
+        };
+        if response.status != 200 {
+            return undetermined;
+        }
+        let text = String::from_utf8_lossy(&response.body);
+        group("buckets", names(&text, "Name"), response.body.len() as u64 >= LISTING_LIMIT)
+    }
+}
+
+pub(crate) fn amz_date_now() -> String {
     let seconds = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
@@ -231,8 +372,7 @@ mod tests {
 
     #[test]
     fn routes_only_the_access_key_rule() {
-        assert!(aws_access_token("aws-access-token") && aws_access_token("aws.access-key-id"));
-        assert!(!aws_access_token("kingfisher.aws.2") && !aws_access_token("github-pat"));
+        assert!(aws_access_token("aws.access-key-id") && !aws_access_token("aws.secret-access-key"));
     }
 
     #[test]
@@ -286,6 +426,79 @@ mod tests {
         ]);
         assert_eq!(check(&sts(&Rc::new(Http::new()), &race.base), &document), Status::Active);
         assert_eq!(race.requests().len(), 4);
+    }
+
+    #[test]
+    fn the_working_pair_gives_the_identity_once() {
+        let document = format!("{KEY_ID}\n{OTHER_SECRET}\n{LONG_SECRET}\n");
+        let identity = "<GetCallerIdentityResponse><GetCallerIdentityResult><Arn>arn:aws:iam::123456789012:user/alice</Arn><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>";
+        let server = Server::start(vec![
+            Reply::new(403, BAD_SIGNATURE), // wrong candidate
+            Reply::new(403, BAD_SIGNATURE), // wrong candidate, resubmitted
+            Reply::new(200, "<GetCallerIdentityResponse/>"), // valid candidate
+            Reply::new(200, identity), // GetCallerIdentity with the working pair
+        ]);
+        let verifier = sts(&Rc::new(Http::new()), &server.base);
+        let candidate = Candidate { secret: KEY_ID.as_bytes(), document: document.as_bytes() };
+        assert_eq!(verifier.verify(&candidate), Status::Active);
+
+        let radius = verifier.radius(&candidate).expect("the identity of the working pair");
+        assert_eq!(radius.account.as_deref(), Some("123456789012"));
+        assert_eq!(radius.groups[0].names, ["arn:aws:iam::123456789012:user/alice"]);
+        let signed_identity = &server.requests()[3];
+        assert!(signed_identity.header("authorization").unwrap().starts_with(&format!("AWS4-HMAC-SHA256 Credential={KEY_ID}/")));
+
+        assert!(verifier.radius(&candidate).is_none(), "the working pair is consumed by the first radius");
+        assert_eq!(server.requests().len(), 4);
+    }
+
+    #[test]
+    fn a_user_lists_its_policies_and_buckets_and_a_refused_listing_stays_undetermined() {
+        let document = format!("{KEY_ID}\n{LONG_SECRET}\n");
+        let identity = "<GetCallerIdentityResponse><GetCallerIdentityResult><Arn>arn:aws:iam::123456789012:user/alice</Arn><Account>123456789012</Account></GetCallerIdentityResult></GetCallerIdentityResponse>";
+        let policies = "<ListAttachedUserPoliciesResponse><ListAttachedUserPoliciesResult><AttachedPolicies><member><PolicyName>ReadOnly</PolicyName></member><member><PolicyName>Logs</PolicyName></member></AttachedPolicies><IsTruncated>false</IsTruncated></ListAttachedUserPoliciesResult></ListAttachedUserPoliciesResponse>";
+        let buckets = "<ListAllMyBucketsResult><Owner><DisplayName>alice</DisplayName></Owner><Buckets><Bucket><Name>logs</Name></Bucket><Bucket><Name>backups</Name></Bucket><Bucket><Name>site</Name></Bucket></Buckets></ListAllMyBucketsResult>";
+        let candidate = Candidate { secret: KEY_ID.as_bytes(), document: document.as_bytes() };
+
+        let server = Server::start(vec![
+            Reply::new(200, "<GetCallerIdentityResponse/>"), // verification
+            Reply::new(200, identity),
+            Reply::new(200, policies),
+            Reply::new(200, buckets),
+        ]);
+        let verifier = sts(&Rc::new(Http::new()), &server.base).with_endpoints(&server.base, &server.base);
+        assert_eq!(verifier.verify(&candidate), Status::Active);
+        let radius = verifier.radius(&candidate).expect("a radius");
+        assert_eq!(radius.groups[1].names, ["ReadOnly", "Logs"]);
+        assert_eq!(radius.groups[2].names, ["logs", "backups", "site"]);
+
+        let refused = Server::start(vec![
+            Reply::new(200, "<GetCallerIdentityResponse/>"),
+            Reply::new(200, identity),
+            Reply::new(200, policies),
+            Reply::new(403, "<Error><Code>AccessDenied</Code></Error>"),
+        ]);
+        let verifier = sts(&Rc::new(Http::new()), &refused.base).with_endpoints(&refused.base, &refused.base);
+        assert_eq!(verifier.verify(&candidate), Status::Active);
+        let radius = verifier.radius(&candidate).expect("a radius");
+        assert_eq!(radius.groups[1].names, ["ReadOnly", "Logs"], "the other listings are kept");
+        assert_eq!(radius.groups[2].state, crate::verify::GroupState::NotDetermined);
+
+        // About 21 KiB: read whole it has 150 names; cut at 8 KiB it would keep fewer than 100 and read as complete.
+        let many: String = (0..150).map(|index| format!("<Bucket><Name>bucket-{index:03}-{}</Name></Bucket>", "x".repeat(110))).collect();
+        let long = format!("<ListAllMyBucketsResult><Buckets>{many}</Buckets></ListAllMyBucketsResult>");
+        let server = Server::start(vec![
+            Reply::new(200, "<GetCallerIdentityResponse/>"),
+            Reply::new(200, identity),
+            Reply::new(200, policies),
+            Reply::new(200, &long),
+        ]);
+        let verifier = sts(&Rc::new(Http::new()), &server.base).with_endpoints(&server.base, &server.base);
+        assert_eq!(verifier.verify(&candidate), Status::Active);
+        let radius = verifier.radius(&candidate).expect("a radius");
+        assert_eq!(radius.groups[2].state, crate::verify::GroupState::Truncated);
+        assert_eq!(radius.groups[2].names.len(), 100);
+        assert!(radius.groups[2].names[0].starts_with("bucket-000-"));
     }
 
     #[test]
