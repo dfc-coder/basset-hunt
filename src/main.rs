@@ -225,28 +225,50 @@ struct FindingReport<'a> {
     metadata: &'a FindingMetadata,
 }
 
-struct DetectedHit<'engine, 'segments> {
-    hit: detect::Finding<'engine>,
-    segment: Option<&'segments decode::Segment>,
+/// A filtered hit that owns its data, so a worker thread can hand it to the emitter.
+struct AnalyzedHit {
+    rule_id: String,
+    rule_description: String,
+    replaces: Vec<String>,
+    secret_start_offset: usize,
+    secret_end_offset: usize,
+    line: usize,
+    col: usize,
+    col_utf16: usize,
+    /// Index into the segments of the layer the hit belongs to.
+    segment: Option<usize>,
 }
 
-struct Detection<'engine, 'segments> {
-    hits: Vec<DetectedHit<'engine, 'segments>>,
+struct LayerAnalysis {
+    document: decode::Document,
+    hits: Vec<AnalyzedHit>,
     unmapped_decoded_hit: bool,
 }
 
-fn detect_candidates<'engine, 'segments>(
-    engine: &'engine Detector,
+/// Everything detection finds in one document, in emission order.
+struct Analysis {
+    hits: Vec<AnalyzedHit>,
+    layers: Vec<LayerAnalysis>,
+    truncated: bool,
+}
+
+const _: fn() = || {
+    fn assert_send<T: Send>() {}
+    assert_send::<Analysis>();
+};
+
+fn detect_candidates(
+    engine: &Detector,
     path: &str,
     bytes: &[u8],
     added: Option<&[RangeInclusive<usize>]>,
-    segments: Option<&'segments [decode::Segment]>,
+    segments: Option<&[decode::Segment]>,
     safelist_rule_ids: &HashSet<String>,
-) -> Result<Detection<'engine, 'segments>> {
+) -> Result<(Vec<AnalyzedHit>, bool)> {
     let mut hits = Vec::new();
     let mut unmapped_decoded_hit = false;
     if segments.is_some_and(|segments| segments.is_empty()) {
-        return Ok(Detection { hits, unmapped_decoded_hit });
+        return Ok((hits, unmapped_decoded_hit));
     }
     for hit in engine.scan(path, bytes)? {
         if segments.is_some() && hit.secret_start_offset == hit.secret_end_offset {
@@ -254,7 +276,7 @@ fn detect_candidates<'engine, 'segments>(
         }
         let raw = bytes.get(hit.secret_start_offset..hit.secret_end_offset)
             .context("invalid detector offsets")?;
-        let segment = segments.and_then(|segments| segments.iter().find(|segment| {
+        let segment = segments.and_then(|segments| segments.iter().position(|segment| {
             hit.secret_start_offset >= segment.decoded_range.start
                 && hit.secret_end_offset <= segment.decoded_range.end
         }));
@@ -263,7 +285,7 @@ fn detect_candidates<'engine, 'segments>(
             continue;
         }
         if let Some(added) = added {
-            let included = if let Some(segment) = segment {
+            let included = if let Some(segment) = segment.and_then(|index| segments?.get(index)) {
                 added.iter().any(|range| {
                     *range.start() <= segment.line && *range.end() >= segment.line
                 })
@@ -277,9 +299,42 @@ fn detect_candidates<'engine, 'segments>(
         if safelist_rule_ids.contains(hit.rule_id) && safelist::is_placeholder(raw) {
             continue;
         }
-        hits.push(DetectedHit { hit, segment });
+        hits.push(AnalyzedHit {
+            rule_id: hit.rule_id.to_owned(),
+            rule_description: hit.rule_description.to_owned(),
+            replaces: hit.replaces.to_vec(),
+            secret_start_offset: hit.secret_start_offset,
+            secret_end_offset: hit.secret_end_offset,
+            line: hit.line,
+            col: hit.col,
+            col_utf16: hit.col_utf16,
+            segment,
+        });
     }
-    Ok(Detection { hits, unmapped_decoded_hit })
+    Ok((hits, unmapped_decoded_hit))
+}
+
+/// Detection only: touches no `Audit` state, so it can run on any thread.
+fn analyze_document(
+    engine: &Detector,
+    path: &str,
+    bytes: &[u8],
+    added: Option<&[RangeInclusive<usize>]>,
+    max_decode_depth: u32,
+    decode_bytes_left: &mut usize,
+    safelist_rule_ids: &HashSet<String>,
+) -> Result<Analysis> {
+    let (hits, _) = detect_candidates(engine, path, bytes, added, None, safelist_rule_ids)?;
+    let mut layers = Vec::new();
+    let mut truncated = false;
+    for document in decode::expand(bytes, max_decode_depth, decode_bytes_left) {
+        truncated |= document.truncated;
+        let (hits, unmapped_decoded_hit) = detect_candidates(
+            engine, path, &document.bytes, added, Some(&document.segments), safelist_rule_ids,
+        )?;
+        layers.push(LayerAnalysis { document, hits, unmapped_decoded_hit });
+    }
+    Ok(Analysis { hits, layers, truncated })
 }
 
 pub struct Audit<W> {
@@ -400,35 +455,49 @@ impl<W: Write> Audit<W> {
     }
 
     fn scan_content(&mut self, loc: &Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
-        self.process_bytes(loc, bytes, added, None)?;
-        let layers = decode::expand(bytes, self.max_decode_depth, &mut self.decode_bytes_left);
-        for layer in &layers {
-            self.process_bytes(loc, &layer.bytes, added, Some(&layer.segments))?;
+        let analysis = analyze_document(
+            &self.engine, loc.path, bytes, added, self.max_decode_depth,
+            &mut self.decode_bytes_left, &self.safelist_rule_ids,
+        )?;
+        self.emit_analysis(loc, bytes, analysis)
+    }
+
+    fn emit_analysis(&mut self, loc: &Location<'_>, bytes: &[u8], analysis: Analysis) -> Result<()> {
+        self.emit_hits(loc, bytes, &analysis.hits, None)?;
+        for layer in &analysis.layers {
+            self.emit_hits(loc, &layer.document.bytes, &layer.hits, Some(&layer.document.segments))?;
+            if layer.unmapped_decoded_hit {
+                self.skip(loc, "decoded finding crosses segment boundary")?;
+            }
         }
-        if layers.iter().any(|layer| layer.truncated) {
+        if analysis.truncated {
             self.skip(loc, "encoded content limits")?;
         }
         Ok(())
     }
 
-    fn process_bytes(
+    fn emit_hits(
         &mut self,
         loc: &Location<'_>,
         bytes: &[u8],
-        added: Option<&[RangeInclusive<usize>]>,
+        hits: &[AnalyzedHit],
         segments: Option<&[decode::Segment]>,
     ) -> Result<()> {
-        let detection = detect_candidates(
-            &self.engine,
-            loc.path,
-            bytes,
-            added,
-            segments,
-            &self.safelist_rule_ids,
-        )?;
-        for detected in detection.hits {
-            let hit = detected.hit;
-            let segment = detected.segment;
+        for analyzed in hits {
+            let hit = detect::Finding {
+                rule_id: &analyzed.rule_id,
+                rule_description: &analyzed.rule_description,
+                replaces: &analyzed.replaces,
+                secret_start_offset: analyzed.secret_start_offset,
+                secret_end_offset: analyzed.secret_end_offset,
+                line: analyzed.line,
+                col: analyzed.col,
+                col_utf16: analyzed.col_utf16,
+                end_line: 0,
+                end_col: 0,
+                end_col_utf16: 0,
+            };
+            let segment = analyzed.segment.and_then(|index| segments?.get(index));
             let raw = bytes.get(hit.secret_start_offset..hit.secret_end_offset)
                 .context("invalid detector offsets")?;
             let (line, column, column_utf16, encoding) = match segment {
@@ -531,9 +600,6 @@ impl<W: Write> Audit<W> {
                 writeln!(self.out)?;
                 self.emitted += 1;
             }
-        }
-        if detection.unmapped_decoded_hit {
-            self.skip(loc, "decoded finding crosses segment boundary")?;
         }
         Ok(())
     }
