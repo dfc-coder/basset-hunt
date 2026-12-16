@@ -372,18 +372,25 @@ impl Allowlist {
 
 const IGNORE_MARKER: &[u8] = b"basset:ignore";
 
-/// The marker may sit on the finding's line or on the line directly above it.
+/// The marker may sit on the finding's line, or start the comment on the line directly above it.
 fn has_ignore_marker(input: &[u8], offset: usize) -> bool {
     let line = line_at(input, offset);
     let contains = |range: &[u8]| range.windows(IGNORE_MARKER.len()).any(|window| window == IGNORE_MARKER);
     if contains(&input[*line.start()..*line.end()]) {
         return true;
     }
-    // Only a comment-only line above counts, so a marked line cannot hide the next one.
+    // The line above counts only when its comment starts with the marker, so a code line that
+    // ends in a marker (`#define X ... // basset:ignore`) cannot hide the line below it.
     *line.start() > 0 && {
         let above = &input[*line_at(input, line.start() - 1).start()..line.start() - 1];
         let text = above.trim_ascii_start();
-        contains(above) && [&b"//"[..], b"#", b"--", b"/*", b"*", b"<!--", b";", b"%"].iter().any(|c| text.starts_with(c))
+        [&b"//"[..], b"#", b"--", b"/*", b"*", b"<!--", b";", b"%"].iter().any(|comment| {
+            text.strip_prefix(*comment).is_some_and(|rest| {
+                let rest = rest.trim_ascii_start();
+                let rest = rest.strip_prefix(b"/").unwrap_or(rest).trim_ascii_start();
+                rest.starts_with(IGNORE_MARKER)
+            })
+        })
     }
 }
 

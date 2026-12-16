@@ -1157,7 +1157,7 @@ def inline_ignore() -> None:
     """--inline-ignore honors `basset:ignore` on the line or in a comment above, and only then."""
     def token() -> str:
         return "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
-    t = [token() for _ in range(6)]
+    t = [token() for _ in range(8)]
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         target = root / "a.txt"
@@ -1174,6 +1174,12 @@ def inline_ignore() -> None:
             out = run("fs", str(target), "--format", "jsonl", *extra).stdout
             return [json.loads(row)["line"] for row in out.splitlines()]
 
+        # A code line that ends in a marker hides only itself, not the line below it.
+        code = root / "b.c"
+        code.write_text(f'#define A "{t[6]}" // basset:ignore\nstatic const char *r = "{t[7]}";\n')
+        flagged = subprocess.run([BIN, "fs", str(code), "--format", "jsonl", "--inline-ignore"],
+                                 text=True, capture_output=True, env=ENV)
+        assert [json.loads(row)["line"] for row in flagged.stdout.splitlines()] == [2], flagged.stdout
         assert lines() == [1, 3, 4, 5, 6]
         assert lines("--inline-ignore") == [4, 6]
         summary = json.loads(run("fs", str(target), "--format", "jsonl", "--inline-ignore").stderr.splitlines()[-1])
