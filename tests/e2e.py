@@ -1159,7 +1159,7 @@ def git_aware_local_audit() -> None:
         (repo / ".gitignore").write_text(".env\n", encoding="utf-8")
         (repo / ".config").mkdir()
         (repo / ".config" / ".gitignore").write_text("*.secret\n!keep.secret\n", encoding="utf-8")
-        (repo / ".env").write_text(f"TOKEN={TOKEN}\n", encoding="utf-8")
+        (repo / ".env").write_bytes(f"TOKEN={TOKEN}\n".encode())
         (repo / ".config" / "drop.secret").write_text(f"TOKEN={TOKEN}\n", encoding="utf-8")
         (repo / ".config" / "keep.secret").write_text(f"TOKEN={TOKEN}\n", encoding="utf-8")
         (repo / "target").mkdir()
@@ -1181,11 +1181,22 @@ def git_aware_local_audit() -> None:
         assert "Tracked paths matching .gitignore (still scanned): 1" in report, report
 
         git(repo, "add", "-f", ".env")
-        staged = subprocess.run([BIN, "audit", str(repo), "--format", "text"], text=True, capture_output=True, env=ENV)
+        (repo / ".env").write_bytes(f"TOKEN={TOKEN}\r\n".encode())
+        staged = subprocess.run(
+            [BIN, "audit", str(repo), "--format", "text", "--threads", "4"],
+            text=True, capture_output=True, env=ENV,
+        )
         assert staged.returncode == 1, staged.stderr
         assert TOKEN not in staged.stdout + staged.stderr
         assert "3 occurrences · 3 files" in staged.stdout, staged.stdout
         assert "Scopes        disk, staged" in staged.stdout, staged.stdout
+        single_staged = subprocess.run(
+            [BIN, "audit", str(repo), "--format", "text", "--threads", "1"],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert (single_staged.returncode, single_staged.stdout, single_staged.stderr) == (
+            staged.returncode, staged.stdout, staged.stderr
+        )
 
         changed = "ghp_" + "z" * 36
         (repo / ".env").write_text(f"TOKEN={changed}\n", encoding="utf-8")

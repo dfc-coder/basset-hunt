@@ -191,6 +191,7 @@ struct AuditResult {
     sequence: usize,
     path: String,
     oid: Option<String>,
+    shared: bool,
     disk: Option<Result<DiskContent>>,
     staged: Option<Result<StagedContent>>,
 }
@@ -241,6 +242,40 @@ fn analyze_staged_content(content: StagedContent, path: &str, context: &WorkerCo
     }
 }
 
+fn same_line_endings(disk: &[u8], staged: &[u8]) -> bool {
+    if disk == staged {
+        return true;
+    }
+    if staged.contains(&b'\r') || !is_text(disk) || !is_text(staged) {
+        return false;
+    }
+    normalized_line_endings(disk).eq(staged.iter().copied())
+}
+
+fn is_text(bytes: &[u8]) -> bool {
+    std::str::from_utf8(bytes).is_ok_and(|text| {
+        text.chars()
+            .all(|character| !character.is_control() || matches!(character, '\t' | '\n' | '\r'))
+    })
+}
+
+fn normalized_line_endings(bytes: &[u8]) -> impl Iterator<Item = u8> + '_ {
+    bytes.iter().enumerate().filter_map(move |(index, &byte)| {
+        (byte != b'\r' || bytes.get(index + 1) != Some(&b'\n')).then_some(byte)
+    })
+}
+
+fn shared_scanned_content(
+    disk: &Option<Result<DiskContent>>,
+    staged: &Option<Result<StagedContent>>,
+) -> bool {
+    matches!(
+        (disk.as_ref(), staged.as_ref()),
+        (Some(Ok(DiskContent::Bytes(disk))), Some(Ok(StagedContent::Bytes(staged))))
+            if same_line_endings(&disk.bytes, &staged.bytes)
+    )
+}
+
 fn process_audit_job(
     root: &Path,
     job: AuditJob,
@@ -258,12 +293,8 @@ fn process_audit_job(
             StagedContent::Bytes(ScannedBytes { bytes, analysis: None })
         }))
     });
-    let same = matches!(
-        (&disk, &staged),
-        (Some(Ok(DiskContent::Bytes(disk))), Some(Ok(StagedContent::Bytes(staged))))
-            if disk.bytes == staged.bytes
-    );
-    if same {
+    let shared = shared_scanned_content(&disk, &staged);
+    if shared {
         let analysis = match disk.as_ref() {
             Some(Ok(DiskContent::Bytes(content))) => analyze_bytes(&content.bytes, &job.path, context),
             _ => unreachable!("equal disk and staged content must be present"),
@@ -283,7 +314,7 @@ fn process_audit_job(
         disk = disk.map(|content| content.and_then(|content| analyze_disk_content(content, &job.path, context)));
         staged = staged.map(|content| content.and_then(|content| analyze_staged_content(content, &job.path, context)));
     }
-    AuditResult { sequence: job.sequence, path: job.path, oid: job.oid, disk, staged }
+    AuditResult { sequence: job.sequence, path: job.path, oid: job.oid, shared, disk, staged }
 }
 
 fn audit_worker_loop(
@@ -310,6 +341,7 @@ fn audit_worker_loop(
                 sequence,
                 path,
                 oid,
+                shared: false,
                 disk: disk_requested.then(|| Err(anyhow::anyhow!("audit worker panicked"))),
                 staged: staged_requested.then(|| Err(anyhow::anyhow!("audit worker panicked"))),
             },
@@ -333,7 +365,7 @@ fn receive_audit_result<W: std::io::Write>(
     while let Some(result) = pending.remove(next) {
         let size = sizes.remove(next).context("missing in-flight audit size")?;
         *pending_bytes = (*pending_bytes).checked_sub(size).context("invalid audit in-flight byte count")?;
-        scan_pair(&result.path, result.oid.as_deref(), result.disk, result.staged, audit)?;
+        scan_pair(&result.path, result.oid.as_deref(), result.shared, result.disk, result.staged, audit)?;
         *next += 1;
     }
     Ok(())
@@ -493,7 +525,8 @@ fn scan_inputs_sequential<W: std::io::Write>(
                     StagedContent::Bytes(ScannedBytes { bytes, analysis: None })
                 }))
         });
-        scan_pair(&path, oid.as_deref(), disk, staged_value, audit)?;
+        let shared = shared_scanned_content(&disk, &staged_value);
+        scan_pair(&path, oid.as_deref(), shared, disk, staged_value, audit)?;
     }
     Ok(())
 }
@@ -501,6 +534,7 @@ fn scan_inputs_sequential<W: std::io::Write>(
 fn scan_pair<W: std::io::Write>(
     path: &str,
     oid: Option<&str>,
+    shared: bool,
     disk: Option<Result<DiskContent>>,
     staged: Option<Result<StagedContent>>,
     audit: &mut Audit<W>,
@@ -520,10 +554,10 @@ fn scan_pair<W: std::io::Write>(
 
     if let (
         Some(DiskContent::Bytes(disk_bytes)),
-        Some(StagedContent::Bytes(staged_bytes)),
+        Some(StagedContent::Bytes(_)),
         Some(oid),
     ) = (&mut disk, &staged, oid)
-        && disk_bytes.bytes == staged_bytes.bytes
+        && shared
     {
         let location = Location {
             source: "worktree",
