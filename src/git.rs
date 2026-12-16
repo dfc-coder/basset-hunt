@@ -277,7 +277,7 @@ impl<W: Write> History<'_, W> {
 
 mod combined;
 mod metadata;
-mod process;
+pub(crate) mod process;
 mod range;
 pub(crate) use range::scan as scan_range;
 

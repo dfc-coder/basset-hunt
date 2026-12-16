@@ -29,12 +29,13 @@ pub(super) fn scan<W: Write>(input: &str, timeout: u64, audit: &mut Audit<W>) ->
                 ensure!(status.success(), "HTTPS Git clone failed");
                 break;
             }
-            Ok(None) if !interrupt_pending() && started.elapsed() < Duration::from_secs(timeout) => {
+            Ok(None) if !interrupt_pending() && !crate::deadline::expired() && started.elapsed() < Duration::from_secs(timeout) => {
                 std::thread::sleep(Duration::from_millis(25));
             }
             Ok(None) => {
                 stop_child(&mut child);
                 ensure!(!interrupt_pending(), "HTTPS Git clone interrupted");
+                crate::deadline::check()?;
                 anyhow::bail!("HTTPS Git clone timed out");
             }
             Err(error) => {

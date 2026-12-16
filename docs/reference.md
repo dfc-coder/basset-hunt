@@ -514,6 +514,14 @@ The scan reads the manifest, configuration (including environment variables and 
 
 Basset buffers one layer file at a time, up to `--max-bytes` (8 MiB by default), in addition to its normal archive and decode buffers. The expanded image has a separate `--max-image-bytes` cap (4 GiB by default) and a cap of 200,000 entries. An oversized file, a limit reached, or a partial export makes the scan `INCOMPLETE` (exit 2) without discarding earlier findings.
 
+### Limiting scan time with `--scan-timeout`
+
+`--scan-timeout SECONDS` (1 to 31536000) sets one clock for the whole scan, from just before the first input is read to the end of the processing. It is not restarted per file or per child. It works with `fs`, `audit`, `staged`, `git`, `git-range`, `git-url` and `image`; with `stdin`, `records`, `s3`, `slack`, `jira`, `confluence`, `--verify` or any other command it exits 2 before doing anything, because those calls are not supervised.
+
+When the clock runs out, Basset stops the Git or container-engine process it started (and its children), keeps the findings already reported, finishes the report as INCOMPLETE and exits 2; an incomplete scan is never shown as clean, and a baseline is not written or pruned from it. For `git-url`, `--clone-timeout` still limits the clone and the shorter of the two applies during it.
+
+The limit is cooperative: it is checked between files, documents and archive entries and while waiting for a child, so one very large file or one blocked operating-system call can overshoot it. Pair it with `--max-bytes` and `--max-image-bytes` to bound the work of one input.
+
 ### Environment of Git and container engines
 
 `git`, `audit`, `staged`, `git-range`, `image` and the Git clone start their child process with an empty environment plus a short list, so the HMAC key, `BASSET_GIT_TOKEN`, cloud or connector tokens and any other credential in your shell never reach it. Kept: `PATH`, `HOME`, `USERPROFILE`, `SYSTEMROOT`, `WINDIR`, `TEMP`, `TMP`, `TMPDIR`, `LANG`; for local Git also `XDG_CONFIG_HOME`; for Docker `DOCKER_CONFIG`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR`, `APPDATA`, `LOCALAPPDATA`, `PROGRAMDATA`, `PROGRAMFILES`; for Podman `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, `USER`, `LOGNAME`, `CONTAINERS_CONF`, `CONTAINERS_STORAGE_CONF`. The HTTPS clone keeps only `PATH`, `SYSTEMROOT`, `WINDIR`, `TEMP`, `TMP` and `TMPDIR`. Git variables such as `GIT_DIR` are not inherited. If an engine needs another variable, set it in its own configuration file.

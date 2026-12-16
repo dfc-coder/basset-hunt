@@ -6,6 +6,7 @@ use anyhow::{Context, Result, ensure};
 use flate2::read::MultiGzDecoder;
 
 use crate::archive::{self, Kind};
+use crate::git::process::Process;
 use crate::{Audit, Location};
 
 pub(super) const DEFAULT_MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
@@ -37,12 +38,11 @@ pub(super) fn scan<W: Write>(name: &str, engine: Engine, max_bytes: u64, audit: 
             command
         }
     };
-    let mut child = command.args(["save", name])
-        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().context("starting local image export")?;
+    command.args(["save", name]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut child = Process::spawn(&mut command, false).context("starting local image export")?;
     let output = child.stdout.take().expect("local image export uses piped stdout");
     let result = scan_tar(io::BufReader::new(output), name, max_bytes, audit);
-    if result.is_err() { let _ = child.kill(); }
+    if result.is_err() { child.kill(); }
     let status = child.wait().context("waiting for local image export")?;
     if let Err(error) = result {
         if !status.success() && audit.documents == 0 { return Err(error.context("local image export failed")); }

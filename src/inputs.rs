@@ -86,6 +86,7 @@ where
     I: Iterator<Item = walkdir::Result<DirEntry>>,
 {
     loop {
+        crate::deadline::check()?;
         let Some(entry) = walker.next() else { return Ok(None); };
         let entry = entry.context("walking input directory")?;
         let kind = entry.file_type();

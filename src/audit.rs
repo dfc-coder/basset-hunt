@@ -90,6 +90,8 @@ pub(crate) fn scan<W: std::io::Write>(repo: &Path, audit: &mut Audit<W>, threads
             "COMPLETE"
         }
     ));
+    // A deadline that expired inside a scope step was recorded as a skip; make the whole scan fail.
+    crate::deadline::check()?;
     Ok(())
 }
 
@@ -428,6 +430,10 @@ fn scan_inputs_parallel<W: std::io::Write>(
         let mut failure = None;
 
         'dispatch: loop {
+            if let Err(error) = crate::deadline::check() {
+                failure = Some(error);
+                break;
+            }
             let job = loop {
                 let Some((path, tracked)) = candidates.next() else { break None; };
                 let disk = tracked || !inputs::is_generated_path(Path::new(&path));
@@ -512,6 +518,7 @@ fn scan_inputs_sequential<W: std::io::Write>(
         }
     };
     for (path, tracked) in candidates {
+        crate::deadline::check()?;
         let disk = if tracked || !inputs::is_generated_path(Path::new(&path)) {
             Some(read_disk(root, &path, tracked, audit.limit))
         } else {
@@ -716,11 +723,9 @@ fn paths(
     tagged: bool,
     mut visit: impl FnMut(&[u8]) -> Result<()>,
 ) -> Result<()> {
-    let mut child = git::git(repo)
-        .args(args)
-        .stdout(Stdio::piped())
-        .spawn()
-        .context("starting Git path query")?;
+    let mut command = git::git(repo);
+    command.args(args).stdout(Stdio::piped());
+    let mut child = git::process::Process::spawn(&mut command, false).context("starting Git path query")?;
     let mut reader = BufReader::new(child.stdout.take().context("missing Git output")?);
     let mut entry = Vec::new();
     let result = loop {
@@ -745,7 +750,7 @@ fn paths(
         }
     };
     if result.is_err() {
-        let _ = child.kill();
+        child.kill();
     }
     let status = child.wait()?;
     result?;

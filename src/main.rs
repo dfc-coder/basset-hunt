@@ -2,6 +2,7 @@ mod archive;
 mod audit;
 mod baseline;
 mod config;
+mod deadline;
 mod decode;
 mod detect;
 mod evidence;
@@ -86,6 +87,9 @@ struct Cli {
     /// Hide findings whose line, or the line above, contains `basset:ignore`. Not for `git-range`.
     #[arg(long, global = true)]
     inline_ignore: bool,
+    /// Stop the scan after this many seconds: findings so far are kept, the report is incomplete (exit 2).
+    #[arg(long, global = true, value_name = "SECONDS", value_parser = clap::value_parser!(u64).range(1..=31_536_000))]
+    scan_timeout: Option<u64>,
     /// Read defaults from this TOML file; options given on the command line win. Never found automatically.
     #[arg(long, global = true, value_name = "FILE")]
     config: Option<PathBuf>,
@@ -427,6 +431,7 @@ impl<W: Write> Audit<W> {
     }
 
     fn document_with_budget(&mut self, loc: Location<'_>, bytes: &[u8], budget: &mut archive::Budget) -> Result<()> {
+        deadline::check()?;
         self.documents += 1;
         self.decode_bytes_left = decode::MAX_DECODED_BYTES;
         if self.max_archive_depth > 0 && archive::detect(bytes).is_some() {
@@ -436,6 +441,7 @@ impl<W: Write> Audit<W> {
     }
 
     fn document_added_lines(&mut self, loc: Location<'_>, bytes: &[u8], added: &[RangeInclusive<usize>]) -> Result<()> {
+        deadline::check()?;
         self.documents += 1;
         self.decode_bytes_left = decode::MAX_DECODED_BYTES;
         self.scan_content(&loc, bytes, Some(added))
@@ -802,10 +808,18 @@ fn run() -> Result<u8> {
         ),
         "--prune-baseline needs a scan of the whole source; it is not available for stdin, records, git-range, staged, slack, jira or confluence"
     );
+    ensure!(
+        cli.scan_timeout.is_none() || (!cli.verify && matches!(
+            cli.command,
+            Source::Fs { .. } | Source::Audit { .. } | Source::Staged { .. } | Source::Git { .. }
+                | Source::GitRange { .. } | Source::GitUrl { .. } | Source::Image { .. }
+        )),
+        "--scan-timeout is available for fs, audit, staged, git, git-range, git-url and image, and not with --verify"
+    );
     check_audit_options(&cli)?;
     if matches!(cli.command, Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }) {
-        const SCAN_OPTIONS: [&str; 18] = [
-            "allowlist", "config", "inline_ignore", "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
+        const SCAN_OPTIONS: [&str; 19] = [
+            "allowlist", "scan_timeout", "config", "inline_ignore", "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
             "only_verified", "verify", "blast_radius", "max_bytes", "max_decode_depth", "max_archive_depth",
             "rules", "confidence", "format", "output",
         ];
@@ -959,6 +973,7 @@ fn run() -> Result<u8> {
     let git_history = matches!(cli.command, Source::Git { .. } | Source::GitUrl { .. } | Source::GitRange { .. });
     let query_limited = matches!(cli.command, Source::Slack { .. } | Source::Jira { .. } | Source::Confluence { .. });
     let show_partial_summary = source_scope.is_some() || matches!(cli.command, Source::Image { .. } | Source::S3 { .. });
+    if let Some(seconds) = cli.scan_timeout { deadline::start(seconds); }
     let result = match cli.command {
         Source::Fs { path, threads } => inputs::files(&path, &mut audit, threads.resolve()),
         Source::Audit { repo, threads } => audit::scan(&repo, &mut audit, threads.resolve()),

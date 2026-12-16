@@ -4,11 +4,12 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use crate::deadline;
 use crate::git_url::{interrupt_pending, isolate_process, stop_child};
 
-pub(super) struct Process {
-    pub(super) stdin: Option<ChildStdin>,
-    pub(super) stdout: Option<ChildStdout>,
+pub(crate) struct Process {
+    pub(crate) stdin: Option<ChildStdin>,
+    pub(crate) stdout: Option<ChildStdout>,
     wait: Wait,
 }
 
@@ -18,20 +19,22 @@ enum Wait {
 }
 
 impl Process {
-    pub(super) fn spawn(command: &mut Command, remote: bool) -> io::Result<Self> {
-        if remote {
-            if interrupt_pending() { return Err(io::Error::other("HTTPS Git scan interrupted")); }
-            isolate_process(command);
-        }
+    pub(crate) fn spawn(command: &mut Command, remote: bool) -> io::Result<Self> {
+        // With a deadline every child is watched, so a stalled pipe can be unblocked by killing it.
+        let watched = remote || deadline::active();
+        if remote && interrupt_pending() { return Err(io::Error::other("HTTPS Git scan interrupted")); }
+        if watched { isolate_process(command); }
+        deadline::check().map_err(io::Error::other)?;
         let mut child = command.spawn()?;
         let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
-        let wait = if remote {
+        let wait = if watched {
             let (stop, stopped) = mpsc::channel();
             let mut child = Unreaped(Some(child));
             // Watch on another thread so cancellation can unblock a read on a Git pipe.
             let worker = thread::Builder::new().spawn(move || {
                 loop {
                     if interrupt_pending() { return Err(io::Error::other("HTTPS Git scan interrupted")); }
+                    if deadline::expired() { return Err(io::Error::other("scan deadline exceeded")); }
                     if let Some(status) = child.0.as_mut().expect("live Git child").try_wait()? {
                         child.0.take();
                         return Ok(status);
@@ -48,14 +51,14 @@ impl Process {
         Ok(Self { stdin, stdout, wait })
     }
 
-    pub(super) fn kill(&mut self) {
+    pub(crate) fn kill(&mut self) {
         match &mut self.wait {
             Wait::Local(child) => { let _ = child.kill(); }
             Wait::Remote { stop, .. } => { let _ = stop.send(()); }
         }
     }
 
-    pub(super) fn wait(&mut self) -> io::Result<ExitStatus> {
+    pub(crate) fn wait(&mut self) -> io::Result<ExitStatus> {
         self.stdin.take();
         match &mut self.wait {
             Wait::Local(child) => child.wait(),

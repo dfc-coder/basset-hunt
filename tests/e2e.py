@@ -696,14 +696,18 @@ def image_scan() -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        first_layer = layer("app/.env", f"TOKEN={TOKEN}\n".encode())
         with tarfile.open(root / "image.tar", "w") as archive:
             for name, body in (
-                ("first/layer.tar", layer("app/.env", f"TOKEN={TOKEN}\n".encode())),
+                ("first/layer.tar", first_layer),
                 ("second/layer.tar", layer("app/.wh..env", b"")),
             ):
                 entry = tarfile.TarInfo(name)
                 entry.size = len(body)
                 archive.addfile(entry, io.BytesIO(body))
+        # The first entry only, without the end-of-archive blocks: what an exporter has sent before it stalls.
+        whole = (root / "image.tar").read_bytes()
+        (root / "partial.tar").write_bytes(whole[:512 + (len(first_layer) + 511) // 512 * 512])
         packed = io.BytesIO()
         with tarfile.open(fileobj=packed, mode="w:gz") as archive:
             secret = f"TOKEN={TOKEN}\n".encode()
@@ -733,6 +737,13 @@ fn main() {
     let file = match args[3].as_str() {
         "fixture:test" => "image.tar",
         "fixture:expanded" => "expanded.tar",
+        "fixture:stall" => {
+            fs::write(root.join("engine-pid"), process::id().to_string()).unwrap();
+            let mut out = io::stdout().lock();
+            io::copy(&mut fs::File::open(root.join("partial.tar")).unwrap(), &mut out).unwrap();
+            io::Write::flush(&mut out).unwrap();
+            loop { std::thread::sleep(std::time::Duration::from_secs(60)); }
+        }
         _ => panic!("unexpected image"),
     };
     io::copy(&mut fs::File::open(root.join(file)).unwrap(), &mut io::stdout().lock()).unwrap();
@@ -769,6 +780,27 @@ fn main() {
         missing = subprocess.run([BIN, "image", "missing:test"], env=env,
                                  text=True, capture_output=True, timeout=15)
         assert missing.returncode == 2 and "local image export failed" in missing.stderr, missing.stderr
+
+        # An exporter that stalls after partial output is stopped at the deadline; what it sent is kept.
+        started = time.monotonic()
+        stalled = subprocess.run([BIN, "image", "fixture:stall", "--scan-timeout", "1", "--format", "jsonl"],
+                                 env=env, text=True, capture_output=True, timeout=15)
+        assert stalled.returncode == 2 and time.monotonic() - started < 8, (stalled.returncode, stalled.stderr)
+        rows = [row for row in map(json.loads, stalled.stdout.splitlines()) if "location" in row]
+        assert [(row["location"]["path"], row["line"]) for row in rows] == [("first/layer.tar!app/.env", 1)], stalled.stdout
+        assert json.loads(stalled.stderr.splitlines()[-1])["incomplete"] >= 1, stalled.stderr
+        assert "deadline" in stalled.stderr and TOKEN not in stalled.stdout + stalled.stderr, stalled.stderr
+        if os.name == "posix":
+            pid = int((root / "engine-pid").read_text())
+            try:
+                os.kill(pid, 0)
+                raise AssertionError("the stalled exporter survived the deadline")
+            except ProcessLookupError:
+                pass
+        for args in (["stdin"], ["records"], ["fs", str(root), "--verify"]):
+            refused = subprocess.run([BIN, *args, "--scan-timeout", "5"], env=env, text=True,
+                                     capture_output=True, input="", timeout=15)
+            assert refused.returncode == 2 and "--scan-timeout is available" in refused.stderr, (args, refused.stderr)
 
         limited = subprocess.run([BIN, "image", "fixture:expanded", "--max-image-bytes", "1048576",
                                   "--format", "text"], env=env, text=True, capture_output=True, timeout=15)
