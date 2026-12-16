@@ -15,7 +15,7 @@ pub(crate) struct Writer {
     entries: BTreeSet<Entry>,
 }
 
-#[derive(Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
 struct Entry {
     rule: String,
@@ -31,6 +31,8 @@ struct Document {
 
 pub(crate) struct Filter {
     entries: BTreeSet<Entry>,
+    /// Entries that matched a finding in this scan, kept for `--prune-baseline`.
+    used: BTreeSet<Entry>,
 }
 
 fn location_fingerprint(
@@ -101,11 +103,11 @@ impl Filter {
         let count = document.entries.len();
         let entries: BTreeSet<_> = document.entries.into_iter().collect();
         ensure!(entries.len() == count, "duplicate entry in baseline");
-        Ok(Self { entries })
+        Ok(Self { entries, used: BTreeSet::new() })
     }
 
     pub(crate) fn contains_any<'a>(
-        &self,
+        &mut self,
         rules: impl IntoIterator<Item = &'a str>,
         path: &str,
         entry: Option<&str>,
@@ -118,10 +120,23 @@ impl Filter {
                 location_fingerprint: location_fingerprint(rule, path, entry, line, column)?,
             };
             if self.entries.contains(&candidate) {
+                self.used.insert(candidate);
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+}
+
+impl Filter {
+    /// Rewrite `path` keeping only the entries that matched a finding. Returns how many were removed.
+    pub(crate) fn prune(self, path: &Path) -> Result<usize> {
+        let removed = self.entries.len() - self.used.len();
+        if removed > 0 {
+            let document = Document { version: 1, entries: self.used.into_iter().collect() };
+            write_atomically(path, &serde_json::to_vec_pretty(&document)?)?;
+        }
+        Ok(removed)
     }
 }
 
@@ -156,8 +171,9 @@ impl Writer {
 fn former_rule_only_matches_at_the_original_location() {
     let mut writer = Writer::default();
     writer.add("old-rule", "config.ini", None, 5, 7).unwrap();
-    let filter = Filter {
+    let mut filter = Filter {
         entries: writer.entries,
+        used: BTreeSet::new(),
     };
     assert!(
         filter

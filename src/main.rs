@@ -53,6 +53,9 @@ struct Cli {
     write_baseline: Option<PathBuf>,
     #[arg(long, global = true, value_name = "FILE", conflicts_with = "write_baseline")]
     baseline: Option<PathBuf>,
+    /// After a complete scan, remove the `--baseline` entries that matched nothing. Never adds entries.
+    #[arg(long, global = true, requires = "baseline")]
+    prune_baseline: bool,
     #[arg(long, global = true)]
     inventory: Option<PathBuf>,
     #[arg(long, global = true, default_value_t = 86400)]
@@ -545,7 +548,7 @@ impl<W: Write> Audit<W> {
                 baseline.add(&hit.rule_id, loc.path, entry, line, column)?;
                 continue;
             }
-            if let Some(baseline) = &self.baseline_filter {
+            if let Some(baseline) = &mut self.baseline_filter {
                 let ids = std::iter::once(hit.rule_id.as_str()).chain(hit.replaces.iter().map(String::as_str));
                 if baseline.contains_any(ids, loc.path, entry, line, column)? {
                     self.baselined += 1;
@@ -1008,6 +1011,17 @@ fn run() -> Result<u8> {
         ensure!(audit.incomplete == 0, "cannot write a baseline from an incomplete scan");
         baseline.write(&path)?;
     }
+    // Only a complete scan knows which entries are stale; an incomplete one exits 2 below and leaves the file alone.
+    let pruned = match audit.baseline_filter.take() {
+        Some(filter) if cli.prune_baseline && result.is_ok() && audit.incomplete == 0 => {
+            let path = cli.baseline.as_deref().expect("--prune-baseline requires --baseline");
+            Some(filter.prune(path)?)
+        }
+        _ => None,
+    };
+    if let Some(removed) = pruned.filter(|_| grouped_output) {
+        eprintln!("basset: removed {removed} stale baseline entries");
+    }
     if show_partial_summary && !grouped_output {
         if let Err(error) = result { eprintln!("basset: {error:#}"); }
     } else {
@@ -1017,6 +1031,7 @@ fn run() -> Result<u8> {
         let mut summary = json!({"documents":audit.documents, "candidates":audit.candidates,
             "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete});
         if cli.allowlist.is_some() { summary["allowlisted"] = json!(audit.engine.allowlisted()); }
+        if let Some(removed) = pruned { summary["pruned"] = json!(removed); }
         if cli.inline_ignore { summary["inline_ignored"] = json!(audit.engine.inline_ignored()); }
         eprintln!("{summary}");
     }

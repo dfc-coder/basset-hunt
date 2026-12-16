@@ -1220,6 +1220,51 @@ def baseline_in_text() -> None:
         assert "Baseline written" not in run.stdout and not target.exists(), "an incomplete scan must not write"
 
 
+def prune_baseline() -> None:
+    """--prune-baseline drops entries that matched nothing, never adds one, and waits for a complete scan."""
+    def token() -> str:
+        return "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    old, kept, new = token(), token(), token()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = root / "scan"
+        target.mkdir()
+        (target / "a.txt").write_text(f"a={kept}\nb={old}\n")
+        base = root / "baseline.json"
+
+        def run(*args: str) -> subprocess.CompletedProcess:
+            result = subprocess.run([BIN, "fs", str(target), "--format", "jsonl", *args],
+                                    text=True, capture_output=True, env=ENV)
+            assert not any(v in result.stdout + result.stderr for v in (old, kept, new))
+            return result
+
+        assert run("--write-baseline", str(base)).returncode == 0
+        assert len(json.loads(base.read_text())["entries"]) == 2
+        (target / "a.txt").write_text(f"a={kept}\nx\nc={new}\n")
+
+        bad = subprocess.run([BIN, "fs", str(target), "--prune-baseline"], text=True, capture_output=True, env=ENV)
+        assert bad.returncode == 2, bad.stderr
+
+        (target / "big.txt").write_text("x" * 200)
+        before = base.read_bytes()
+        partial = run("--baseline", str(base), "--prune-baseline", "--max-bytes", "100")
+        assert partial.returncode == 2 and base.read_bytes() == before, "an incomplete scan must not prune"
+        (target / "big.txt").unlink()
+
+        done = run("--baseline", str(base), "--prune-baseline")
+        assert done.returncode == 1, done.stderr
+        assert [json.loads(row)["line"] for row in done.stdout.splitlines()] == [3]
+        assert json.loads(done.stderr.splitlines()[-1])["pruned"] == 1, done.stderr
+        assert len(json.loads(base.read_text())["entries"]) == 1, "only the stale entry goes; the new finding is not added"
+
+        again = run("--baseline", str(base), "--prune-baseline")
+        assert "pruned" in json.loads(again.stderr.splitlines()[-1]) and again.returncode == 1
+        assert len(json.loads(base.read_text())["entries"]) == 1
+        text = subprocess.run([BIN, "fs", str(target), "--format", "text", "--baseline", str(base), "--prune-baseline"],
+                              text=True, capture_output=True, env=ENV)
+        assert "removed 0 stale baseline entries" in text.stderr, text.stderr
+
+
 def git_aware_local_audit() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp) / "repo"
@@ -1424,6 +1469,7 @@ def main() -> None:
     coverage_scope()
     git_aware_local_audit()
     baseline_in_text()
+    prune_baseline()
     user_allowlist()
     inline_ignore()
     text_format()
