@@ -1,6 +1,7 @@
 mod archive;
 mod audit;
 mod baseline;
+mod config;
 mod decode;
 mod detect;
 mod evidence;
@@ -85,6 +86,9 @@ struct Cli {
     /// Hide findings whose line, or the line above, contains `basset:ignore`. Not for `git-range`.
     #[arg(long, global = true)]
     inline_ignore: bool,
+    /// Read defaults from this TOML file; options given on the command line win. Never found automatically.
+    #[arg(long, global = true, value_name = "FILE")]
+    config: Option<PathBuf>,
     /// Add validated detection rules from a TOML file to the bundled catalog.
     #[arg(long, global = true, value_name = "FILE")]
     rules: Option<PathBuf>,
@@ -102,7 +106,8 @@ struct Cli {
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Filter { All, Verified }
 
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 enum ConfidenceLevel {
     Low,
     Medium,
@@ -671,22 +676,22 @@ fn example(loc: &Location<'_>) -> String {
 const MAX_RULES_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
 fn read_rules_file(path: &Path) -> Result<String> {
-    read_text_file(path, "--rules", "custom rules file")
+    read_text_file(path, "--rules", "custom rules file", MAX_RULES_FILE_BYTES)
 }
 
 fn read_allowlist_file(path: &Path) -> Result<String> {
-    read_text_file(path, "--allowlist", "allowlist file")
+    read_text_file(path, "--allowlist", "allowlist file", MAX_RULES_FILE_BYTES)
 }
 
-fn read_text_file(path: &Path, flag: &str, label: &str) -> Result<String> {
+fn read_text_file(path: &Path, flag: &str, label: &str, max: u64) -> Result<String> {
     let metadata = std::fs::metadata(path).with_context(|| format!("checking {label} {path:?}"))?;
     ensure!(metadata.is_file(), "{flag} must refer to a regular file");
     let mut reader = std::fs::File::open(path)
         .with_context(|| format!("opening {label} {path:?}"))?
-        .take(MAX_RULES_FILE_BYTES + 1);
+        .take(max + 1);
     let mut bytes = Vec::new();
     reader.read_to_end(&mut bytes).with_context(|| format!("reading {label} {path:?}"))?;
-    ensure!(bytes.len() <= MAX_RULES_FILE_BYTES as usize, "{label} exceeds 8 MiB");
+    ensure!(bytes.len() as u64 <= max, "{label} exceeds {} MiB", max >> 20);
     String::from_utf8(bytes).with_context(|| format!("{label} must be UTF-8"))
 }
 
@@ -753,13 +758,35 @@ fn check_audit_options(cli: &Cli) -> Result<()> {
     Ok(())
 }
 
+/// Fill options the command line left unset from `--config`. Returns its inline allowlist entries.
+fn apply_config(cli: &mut Cli, matches: &clap::ArgMatches) -> Result<Option<String>> {
+    let Some(path) = cli.config.clone() else { return Ok(None) };
+    ensure!(
+        !matches!(cli.command, Source::Fingerprint | Source::Rules { .. } | Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }),
+        "--config requires a scan command"
+    );
+    let config = config::Config::load(&path)?;
+    let given = |id: &str| matches.value_source(id) == Some(ValueSource::CommandLine);
+    if !given("allowlist") { cli.allowlist = cli.allowlist.take().or(config.allowlist.clone()); }
+    if !given("baseline") && !given("write_baseline") { cli.baseline = cli.baseline.take().or(config.baseline.clone()); }
+    if !given("rules") { cli.rules = cli.rules.take().or(config.rules.clone()); }
+    if !given("confidence") { cli.confidence = config.confidence.unwrap_or(cli.confidence); }
+    if !given("max_bytes") { cli.max_bytes = config.max_bytes.unwrap_or(cli.max_bytes); }
+    if !given("inline_ignore") { cli.inline_ignore = config.inline_ignore.unwrap_or(cli.inline_ignore); }
+    if let Source::Fs { threads, .. } | Source::Audit { threads, .. } = &mut cli.command {
+        threads.count = threads.count.or(config.threads);
+    }
+    config.inline_allowlist()
+}
+
 fn run() -> Result<u8> {
     let matches = Cli::command().get_matches();
-    let cli = Cli::from_arg_matches(&matches)?;
+    let mut cli = Cli::from_arg_matches(&matches)?;
+    let config_allowlist = apply_config(&mut cli, &matches)?;
     check_audit_options(&cli)?;
     if matches!(cli.command, Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }) {
-        const SCAN_OPTIONS: [&str; 17] = [
-            "allowlist", "inline_ignore", "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
+        const SCAN_OPTIONS: [&str; 18] = [
+            "allowlist", "config", "inline_ignore", "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
             "only_verified", "verify", "blast_radius", "max_bytes", "max_decode_depth", "max_archive_depth",
             "rules", "confidence", "format", "output",
         ];
@@ -833,9 +860,12 @@ fn run() -> Result<u8> {
         Err(error) => return preflight_failure(error, sarif_output),
     };
     let (engine, catalog_rules) = match Detector::from_bundled(custom.as_deref(), minimum)
-        .and_then(|(engine, count)| match user_allowlist.as_deref() {
-            Some(text) => Ok((engine.with_user_allowlist(text)?, count)),
-            None => Ok((engine, count)),
+        .and_then(|(engine, count)| {
+            let mut engine = engine;
+            for text in user_allowlist.iter().chain(&config_allowlist) {
+                engine = engine.with_user_allowlist(text)?;
+            }
+            Ok((engine, count))
         })
         .map(|(engine, count)| (engine.with_inline_ignore(cli.inline_ignore), count))
     {
@@ -1030,7 +1060,7 @@ fn run() -> Result<u8> {
     if !grouped_output {
         let mut summary = json!({"documents":audit.documents, "candidates":audit.candidates,
             "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete});
-        if cli.allowlist.is_some() { summary["allowlisted"] = json!(audit.engine.allowlisted()); }
+        if cli.allowlist.is_some() || config_allowlist.is_some() { summary["allowlisted"] = json!(audit.engine.allowlisted()); }
         if let Some(removed) = pruned { summary["pruned"] = json!(removed); }
         if cli.inline_ignore { summary["inline_ignored"] = json!(audit.engine.inline_ignored()); }
         eprintln!("{summary}");

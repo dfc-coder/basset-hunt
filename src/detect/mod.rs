@@ -179,7 +179,7 @@ impl Detector {
     }
 
     pub(crate) fn with_user_allowlist(mut self, text: &str) -> Result<Self> {
-        self.user_allowlists = rules::load_user(text).context("invalid --allowlist file")?;
+        self.user_allowlists.extend(rules::load_user(text).context("invalid allowlist")?);
         Ok(self)
     }
 

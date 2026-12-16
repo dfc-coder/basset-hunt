@@ -1185,6 +1185,52 @@ def inline_ignore() -> None:
         assert bad.returncode == 2 and "--inline-ignore" in bad.stderr, bad.stderr
 
 
+def project_config() -> None:
+    """--config supplies defaults from the one file named, resolved next to it; the command line wins."""
+    other = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        scan = root / "scan"
+        scan.mkdir()
+        (scan / "a.txt").write_text(f"first={TOKEN}\nsecond={other} # basset:ignore\n")
+        # A file inside the scanned tree must never be read as configuration.
+        (scan / ".basset.toml").write_text("inline-ignore = true\nmax-bytes = 1\n")
+        conf = root / "conf"
+        conf.mkdir()
+        cfg = conf / "basset.toml"
+
+        def run(*args: str, cwd: Path = root) -> subprocess.CompletedProcess:
+            result = subprocess.run([BIN, "fs", str(scan), "--format", "jsonl", *args], text=True,
+                                    capture_output=True, env=ENV, cwd=cwd)
+            assert TOKEN not in result.stdout + result.stderr and other not in result.stdout + result.stderr
+            return result
+
+        def lines(result: subprocess.CompletedProcess) -> list[int]:
+            return [json.loads(row)["line"] for row in result.stdout.splitlines()]
+
+        assert lines(run()) == [1, 2], "a file in the scanned tree is not configuration"
+
+        cfg.write_text("inline-ignore = true\n")
+        assert lines(run("--config", str(cfg))) == [1]
+
+        cfg.write_text(f"[[allowlists]]\ntargetRules = ['github.pat']\nregexes = ['^{TOKEN}$']\n")
+        done = run("--config", str(cfg))
+        assert lines(done) == [2] and json.loads(done.stderr.splitlines()[-1])["allowlisted"] == 1, done.stderr
+
+        (conf / "allow.toml").write_text(f"[[allowlists]]\ntargetRules = ['github.pat']\nregexes = ['^{other}$']\n")
+        cfg.write_text('allowlist = "allow.toml"\nmax-bytes = 10\n')
+        assert run("--config", str(cfg), cwd=scan).returncode == 2, "the file's max-bytes applies"
+        cli = run("--config", str(cfg), "--max-bytes", "1000", cwd=scan)
+        assert lines(cli) == [1], "the command line beats the file, and allowlist resolves next to the config"
+
+        for text in ("colour = 'red'\n", "threads = 9\n", "max-bytes = 'big'\n"):
+            cfg.write_text(text)
+            bad = run("--config", str(cfg))
+            assert bad.returncode == 2 and bad.stdout == "", (text, bad.stderr)
+        cfg.write_text("inline-ignore = true\n")
+        assert subprocess.run([BIN, "rules", "--config", str(cfg)], capture_output=True, env=ENV).returncode == 2
+
+
 def baseline_in_text() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -1472,6 +1518,7 @@ def main() -> None:
     prune_baseline()
     user_allowlist()
     inline_ignore()
+    project_config()
     text_format()
     html_output()
     html_cards()

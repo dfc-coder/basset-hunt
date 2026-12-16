@@ -306,12 +306,44 @@ basset audit . --allowlist ./basset-allowlist.toml
 `--inline-ignore` honors the text `basset:ignore` (in any comment style) on the line where a finding starts, or in a comment-only line directly above it. It is off by default: without the option the marker has no effect, like `gitleaks:allow`.
 
 ```rust
-("postgres://u:p@localhost:5432", Some(Loopback)), // basset:ignore
+const SAMPLE_DATABASE_URL: &str = "<a reviewed sample connection URL>"; // basset:ignore
+```
+
+or in a comment-only line above it:
+
+```rust
+// basset:ignore
+const SAMPLE_DATABASE_URL: &str = "<a reviewed sample connection URL>";
 ```
 
 - Only the finding on that line (or the line below a marker-only comment) is hidden; a marker on a code line never hides the next line.
 - Hidden findings are counted: the text report adds `N occurrences hidden by inline ignore` and the JSON summary on stderr adds `inline_ignored`. Neither appears without the option.
 - It works with the local and remote scan commands and is refused (exit 2) with `git-range`, the pull-request gate, because the author of a change controls the marker. Do not enable it in automated gates that scan content you do not control.
+
+### Project defaults with `--config`
+
+`--config FILE` reads the options a project repeats on every scan from one TOML file. Only that file is read: Basset never looks for a configuration inside the scanned content, so a repository cannot choose its own policy. In CI, pass a file from a trusted location, not one the pull request can edit.
+
+```toml
+# basset.toml
+allowlist = "allow.toml"        # same format as --allowlist
+baseline = "baseline.json"
+rules = "rules.toml"
+confidence = "medium"           # low | medium | high
+threads = 4                     # fs and audit only, 1 to 4
+max-bytes = 8388608
+inline-ignore = false
+
+[[allowlists]]                  # entries in the --allowlist format, added to `allowlist`
+targetRules = ["github.pat"]
+regexes = ['^ghp_example$']
+```
+
+- Every key is optional and unknown keys are rejected. The file is at most 1 MiB. A bad file exits 2 before any input is read.
+- Relative paths resolve against the directory of the config file, not the current directory.
+- An option given on the command line replaces the file's value. `--write-baseline` ignores the file's `baseline`.
+- It applies to the scan commands. `rules`, `fingerprint`, `view`, `serve` and `install-hook` reject `--config`, and `audit` rejects a `baseline` in it like it rejects `--baseline`.
+- What the file hides is counted like `--allowlist` and `--inline-ignore`. `inline-ignore = true` in the file makes `git-range` exit 2, the same as the flag.
 
 ### Migrating baselines to the own catalog
 
