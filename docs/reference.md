@@ -278,7 +278,7 @@ Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it 
 
 ### Hiding reviewed findings with an allowlist
 
-Some findings are sample data that lives in files with real code, such as the fake `postgres://u:p@…` URLs in a test table. `--allowlist FILE` hides exactly those, without skipping the file. It works with every scan command (`fs`, `audit`, `git`, `git-range`, `staged`, `stdin`, `records`) and exits 2 with `rules` and `fingerprint`.
+Some findings are sample data that lives in files with real code, such as the fake PostgreSQL connection URLs in a test table. `--allowlist FILE` hides exactly those, without skipping the file. It works with every scan command (`fs`, `audit`, `git`, `git-range`, `staged`, `stdin`, `records`) and exits 2 with `rules` and `fingerprint`.
 
 ```toml
 [[allowlists]]
