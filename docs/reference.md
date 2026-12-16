@@ -276,6 +276,29 @@ Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it 
 
 `--threads <N>` (`fs` and `audit` only) sets the worker threads for local scans. It accepts 1 to 4; `0`, larger values and non-numeric input exit 2 before any file is read. Without it Basset uses the available cores, at most 4. `--threads 1` is the sequential path, and the output does not depend on the value.
 
+### Hiding reviewed findings with an allowlist
+
+Some findings are sample data that lives in files with real code, such as the fake `postgres://u:p@…` URLs in a test table. `--allowlist FILE` hides exactly those, without skipping the file. It works with every scan command (`fs`, `audit`, `git`, `git-range`, `staged`, `stdin`, `records`) and exits 2 with `rules` and `fingerprint`.
+
+```toml
+[[allowlists]]
+targetRules = ["database.postgres-uri", "url.credentials"]
+paths = ['(?:^|[/\\])src[/\\]report[/\\]host\.rs$']
+regexTarget = "secret"
+regexes = ['^postgres://u:p@']
+```
+
+```bash
+basset audit . --allowlist ./basset-allowlist.toml
+```
+
+- An entry hides a finding only when **every** condition it declares matches (`paths`, `regexes`, `stopwords`); `condition = "OR"` makes any one enough. `targetRules` only narrows which rules the entry applies to, so an entry with just `targetRules` hides nothing. This is stricter than the bundled allowlist, whose default is `OR`.
+- It applies to every rule, bundled or custom, and adds to the built-in policy instead of replacing it: dependencies, lockfiles and placeholder values are still skipped, and `.env` is still scanned.
+- Paths are matched as Basset reports them (`./src/…` or absolute, depending on what you passed), so anchor with `(?:^|[/\\])` as above. `regexTarget` is `secret` (default), `match` or `line`.
+- Hidden findings are counted: the text report adds `N occurrences hidden by --allowlist` and the JSON summary on stderr adds `allowlisted`. Without the option neither appears. A hit that the built-in policy already hides is not counted.
+- Unknown keys, invalid regular expressions, an unreadable file or one over 8 MiB exit 2 before any file is read.
+- Like `--baseline`, only the path you pass is used; a file inside the scanned repository is never picked up. For pull requests from forks, restore it from the base branch before scanning, because its author could otherwise hide their own findings.
+
 ### Migrating baselines to the own catalog
 
 At repository commit `e3b96d7`, the new catalog still suppressed four findings from the old history baseline (47 entries) and none from the old vendor baseline (76 entries). To reproduce, scan a checkout at `e3b96d7` with the new binary and each file as it existed before regeneration:
