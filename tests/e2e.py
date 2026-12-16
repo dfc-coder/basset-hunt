@@ -724,6 +724,8 @@ use std::{env, fs, io, process};
 fn main() {
     let root = env::current_exe().unwrap().parent().unwrap().to_owned();
     fs::write(root.join("engine-called"), b"").unwrap();
+    let names: Vec<_> = env::vars_os().map(|(name, _)| name.to_string_lossy().to_uppercase()).collect();
+    fs::write(root.join("engine-env"), names.join("\n")).unwrap();
     let args: Vec<_> = env::args().skip(1).collect();
     assert_eq!(&args[..3], ["--context", "default", "save"]);
     assert!(env::var_os("DOCKER_HOST").is_none() && env::var_os("DOCKER_CONTEXT").is_none());
@@ -739,7 +741,8 @@ fn main() {
         executable = root / ("docker.exe" if os.name == "nt" else "docker")
         subprocess.run(["rustc", str(stub), "-o", str(executable)], check=True)
         env = {**ENV, "PATH": str(root) + os.pathsep + ENV["PATH"],
-               "DOCKER_HOST": "tcp://example.invalid:2375", "DOCKER_CONTEXT": "remote"}
+               "DOCKER_HOST": "tcp://example.invalid:2375", "DOCKER_CONTEXT": "remote",
+               "AWS_SECRET_ACCESS_KEY": "unrelated", "SLACK_BOT_TOKEN": "unrelated", "BASSET_GIT_TOKEN": "unrelated"}
         run = subprocess.run([BIN, "image", "fixture:test", "--format", "jsonl"], env=env,
                              text=True, capture_output=True, timeout=15)
         assert run.returncode == 1, run.stderr
@@ -748,6 +751,18 @@ fn main() {
         assert [(row["location"]["path"], row["line"]) for row in rows] == [("first/layer.tar!app/.env", 1)]
         called = root / "engine-called"
         assert called.is_file()
+        seen = (root / "engine-env").read_text().splitlines()
+        assert "PATH" in seen and not {"BASSET_HMAC_KEY", "AWS_SECRET_ACCESS_KEY", "SLACK_BOT_TOKEN", "BASSET_GIT_TOKEN"} & set(seen), seen
+        if os.name == "posix":  # local Git gets the same minimal environment
+            bin_dir = root / "spy"
+            bin_dir.mkdir()
+            spy = bin_dir / "git"
+            spy.write_text(f"#!/bin/sh\nenv > {root}/git-env\nexit 1\n")
+            spy.chmod(0o755)
+            subprocess.run([BIN, "git", str(root)], env={**env, "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}"},
+                           capture_output=True, timeout=15)
+            git_seen = {line.split("=", 1)[0] for line in (root / "git-env").read_text().splitlines()}
+            assert "PATH" in git_seen and not {"BASSET_HMAC_KEY", "AWS_SECRET_ACCESS_KEY", "SLACK_BOT_TOKEN"} & git_seen, git_seen
         called.unlink()
         bad = subprocess.run([BIN, "image", "-v"], env=env, text=True, capture_output=True, timeout=15)
         assert bad.returncode == 2 and not called.exists(), bad.stderr

@@ -25,11 +25,16 @@ impl<'a> From<&'a Path> for Repository<'a> {
 
 impl Repository<'_> {
     fn command(self) -> Command {
-        let mut cmd = if self.remote { crate::git_url::isolated_git() } else { Command::new("git") };
+        let mut cmd = if self.remote {
+            crate::git_url::isolated_git()
+        } else {
+            let mut cmd = Command::new("git");
+            crate::git_url::minimal_env(&mut cmd, &["XDG_CONFIG_HOME"]);
+            cmd
+        };
         cmd.arg("-C").arg(self.path).args(["--no-pager", "--no-replace-objects"])
             .env("GIT_LITERAL_PATHSPECS", "1")
             .args(["-c", "core.fsmonitor=false", "-c", "log.showSignature=false"])
-            .env_remove("BASSET_HMAC_KEY").env_remove("CREDCHECK_HMAC_KEY").env_remove("BASSET_GIT_TOKEN")
             .env("GIT_ALLOW_PROTOCOL", "").env("GIT_NO_LAZY_FETCH", "1")
             .env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0")
             .stderr(Stdio::null()).stdin(Stdio::null()).stdout(Stdio::piped());

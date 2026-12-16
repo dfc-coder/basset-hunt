@@ -20,18 +20,24 @@ pub(super) fn scan<W: Write>(name: &str, engine: Engine, max_bytes: u64, audit: 
     let mut command = match engine {
         Engine::Docker => {
             let mut command = Command::new("docker");
-            command.args(["--context", "default"]).env_remove("DOCKER_CONTEXT").env_remove("DOCKER_HOST");
+            crate::git_url::minimal_env(&mut command, &[
+                "DOCKER_CONFIG", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "PROGRAMFILES",
+            ]);
+            command.args(["--context", "default"]);
             command
         }
         Engine::Podman => {
             ensure!(cfg!(target_os = "linux"), "local Podman is supported on Linux and WSL2");
             let mut command = Command::new("podman");
-            command.arg("--remote=false").env_remove("CONTAINER_HOST").env_remove("CONTAINER_CONNECTION");
+            crate::git_url::minimal_env(&mut command, &[
+                "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "USER", "LOGNAME",
+                "CONTAINERS_CONF", "CONTAINERS_STORAGE_CONF",
+            ]);
+            command.arg("--remote=false");
             command
         }
     };
     let mut child = command.args(["save", name])
-        .env_remove("BASSET_HMAC_KEY").env_remove("CREDCHECK_HMAC_KEY").env_remove("BASSET_GIT_TOKEN")
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
         .spawn().context("starting local image export")?;
     let output = child.stdout.take().expect("local image export uses piped stdout");

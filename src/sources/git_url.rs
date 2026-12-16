@@ -145,6 +145,18 @@ pub(super) fn validate(url: &str) -> Result<Uri> {
     Ok(uri)
 }
 
+/// Variables every child needs to run and to find its own configuration, on any platform.
+const BASE_ENV: [&str; 9] = ["PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "LANG"];
+
+/// Drop the inherited environment and pass back `BASE_ENV` plus `extra`, so a child never sees the
+/// HMAC key, connector tokens or any other credential that happens to be in ours.
+pub(crate) fn minimal_env(command: &mut Command, extra: &[&str]) {
+    command.env_clear();
+    for name in BASE_ENV.iter().chain(extra) {
+        if let Some(value) = std::env::var_os(name) { command.env(name, value); }
+    }
+}
+
 pub(super) fn isolated_git() -> Command {
     let mut command = Command::new("git");
     command.env_clear();
