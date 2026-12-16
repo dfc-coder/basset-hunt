@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::fs::File;
+use std::fs::Metadata;
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, mpsc::{self, Receiver, SyncSender}};
@@ -10,7 +10,7 @@ use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use walkdir::{DirEntry, WalkDir};
 
-use crate::{Analysis, Audit, Location, WorkerContext, analyze_document, archive, decode};
+use crate::{Analysis, Audit, Location, WorkerContext, analyze_document, archive, confine, decode};
 
 pub fn bounded(input: impl Read, limit: u64) -> Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
@@ -32,12 +32,12 @@ pub fn files<W: Write>(root: &Path, audit: &mut Audit<W>, threads: usize) -> Res
     let counts = WalkCounts::default();
     let mut walker = walk_entries(root, &counts);
     if threads <= 1 {
-        process_sequential(&mut walker, &counts, audit)?;
+        process_sequential(&mut walker, root, &counts, audit)?;
         record_walk_counts(&counts, audit);
         return Ok(());
     }
 
-    process_parallel(&mut walker, &counts, audit, threads)?;
+    process_parallel(&mut walker, root, &counts, audit, threads)?;
     record_walk_counts(&counts, audit);
     Ok(())
 }
@@ -53,7 +53,11 @@ struct WalkCounts {
 }
 
 struct FileJob {
-    path: PathBuf,
+    /// Directory the scan was authorized on, and this file's path below it.
+    base: PathBuf,
+    relative: PathBuf,
+    /// Metadata taken when the file was classified; the opened file must be the same one.
+    metadata: Metadata,
     display: String,
     size: u64,
 }
@@ -81,7 +85,7 @@ fn walk_entries<'a>(root: &'a Path, counts: &'a WalkCounts) -> impl Iterator<Ite
     })
 }
 
-fn next_file<I>(walker: &mut I, counts: &WalkCounts) -> Result<Option<FileJob>>
+fn next_file<I>(walker: &mut I, root: &Path, counts: &WalkCounts) -> Result<Option<FileJob>>
 where
     I: Iterator<Item = walkdir::Result<DirEntry>>,
 {
@@ -100,8 +104,16 @@ where
             counts.generated.set(counts.generated.get() + 1);
             continue;
         }
-        let size = entry.metadata()?.len();
-        return Ok(Some(FileJob { path: entry.into_path(), display, size }));
+        let metadata = entry.metadata()?;
+        // A single file is opened from its parent directory, by its own name.
+        let (base, relative) = match entry.path().strip_prefix(root) {
+            Ok(relative) if !relative.as_os_str().is_empty() => (root.to_path_buf(), relative.to_path_buf()),
+            _ => {
+                let parent = root.parent().filter(|parent| !parent.as_os_str().is_empty());
+                (parent.unwrap_or(Path::new(".")).to_path_buf(), PathBuf::from(root.file_name().context("input has no file name")?))
+            }
+        };
+        return Ok(Some(FileJob { base, relative, size: metadata.len(), metadata, display }));
     }
 }
 
@@ -115,12 +127,12 @@ fn record_walk_counts<W: Write>(counts: &WalkCounts, audit: &mut Audit<W>) {
 /// Reported when a file cannot be opened or read; the scan continues and ends incomplete.
 const UNREADABLE: &str = "file could not be read";
 
-fn process_sequential<I, W>(walker: &mut I, counts: &WalkCounts, audit: &mut Audit<W>) -> Result<()>
+fn process_sequential<I, W>(walker: &mut I, root: &Path, counts: &WalkCounts, audit: &mut Audit<W>) -> Result<()>
 where
     I: Iterator<Item = walkdir::Result<DirEntry>>,
     W: Write,
 {
-    while let Some(job) = next_file(walker, counts)? {
+    while let Some(job) = next_file(walker, root, counts)? {
         process_file_sequential(job, audit)?;
     }
     Ok(())
@@ -131,7 +143,12 @@ fn process_file_sequential<W: Write>(job: FileJob, audit: &mut Audit<W>) -> Resu
     if job.size > audit.limit {
         return audit.skip(&loc, "file exceeds --max-bytes");
     }
-    match File::open(&job.path).map_err(anyhow::Error::from).and_then(|file| bounded(file, audit.limit)) {
+    let file = match confine::open_file(&job.base, &job.relative, &job.metadata) {
+        Ok(file) => file,
+        Err(confine::Failure::Escaped) => return audit.skip(&loc, confine::ESCAPED),
+        Err(confine::Failure::Unreadable) => return audit.skip(&loc, UNREADABLE),
+    };
+    match bounded(file, audit.limit) {
         Ok(Some(bytes)) => audit.document(loc, &bytes),
         Ok(None) => audit.skip(&loc, "document exceeds --max-bytes"),
         Err(_) => audit.skip(&loc, UNREADABLE),
@@ -142,7 +159,11 @@ fn analyze_file(job: &FileJob, context: &WorkerContext) -> Result<FileOutput> {
     if job.size > context.max_bytes {
         return Ok(FileOutput::Skipped("file exceeds --max-bytes"));
     }
-    let file = File::open(&job.path).context("opening input file")?;
+    let file = match confine::open_file(&job.base, &job.relative, &job.metadata) {
+        Ok(file) => file,
+        Err(confine::Failure::Escaped) => return Ok(FileOutput::Skipped(confine::ESCAPED)),
+        Err(confine::Failure::Unreadable) => anyhow::bail!("opening input file"),
+    };
     let Some(bytes) = bounded(file, context.max_bytes)? else {
         return Ok(FileOutput::Skipped("document exceeds --max-bytes"));
     };
@@ -221,6 +242,7 @@ fn receive_and_emit<W: Write>(
 
 fn process_parallel<I, W>(
     walker: &mut I,
+    root: &Path,
     counts: &WalkCounts,
     audit: &mut Audit<W>,
     threads: usize,
@@ -249,7 +271,7 @@ where
         drop(results_tx);
         if workers == 0 {
             drop(jobs_tx);
-            return process_sequential(walker, counts, audit);
+            return process_sequential(walker, root, counts, audit);
         }
 
         let mut jobs_tx = Some(jobs_tx);
@@ -267,7 +289,7 @@ where
             let job = if exhausted || walk_error.is_some() {
                 None
             } else {
-                match next_file(walker, counts) {
+                match next_file(walker, root, counts) {
                     Ok(Some(job)) => Some(job),
                     Ok(None) => { exhausted = true; None }
                     Err(error) => { walk_error = Some(error); None }

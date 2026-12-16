@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::{Component, Path};
 use std::process::Stdio;
@@ -8,7 +8,7 @@ use std::thread;
 
 use anyhow::{Context, Result, ensure};
 
-use crate::{Analysis, Audit, Location, WorkerContext, analyze_document, archive, decode, git, inputs, report};
+use crate::{Analysis, Audit, Location, WorkerContext, analyze_document, archive, confine, decode, git, inputs, report};
 
 pub(crate) fn scan<W: std::io::Write>(repo: &Path, audit: &mut Audit<W>, threads: usize) -> Result<()> {
     let root = fs::canonicalize(repo).context("resolving repository path")?;
@@ -615,6 +615,10 @@ fn scan_disk_content<W: std::io::Write>(
             audit.disk_incomplete = true;
             audit.skip(&location, "file exceeds --max-bytes")
         }
+        DiskContent::Unverifiable => {
+            audit.disk_incomplete = true;
+            audit.skip(&location, confine::ESCAPED)
+        }
         DiskContent::Skipped(reason) => {
             audit.note_not_read(reason, 1);
             Ok(())
@@ -685,21 +689,16 @@ fn read_disk(root: &Path, path: &str, tracked: bool, limit: u64) -> Result<DiskC
     if metadata.len() > limit {
         return Ok(DiskContent::TooLarge);
     }
-    match inputs::bounded(open_worktree_file(&file)?, limit)? {
+    // Open one component at a time, so a link swapped in after Git listed the file cannot lead the read out of the worktree.
+    let file = match confine::open_file(root, Path::new(path), &metadata) {
+        Ok(file) => file,
+        Err(confine::Failure::Escaped) => return Ok(DiskContent::Unverifiable),
+        Err(confine::Failure::Unreadable) => anyhow::bail!("opening worktree file"),
+    };
+    match inputs::bounded(file, limit)? {
         Some(bytes) => Ok(DiskContent::Bytes(ScannedBytes { bytes, analysis: None })),
         None => Ok(DiskContent::TooLarge),
     }
-}
-
-fn open_worktree_file(path: &Path) -> Result<File> {
-    let mut options = OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY);
-    }
-    options.open(path).context("opening worktree file")
 }
 
 struct ScannedBytes {
@@ -710,6 +709,8 @@ struct ScannedBytes {
 enum DiskContent {
     Bytes(ScannedBytes),
     TooLarge,
+    /// Could not be opened inside the worktree: not read, and the disk scope is incomplete.
+    Unverifiable,
     Skipped(&'static str),
 }
 enum StagedContent {

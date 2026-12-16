@@ -516,6 +516,10 @@ The scan reads the manifest, configuration (including environment variables and 
 
 Basset buffers one layer file at a time, up to `--max-bytes` (8 MiB by default), in addition to its normal archive and decode buffers. The expanded image has a separate `--max-image-bytes` cap (4 GiB by default) and a cap of 200,000 entries. An oversized file, a limit reached, or a partial export makes the scan `INCOMPLETE` (exit 2) without discarding earlier findings.
 
+### Staying inside the scanned folder
+
+`fs` and the disk part of `audit` open each file from the scanned folder, one path component at a time, without following links. If a folder is replaced by a link after the file list was built, or the file that opens is not the one that was listed (or is not a regular file), Basset does not read it: it reports `file left the scan root or changed before it was read`, marks the coverage INCOMPLETE, keeps the other results and exits 2. On Linux and macOS this uses `openat` with `O_NOFOLLOW` and compares the device and inode. On Windows each component is checked for a link or reparse point before and after opening, which is a narrower guarantee against a concurrent swap. Links that were already there are not followed and are counted as `symbolic link` under "Not read", as before.
+
 ### Limiting scan time with `--scan-timeout`
 
 `--scan-timeout SECONDS` (1 to 31536000) sets one clock for the whole scan, from just before the first input is read to the end of the processing. It is not restarted per file or per child. It works with `fs`, `audit`, `staged`, `git`, `git-range`, `git-url` and `image`; with `stdin`, `records`, `s3`, `slack`, `jira`, `confluence`, `--verify` or any other command it exits 2 before doing anything, because those calls are not supervised.

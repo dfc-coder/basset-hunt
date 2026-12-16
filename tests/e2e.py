@@ -1421,6 +1421,35 @@ def prune_baseline() -> None:
         assert len(json.loads(base.read_text())["entries"]) == 1
 
 
+def local_confinement() -> None:
+    """A directory swapped for a link after Git listed its files is not followed out of the worktree."""
+    other = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        repo = root / "repo"
+        (repo / "inner").mkdir(parents=True)
+        init_repo(repo)
+        (repo / "top.env").write_text(f"TOKEN={TOKEN}\n")
+        (repo / "inner" / "a.env").write_text("TOKEN=placeholder\n")
+        git(repo, "add", "top.env", "inner/a.env")
+        git(repo, "-c", "user.name=Test", "-c", "user.email=test@invalid.local", "commit", "-qm", "fixture")
+        outside = root / "outside"
+        outside.mkdir()
+        (outside / "a.env").write_text(f"TOKEN={other}\n")
+        shutil.rmtree(repo / "inner")
+        try:
+            os.symlink(outside, repo / "inner", target_is_directory=True)
+        except OSError:
+            return  # no permission to create links on this machine
+        for threads in ("1", "4"):
+            run = subprocess.run([BIN, "audit", str(repo), "--format", "text", "--threads", threads],
+                                 text=True, capture_output=True, env=ENV)
+            assert run.returncode == 2, (run.returncode, run.stderr)
+            assert TOKEN not in run.stdout + run.stderr and other not in run.stdout + run.stderr
+            assert "top.env" in run.stdout and "inner/a.env" not in run.stdout.split("Where", 1)[-1], run.stdout
+            assert "INCOMPLETE" in run.stdout, run.stdout
+
+
 def git_aware_local_audit() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp) / "repo"
@@ -1624,6 +1653,7 @@ def main() -> None:
     format_option()
     coverage_scope()
     git_aware_local_audit()
+    local_confinement()
     baseline_in_text()
     prune_baseline()
     user_allowlist()

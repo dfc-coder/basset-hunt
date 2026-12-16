@@ -2,6 +2,7 @@ mod archive;
 mod audit;
 mod baseline;
 mod config;
+mod confine;
 mod deadline;
 mod decode;
 mod detect;
