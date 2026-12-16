@@ -1,20 +1,20 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 use std::process::Stdio;
-use std::sync::mpsc;
+use std::sync::{Arc, Mutex, mpsc::{self, Receiver, SyncSender}};
 use std::thread;
 
 use anyhow::{Context, Result, ensure};
 
-use crate::{Audit, Location, git, inputs, report};
+use crate::{Analysis, Audit, Location, WorkerContext, analyze_document, archive, decode, git, inputs, report};
 
-pub(crate) fn scan<W: std::io::Write>(repo: &Path, audit: &mut Audit<W>, _threads: usize) -> Result<()> {
+pub(crate) fn scan<W: std::io::Write>(repo: &Path, audit: &mut Audit<W>, threads: usize) -> Result<()> {
     let root = fs::canonicalize(repo).context("resolving repository path")?;
     ensure!(root.is_dir(), "audit requires a local Git worktree");
 
-    if scan_worktree_scopes(&root, audit).is_err() {
+    if scan_worktree_scopes(&root, audit, threads).is_err() {
         audit.disk_incomplete = true;
         audit.staged_incomplete = true;
         let location = Location {
@@ -93,7 +93,7 @@ pub(crate) fn scan<W: std::io::Write>(repo: &Path, audit: &mut Audit<W>, _thread
     Ok(())
 }
 
-fn scan_worktree_scopes<W: std::io::Write>(root: &Path, audit: &mut Audit<W>) -> Result<()> {
+fn scan_worktree_scopes<W: std::io::Write>(root: &Path, audit: &mut Audit<W>, threads: usize) -> Result<()> {
     let mut ignored = report::Skip::default();
     paths(
         &root,
@@ -176,19 +176,297 @@ fn scan_worktree_scopes<W: std::io::Write>(root: &Path, audit: &mut Audit<W>) ->
         tracked_ignored.count,
         examples(&tracked_ignored)
     ));
-    scan_inputs(&root, candidates, staged, audit)
+    scan_inputs(&root, candidates, staged, audit, threads)
 }
 
+struct AuditJob {
+    sequence: usize,
+    path: String,
+    tracked: bool,
+    disk: bool,
+    oid: Option<String>,
+}
+
+struct AuditResult {
+    sequence: usize,
+    path: String,
+    oid: Option<String>,
+    disk: Option<Result<DiskContent>>,
+    staged: Option<Result<StagedContent>>,
+}
+
+const MAX_AUDIT_IN_FLIGHT_BYTES: u64 = 64 * 1024 * 1024;
+
 fn scan_inputs<W: std::io::Write>(
+    root: &Path,
+    candidates: BTreeMap<String, bool>,
+    staged: BTreeMap<String, String>,
+    audit: &mut Audit<W>,
+    threads: usize,
+) -> Result<()> {
+    if threads <= 1 {
+        return scan_inputs_sequential(root, candidates, staged, audit);
+    }
+    scan_inputs_parallel(root, candidates, staged, audit, threads)
+}
+
+fn analyze_bytes(bytes: &[u8], path: &str, context: &WorkerContext) -> Result<Option<Analysis>> {
+    if context.max_archive_depth > 0 && archive::detect(bytes).is_some() {
+        return Ok(None);
+    }
+    let mut decode_bytes_left = decode::MAX_DECODED_BYTES;
+    analyze_document(
+        &context.engine, path, bytes, None, context.max_decode_depth,
+        &mut decode_bytes_left, &context.safelist_rule_ids,
+    ).map(Some)
+}
+
+fn analyze_disk_content(content: DiskContent, path: &str, context: &WorkerContext) -> Result<DiskContent> {
+    match content {
+        DiskContent::Bytes(mut content) => {
+            content.analysis = analyze_bytes(&content.bytes, path, context)?;
+            Ok(DiskContent::Bytes(content))
+        }
+        other => Ok(other),
+    }
+}
+
+fn analyze_staged_content(content: StagedContent, path: &str, context: &WorkerContext) -> Result<StagedContent> {
+    match content {
+        StagedContent::Bytes(mut content) => {
+            content.analysis = analyze_bytes(&content.bytes, path, context)?;
+            Ok(StagedContent::Bytes(content))
+        }
+        other => Ok(other),
+    }
+}
+
+fn process_audit_job(
+    root: &Path,
+    job: AuditJob,
+    staged_reader: Option<&Mutex<git::StagedBlobReader>>,
+    context: &WorkerContext,
+) -> AuditResult {
+    let mut disk = job.disk.then(|| read_disk(root, &job.path, job.tracked, context.max_bytes));
+    let mut staged = job.oid.as_ref().map(|oid| {
+        let Some(reader) = staged_reader else {
+            return Err(anyhow::anyhow!("staged blob reader unavailable"));
+        };
+        let bytes = reader.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+            .read(oid, context.max_bytes)?;
+        Ok(bytes.map_or(StagedContent::TooLarge, |bytes| {
+            StagedContent::Bytes(ScannedBytes { bytes, analysis: None })
+        }))
+    });
+    let same = matches!(
+        (&disk, &staged),
+        (Some(Ok(DiskContent::Bytes(disk))), Some(Ok(StagedContent::Bytes(staged))))
+            if disk.bytes == staged.bytes
+    );
+    if same {
+        let analysis = match disk.as_ref() {
+            Some(Ok(DiskContent::Bytes(content))) => analyze_bytes(&content.bytes, &job.path, context),
+            _ => unreachable!("equal disk and staged content must be present"),
+        };
+        match analysis {
+            Ok(analysis) => {
+                if let Some(Ok(DiskContent::Bytes(content))) = &mut disk {
+                    content.analysis = analysis;
+                }
+            }
+            Err(error) => {
+                disk = Some(Err(error));
+                staged = Some(Err(anyhow::anyhow!("shared worktree/index analysis failed")));
+            }
+        }
+    } else {
+        disk = disk.map(|content| content.and_then(|content| analyze_disk_content(content, &job.path, context)));
+        staged = staged.map(|content| content.and_then(|content| analyze_staged_content(content, &job.path, context)));
+    }
+    AuditResult { sequence: job.sequence, path: job.path, oid: job.oid, disk, staged }
+}
+
+fn audit_worker_loop(
+    jobs: Arc<Mutex<Receiver<AuditJob>>>,
+    results: SyncSender<AuditResult>,
+    root: &Path,
+    staged_reader: Option<Arc<Mutex<git::StagedBlobReader>>>,
+    context: &WorkerContext,
+) {
+    loop {
+        let received = jobs.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).recv();
+        let Ok(job) = received else { return; };
+        let sequence = job.sequence;
+        let path = job.path.clone();
+        let oid = job.oid.clone();
+        let disk_requested = job.disk;
+        let staged_requested = job.oid.is_some();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            process_audit_job(root, job, staged_reader.as_deref(), context)
+        }));
+        let result = match result {
+            Ok(result) => result,
+            Err(_) => AuditResult {
+                sequence,
+                path,
+                oid,
+                disk: disk_requested.then(|| Err(anyhow::anyhow!("audit worker panicked"))),
+                staged: staged_requested.then(|| Err(anyhow::anyhow!("audit worker panicked"))),
+            },
+        };
+        if results.send(result).is_err() { return; }
+    }
+}
+
+fn receive_audit_result<W: std::io::Write>(
+    results: &Receiver<AuditResult>,
+    pending: &mut BTreeMap<usize, AuditResult>,
+    sizes: &mut BTreeMap<usize, u64>,
+    next: &mut usize,
+    received: &mut usize,
+    pending_bytes: &mut u64,
+    audit: &mut Audit<W>,
+) -> Result<()> {
+    let result = results.recv().context("audit worker results closed unexpectedly")?;
+    *received += 1;
+    pending.insert(result.sequence, result);
+    while let Some(result) = pending.remove(next) {
+        let size = sizes.remove(next).context("missing in-flight audit size")?;
+        *pending_bytes = (*pending_bytes).checked_sub(size).context("invalid audit in-flight byte count")?;
+        scan_pair(&result.path, result.oid.as_deref(), result.disk, result.staged, audit)?;
+        *next += 1;
+    }
+    Ok(())
+}
+
+fn scan_inputs_parallel<W: std::io::Write>(
+    root: &Path,
+    candidates: BTreeMap<String, bool>,
+    mut staged: BTreeMap<String, String>,
+    audit: &mut Audit<W>,
+    threads: usize,
+) -> Result<()> {
+    let staged_reader = if staged.is_empty() {
+        None
+    } else {
+        match git::StagedBlobReader::open(root) {
+            Ok(reader) => Some(Arc::new(Mutex::new(reader))),
+            Err(_) => {
+                staged_unavailable(audit)?;
+                staged.clear();
+                None
+            }
+        }
+    };
+    let context = audit.worker_context();
+    let mut fallback_candidates = Some(candidates);
+    let window = 4 * threads;
+    let result = thread::scope(|scope| -> Result<bool> {
+        let (jobs_tx, jobs_rx) = mpsc::sync_channel::<AuditJob>(window);
+        let (results_tx, results_rx) = mpsc::sync_channel::<AuditResult>(window);
+        let jobs_rx = Arc::new(Mutex::new(jobs_rx));
+        let mut workers = 0;
+        for index in 0..threads {
+            let jobs_rx = Arc::clone(&jobs_rx);
+            let results_tx = results_tx.clone();
+            let root = root.to_owned();
+            let reader = staged_reader.clone();
+            let context = &context;
+            if thread::Builder::new().name(format!("basset-audit-{index}")).spawn_scoped(scope, move || {
+                audit_worker_loop(jobs_rx, results_tx, &root, reader, context);
+            }).is_ok() {
+                workers += 1;
+            }
+        }
+        drop(results_tx);
+        if workers == 0 {
+            drop(jobs_tx);
+            return Ok(false);
+        }
+
+        let window = 4 * workers;
+        let mut candidates = fallback_candidates.take().context("candidate list unavailable")?.into_iter();
+        let mut jobs_tx = Some(jobs_tx);
+        let mut pending = BTreeMap::new();
+        let mut sizes = BTreeMap::new();
+        let mut pending_bytes = 0u64;
+        let mut next = 0usize;
+        let mut sent = 0usize;
+        let mut received = 0usize;
+        let mut failure = None;
+
+        'dispatch: loop {
+            let job = loop {
+                let Some((path, tracked)) = candidates.next() else { break None; };
+                let disk = tracked || !inputs::is_generated_path(Path::new(&path));
+                if !disk { audit.note_not_read("generated item", 1); }
+                let oid = staged.remove(&path);
+                if disk || oid.is_some() {
+                    break Some(AuditJob { sequence: sent, path, tracked, disk, oid });
+                }
+            };
+            let Some(job) = job else { break; };
+            let sources = u64::from(job.disk) + u64::from(job.oid.is_some());
+            let reserve = sources.saturating_mul(context.max_bytes.saturating_add(
+                if context.max_decode_depth > 0 { decode::MAX_DECODED_BYTES as u64 } else { 0 },
+            ));
+            while sent - next >= window
+                || (pending_bytes > 0 && pending_bytes.saturating_add(reserve) > MAX_AUDIT_IN_FLIGHT_BYTES)
+            {
+                if let Err(error) = receive_audit_result(&results_rx, &mut pending, &mut sizes,
+                    &mut next, &mut received, &mut pending_bytes, audit) {
+                    failure = Some(error);
+                    break;
+                }
+            }
+            if failure.is_some() { break 'dispatch; }
+            let Some(sender) = jobs_tx.as_ref() else {
+                failure = Some(anyhow::anyhow!("audit worker input channel closed unexpectedly"));
+                break;
+            };
+            if sender.send(job).is_err() {
+                failure = Some(anyhow::anyhow!("audit worker input channel closed unexpectedly"));
+                break;
+            }
+            sizes.insert(sent, reserve);
+            pending_bytes = pending_bytes.saturating_add(reserve);
+            sent += 1;
+        }
+
+        drop(jobs_tx.take());
+        while received < sent && failure.is_none() {
+            if let Err(error) = receive_audit_result(&results_rx, &mut pending, &mut sizes,
+                &mut next, &mut received, &mut pending_bytes, audit) {
+                failure = Some(error);
+            }
+        }
+        if let Some(error) = failure {
+            while received < sent {
+                if results_rx.recv().is_err() { break; }
+                received += 1;
+            }
+            return Err(error);
+        }
+        Ok(true)
+    })?;
+    if !result {
+        drop(staged_reader);
+        return scan_inputs_sequential(
+            root,
+            fallback_candidates.take().context("candidate list unavailable")?,
+            staged,
+            audit,
+        );
+    }
+    Ok(())
+}
+
+fn scan_inputs_sequential<W: std::io::Write>(
     root: &Path,
     candidates: BTreeMap<String, bool>,
     mut staged: BTreeMap<String, String>,
     audit: &mut Audit<W>,
 ) -> Result<()> {
-    let (disk_jobs_tx, disk_jobs_rx) = mpsc::sync_channel::<(String, bool)>(1);
-    let (staged_jobs_tx, staged_jobs_rx) = mpsc::sync_channel::<(String, String)>(1);
-    let (disk_results_tx, disk_results_rx) = mpsc::sync_channel(1);
-    let (staged_results_tx, staged_results_rx) = mpsc::sync_channel(1);
     let mut staged_reader = if staged.is_empty() {
         None
     } else {
@@ -201,79 +479,23 @@ fn scan_inputs<W: std::io::Write>(
             }
         }
     };
-    let limit = audit.limit;
-
-    let result = thread::scope(|scope| {
-        let disk_root = root.to_owned();
-        let disk_worker = scope.spawn(move || {
-            while let Ok((path, tracked)) = disk_jobs_rx.recv() {
-                let value = read_disk(&disk_root, &path, tracked, limit);
-                if disk_results_tx.send((path, value)).is_err() {
-                    break;
-                }
-            }
+    for (path, tracked) in candidates {
+        let disk = if tracked || !inputs::is_generated_path(Path::new(&path)) {
+            Some(read_disk(root, &path, tracked, audit.limit))
+        } else {
+            audit.note_not_read("generated item", 1);
+            None
+        };
+        let oid = staged.remove(&path);
+        let staged_value = oid.as_deref().map(|oid| {
+            staged_reader.as_mut().context("staged reader unavailable")?.read(oid, audit.limit)
+                .map(|bytes| bytes.map_or(StagedContent::TooLarge, |bytes| {
+                    StagedContent::Bytes(ScannedBytes { bytes, analysis: None })
+                }))
         });
-        let staged_worker = scope.spawn(move || {
-            while let Ok((path, oid)) = staged_jobs_rx.recv() {
-                let Some(reader) = staged_reader.as_mut() else {
-                    break;
-                };
-                let value = reader
-                    .read(&oid, limit)
-                    .map(|bytes| bytes.map_or(StagedContent::TooLarge, StagedContent::Bytes));
-                if staged_results_tx.send((path, value)).is_err() {
-                    break;
-                }
-            }
-        });
-
-        let run = (|| {
-            for (path, tracked) in candidates {
-                let relative = PathBuf::from(&path);
-                let disk = if tracked || !inputs::is_generated_path(&relative) {
-                    disk_jobs_tx
-                        .send((path.clone(), tracked))
-                        .context("worktree reader stopped")?;
-                    true
-                } else {
-                    audit.note_not_read("generated item", 1);
-                    false
-                };
-                let oid = staged.get(&path).cloned();
-                if let Some(oid) = &oid {
-                    staged_jobs_tx
-                        .send((path.clone(), oid.clone()))
-                        .context("index reader stopped")?;
-                }
-
-                let disk_value = if disk {
-                    Some(disk_results_rx.recv().context("worktree reader stopped")?.1)
-                } else {
-                    None
-                };
-                let staged_value = if oid.is_some() {
-                    Some(staged_results_rx.recv().context("index reader stopped")?.1)
-                } else {
-                    None
-                };
-                scan_pair(&path, oid.as_deref(), disk_value, staged_value, audit)?;
-            }
-            Ok(())
-        })();
-
-        drop(disk_jobs_tx);
-        drop(staged_jobs_tx);
-        drop(disk_results_rx);
-        drop(staged_results_rx);
-        disk_worker
-            .join()
-            .map_err(|_| anyhow::anyhow!("worktree reader panicked"))?;
-        staged_worker
-            .join()
-            .map_err(|_| anyhow::anyhow!("index reader panicked"))?;
-        run
-    });
-    result
+        scan_pair(&path, oid.as_deref(), disk, staged_value, audit)?;
+    }
+    Ok(())
 }
 
 fn scan_pair<W: std::io::Write>(
@@ -293,15 +515,15 @@ fn scan_pair<W: std::io::Write>(
         .as_ref()
         .err()
         .map(|error| anyhow::anyhow!("{error:#}"));
-    let disk = disk.ok().flatten();
+    let mut disk = disk.ok().flatten();
     let staged = staged.ok().flatten();
 
     if let (
         Some(DiskContent::Bytes(disk_bytes)),
         Some(StagedContent::Bytes(staged_bytes)),
         Some(oid),
-    ) = (&disk, &staged, oid)
-        && disk_bytes == staged_bytes
+    ) = (&mut disk, &staged, oid)
+        && disk_bytes.bytes == staged_bytes.bytes
     {
         let location = Location {
             source: "worktree",
@@ -347,7 +569,7 @@ fn scan_disk_content<W: std::io::Write>(
         blob: None,
     };
     match content {
-        DiskContent::Bytes(bytes) => scan_bytes(location, &bytes, "disk", audit),
+        DiskContent::Bytes(mut bytes) => scan_bytes(location, &mut bytes, "disk", audit),
         DiskContent::TooLarge => {
             audit.disk_incomplete = true;
             audit.skip(&location, "file exceeds --max-bytes")
@@ -372,7 +594,7 @@ fn scan_staged_content<W: std::io::Write>(
         blob: Some(oid),
     };
     match content {
-        StagedContent::Bytes(bytes) => scan_bytes(location, &bytes, "staged", audit),
+        StagedContent::Bytes(mut bytes) => scan_bytes(location, &mut bytes, "staged", audit),
         StagedContent::TooLarge => {
             audit.staged_incomplete = true;
             audit.skip(&location, "Git blob exceeds --max-bytes")
@@ -382,13 +604,16 @@ fn scan_staged_content<W: std::io::Write>(
 
 fn scan_bytes<W: std::io::Write>(
     location: Location<'_>,
-    bytes: &[u8],
+    content: &mut ScannedBytes,
     scope: &'static str,
     audit: &mut Audit<W>,
 ) -> Result<()> {
     audit.scope = Some(scope);
     let incomplete = audit.incomplete;
-    let result = audit.document(location, bytes);
+    let result = match content.analysis.take() {
+        Some(analysis) => audit.emit_worker_analysis(&location, Some(&content.bytes), analysis),
+        None => audit.document(location, &content.bytes),
+    };
     if audit.incomplete > incomplete {
         if scope.contains("disk") {
             audit.disk_incomplete = true;
@@ -420,7 +645,7 @@ fn read_disk(root: &Path, path: &str, tracked: bool, limit: u64) -> Result<DiskC
         return Ok(DiskContent::TooLarge);
     }
     match inputs::bounded(open_worktree_file(&file)?, limit)? {
-        Some(bytes) => Ok(DiskContent::Bytes(bytes)),
+        Some(bytes) => Ok(DiskContent::Bytes(ScannedBytes { bytes, analysis: None })),
         None => Ok(DiskContent::TooLarge),
     }
 }
@@ -436,13 +661,18 @@ fn open_worktree_file(path: &Path) -> Result<File> {
     options.open(path).context("opening worktree file")
 }
 
+struct ScannedBytes {
+    bytes: Vec<u8>,
+    analysis: Option<Analysis>,
+}
+
 enum DiskContent {
-    Bytes(Vec<u8>),
+    Bytes(ScannedBytes),
     TooLarge,
     Skipped(&'static str),
 }
 enum StagedContent {
-    Bytes(Vec<u8>),
+    Bytes(ScannedBytes),
     TooLarge,
 }
 

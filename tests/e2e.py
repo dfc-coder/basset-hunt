@@ -1192,6 +1192,17 @@ def git_aware_local_audit() -> None:
         assert split.stdout.count("Scopes        disk, staged") == 1, split.stdout
         assert split.stdout.count("Scopes        disk\n") == 1, split.stdout
         assert "3 occurrences · 3 files" in split.stdout and "1 occurrence · 1 file" in split.stdout, split.stdout
+        single = subprocess.run(
+            [BIN, "audit", str(repo), "--format", "text", "--threads", "1"],
+            text=True, capture_output=True, env=ENV,
+        )
+        parallel = subprocess.run(
+            [BIN, "audit", str(repo), "--format", "text", "--threads", "4"],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert (single.returncode, single.stdout, single.stderr) == (
+            parallel.returncode, parallel.stdout, parallel.stderr
+        )
 
         historical = "ghp_" + "h" * 36
         (repo / ".env").write_text(f"TOKEN={historical}\n", encoding="utf-8")
