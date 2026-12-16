@@ -316,7 +316,7 @@ or in a comment that starts with the marker on the line above it:
 const SAMPLE_DATABASE_URL: &str = "<a reviewed sample connection URL>";
 ```
 
-- Only the finding on that line (or on the line below a comment that starts with the marker) is hidden. A marker at the end of a code line, such as `#define X ... // basset:ignore`, hides that line only, never the next one.
+- Only the finding on that line (or on the line below a comment that starts with the marker) is hidden. A marker at the end of a code line, such as `#define X ... // basset:ignore`, hides that line only, never the next one. The same holds for a closed block comment followed by code, such as `/* basset:ignore */ x = 1;`.
 - Hidden findings are counted: the text report adds `N occurrences hidden by inline ignore` and the JSON summary on stderr adds `inline_ignored`. Neither appears without the option.
 - It works with the local and remote scan commands and is refused (exit 2) with `git-range`, the pull-request gate, because the author of a change controls the marker. Do not enable it in automated gates that scan content you do not control.
 

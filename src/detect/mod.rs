@@ -392,16 +392,25 @@ fn marker_on_or_above(input: &[u8], line: &RangeInclusive<usize>) -> bool {
     if contains(&input[*line.start()..*line.end()]) {
         return true;
     }
-    // The line above counts only when its comment starts with the marker, so a code line that
-    // ends in a marker (`#define X ... // basset:ignore`) cannot hide the line below it.
+    // The line above counts only when its comment starts with the marker and holds nothing else,
+    // so a code line that ends in a marker (`#define X ... // basset:ignore`) or follows a closed
+    // block comment (`/* basset:ignore */ x = 1;`) cannot hide the line below it.
+    const COMMENTS: [(&[u8], &[u8]); 8] = [
+        (b"//", b""), (b"#", b""), (b"--", b""), (b";", b""), (b"%", b""),
+        (b"/*", b"*/"), (b"*", b"*/"), (b"<!--", b"-->"),
+    ];
     *line.start() > 0 && {
         let above = &input[*line_at(input, line.start() - 1).start()..line.start() - 1];
         let text = above.trim_ascii_start();
-        [&b"//"[..], b"#", b"--", b"/*", b"*", b"<!--", b";", b"%"].iter().any(|comment| {
-            text.strip_prefix(*comment).is_some_and(|rest| {
+        COMMENTS.iter().any(|&(open, close)| {
+            text.strip_prefix(open).is_some_and(|rest| {
                 let rest = rest.trim_ascii_start();
                 let rest = rest.strip_prefix(b"/").unwrap_or(rest).trim_ascii_start();
-                rest.starts_with(IGNORE_MARKER)
+                let Some(rest) = rest.strip_prefix(IGNORE_MARKER) else { return false };
+                // A closed block comment must end the line; an unclosed one continues below.
+                close.is_empty()
+                    || rest.windows(close.len()).position(|w| w == close)
+                        .is_none_or(|at| rest[at + close.len()..].trim_ascii().is_empty())
             })
         })
     }
