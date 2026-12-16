@@ -76,6 +76,9 @@ struct Cli {
     /// Maximum nested archive levels to open (0 disables archive scanning).
     #[arg(long, global = true, default_value_t = 3)]
     max_archive_depth: u32,
+    /// Hide findings that match entries of a TOML allowlist you own. Needs a scan command.
+    #[arg(long, global = true, value_name = "FILE")]
+    allowlist: Option<PathBuf>,
     /// Add validated detection rules from a TOML file to the bundled catalog.
     #[arg(long, global = true, value_name = "FILE")]
     rules: Option<PathBuf>,
@@ -662,21 +665,23 @@ fn example(loc: &Location<'_>) -> String {
 const MAX_RULES_FILE_BYTES: u64 = 8 * 1024 * 1024;
 
 fn read_rules_file(path: &Path) -> Result<String> {
-    let metadata = std::fs::metadata(path)
-        .with_context(|| format!("checking custom rules file {:?}", path))?;
-    ensure!(metadata.is_file(), "--rules must refer to a regular file");
+    read_text_file(path, "--rules", "custom rules file")
+}
+
+fn read_allowlist_file(path: &Path) -> Result<String> {
+    read_text_file(path, "--allowlist", "allowlist file")
+}
+
+fn read_text_file(path: &Path, flag: &str, label: &str) -> Result<String> {
+    let metadata = std::fs::metadata(path).with_context(|| format!("checking {label} {path:?}"))?;
+    ensure!(metadata.is_file(), "{flag} must refer to a regular file");
     let mut reader = std::fs::File::open(path)
-        .with_context(|| format!("opening custom rules file {:?}", path))?
+        .with_context(|| format!("opening {label} {path:?}"))?
         .take(MAX_RULES_FILE_BYTES + 1);
     let mut bytes = Vec::new();
-    reader
-        .read_to_end(&mut bytes)
-        .with_context(|| format!("reading custom rules file {:?}", path))?;
-    ensure!(
-        bytes.len() <= MAX_RULES_FILE_BYTES as usize,
-        "custom rules file exceeds 8 MiB"
-    );
-    String::from_utf8(bytes).context("custom rules file must be UTF-8")
+    reader.read_to_end(&mut bytes).with_context(|| format!("reading {label} {path:?}"))?;
+    ensure!(bytes.len() <= MAX_RULES_FILE_BYTES as usize, "{label} exceeds 8 MiB");
+    String::from_utf8(bytes).with_context(|| format!("{label} must be UTF-8"))
 }
 
 fn preflight_failure<T>(error: anyhow::Error, sarif_output: bool) -> Result<T> {
@@ -747,8 +752,8 @@ fn run() -> Result<u8> {
     let cli = Cli::from_arg_matches(&matches)?;
     check_audit_options(&cli)?;
     if matches!(cli.command, Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }) {
-        const SCAN_OPTIONS: [&str; 15] = [
-            "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
+        const SCAN_OPTIONS: [&str; 16] = [
+            "allowlist", "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
             "only_verified", "verify", "blast_radius", "max_bytes", "max_decode_depth", "max_archive_depth",
             "rules", "confidence", "format", "output",
         ];
@@ -785,6 +790,9 @@ fn run() -> Result<u8> {
     {
         return preflight_failure(anyhow::anyhow!("baseline options require a scan source"), sarif_output);
     }
+    if cli.allowlist.is_some() && matches!(cli.command, Source::Fingerprint | Source::Rules { .. }) {
+        return preflight_failure(anyhow::anyhow!("--allowlist requires a scan command"), sarif_output);
+    }
     if cli.rules.is_some() && matches!(cli.command, Source::Fingerprint) {
         return preflight_failure(anyhow::anyhow!("--rules requires a scan or rules command"), sarif_output);
     }
@@ -811,7 +819,15 @@ fn run() -> Result<u8> {
         Ok(rules) => rules,
         Err(error) => return preflight_failure(error, sarif_output),
     };
-    let (engine, catalog_rules) = match Detector::from_bundled(custom.as_deref(), minimum) {
+    let user_allowlist = match cli.allowlist.as_deref().map(read_allowlist_file).transpose() {
+        Ok(text) => text,
+        Err(error) => return preflight_failure(error, sarif_output),
+    };
+    let (engine, catalog_rules) = match Detector::from_bundled(custom.as_deref(), minimum)
+        .and_then(|(engine, count)| match user_allowlist.as_deref() {
+            Some(text) => Ok((engine.with_user_allowlist(text)?, count)),
+            None => Ok((engine, count)),
+        }) {
         Ok((engine, count)) => (Arc::new(engine), count),
         Err(error) => return preflight_failure(error, sarif_output),
     };

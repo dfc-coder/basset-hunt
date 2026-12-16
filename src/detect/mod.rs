@@ -37,6 +37,8 @@ pub(crate) struct Finding<'a> {
 pub(crate) struct Detector {
     rules: Vec<Rule>,
     allowlists: [Vec<Allowlist>; 2],
+    /// Supplied with `--allowlist`; applies to every rule, whatever its origin.
+    user_allowlists: Vec<Allowlist>,
     keywords: Option<AhoCorasick>,
     keyword_rules: Vec<Vec<usize>>,
     fallback: RegexSet,
@@ -157,6 +159,7 @@ impl Detector {
         Ok(Self {
             rules,
             allowlists,
+            user_allowlists: Vec::new(),
             keywords,
             keyword_rules,
             fallback,
@@ -164,6 +167,11 @@ impl Detector {
             path_rules,
             keyed_rules,
         })
+    }
+
+    pub(crate) fn with_user_allowlist(mut self, text: &str) -> Result<Self> {
+        self.user_allowlists = rules::load_user(text).context("invalid --allowlist file")?;
+        Ok(self)
     }
 
     pub(crate) fn rule_count(&self) -> usize {
@@ -217,10 +225,14 @@ impl Detector {
                 .chain(&self.allowlists[rule.origin as usize])
                 .map(|list| (list, None))
                 .collect();
+            let mut user: Vec<_> = self.user_allowlists.iter().map(|list| (list, None)).collect();
             let mut allowed = |whole, secret, start| {
-                allowlists.iter_mut().any(|(list, line_cache)| {
-                    list.allows(path, bytes, &rule.id, whole, secret, start, line_cache)
-                })
+                allowlists
+                    .iter_mut()
+                    .chain(user.iter_mut())
+                    .any(|(list, line_cache)| {
+                        list.allows(path, bytes, &rule.id, whole, secret, start, line_cache)
+                    })
             };
             if let Some(pattern) = rule
                 .regex()

@@ -1116,6 +1116,37 @@ def auto_format() -> None:
         assert code == 1 and forced.startswith("{"), forced
 
 
+def user_allowlist() -> None:
+    """--allowlist hides only the findings an entry fully matches."""
+    other = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "a.txt").write_text(f"first={TOKEN}\nsecond={other}\n")
+        policy = root / "allow.toml"
+
+        def run(*args: str) -> subprocess.CompletedProcess:
+            result = subprocess.run([BIN, *args], text=True, capture_output=True, env=ENV)
+            assert TOKEN not in result.stdout + result.stderr and other not in result.stdout + result.stderr
+            return result
+
+        def reported(*extra: str) -> list[int]:
+            result = run("fs", str(root / "a.txt"), "--format", "jsonl", "--allowlist", str(policy), *extra)
+            return [json.loads(row)["line"] for row in result.stdout.splitlines()]
+
+        both = '(?:^|[/\\\\])a\\.txt$'
+        policy.write_text(f"[[allowlists]]\ntargetRules = ['github.pat']\npaths = ['{both}']\nregexes = ['^{TOKEN}$']\n")
+        assert reported() == [2]
+        policy.write_text(f"[[allowlists]]\npaths = ['{both}']\nregexes = ['^no-match$']\n")
+        assert reported() == [1, 2]
+        policy.write_text("[[allowlists]]\ntargetRules = ['github.pat']\n")
+        assert reported() == [1, 2]
+        for text in ("[[allowlists]]\nregexes = ['(']\n", "[[allowlists]]\npath = ['x']\n"):
+            policy.write_text(text)
+            bad = run("fs", str(root / "a.txt"), "--allowlist", str(policy))
+            assert bad.returncode == 2 and bad.stdout == "", bad.stderr
+        assert run("rules", "--allowlist", str(policy)).returncode == 2
+
+
 def baseline_in_text() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -1355,6 +1386,7 @@ def main() -> None:
     coverage_scope()
     git_aware_local_audit()
     baseline_in_text()
+    user_allowlist()
     text_format()
     html_output()
     html_cards()
