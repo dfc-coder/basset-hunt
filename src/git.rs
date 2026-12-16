@@ -29,7 +29,8 @@ impl Repository<'_> {
             crate::git_url::isolated_git()
         } else {
             let mut cmd = Command::new("git");
-            crate::git_url::minimal_env(&mut cmd, &["XDG_CONFIG_HOME"]);
+            // GIT_INDEX_FILE: a hook run by `git commit -a` or `commit <path>` is pointed at a temporary index.
+            crate::git_url::minimal_env(&mut cmd, &["XDG_CONFIG_HOME", "GIT_INDEX_FILE", "PROGRAMDATA"]);
             cmd
         };
         cmd.arg("-C").arg(self.path).args(["--no-pager", "--no-replace-objects"])

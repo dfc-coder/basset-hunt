@@ -464,6 +464,11 @@ def install_hook() -> None:
         assert blocked.returncode != 0 and TOKEN not in blocked.stdout + blocked.stderr
         git(repo, "rm", "-qf", "--", leak.name)
         commit_file(repo, "notes.txt", "clean")
+        # `commit -a` runs the hook on a temporary index (GIT_INDEX_FILE), which the scan must still see.
+        (repo / "notes.txt").write_text(f"GITHUB_TOKEN={TOKEN}\n")
+        blocked_all = subprocess.run(["git", "-C", repo, "commit", "-aqm", "leak"], text=True, capture_output=True, env=ENV)
+        assert blocked_all.returncode != 0 and TOKEN not in blocked_all.stdout + blocked_all.stderr
+        git(repo, "checkout", "--", "notes.txt")
         assert install("install-hook", str(repo)).returncode == 0, "installing twice must work"
 
         foreign = Path(temp) / "foreign"

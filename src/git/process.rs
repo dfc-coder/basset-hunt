@@ -33,7 +33,9 @@ impl Process {
             // Watch on another thread so cancellation can unblock a read on a Git pipe.
             let worker = thread::Builder::new().spawn(move || {
                 loop {
-                    if interrupt_pending() { return Err(io::Error::other("HTTPS Git scan interrupted")); }
+                    if interrupt_pending() {
+                        return Err(io::Error::other(if remote { "HTTPS Git scan interrupted" } else { "scan interrupted" }));
+                    }
                     if deadline::expired() { return Err(io::Error::other("scan deadline exceeded")); }
                     if let Some(status) = child.0.as_mut().expect("live Git child").try_wait()? {
                         child.0.take();

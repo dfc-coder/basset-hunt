@@ -39,9 +39,11 @@ fn same_file(left: &Metadata, right: &Metadata) -> bool {
     left.dev() == right.dev() && left.ino() == right.ino()
 }
 
+/// Without a stable file identity, the component checks in `open_components` are the guard; the
+/// walk's cached size is not comparable, since a log that is still growing would look replaced.
 #[cfg(not(unix))]
-fn same_file(left: &Metadata, right: &Metadata) -> bool {
-    left.len() == right.len()
+fn same_file(_: &Metadata, _: &Metadata) -> bool {
+    true
 }
 
 #[cfg(unix)]
@@ -73,7 +75,7 @@ fn open_components(root: &Path, names: &[&std::ffi::OsStr]) -> Result<File, Fail
 
 #[cfg(not(unix))]
 fn open_components(root: &Path, names: &[&std::ffi::OsStr]) -> Result<File, Failure> {
-    // Check every component for a link or reparse point before and after opening: narrower than
+    // Check every component for a link before and after opening: narrower than
     // `openat`, but the same refusal.
     let (last, parents) = names.split_last().ok_or(Failure::Escaped)?;
     let mut path = root.to_path_buf();
@@ -91,12 +93,7 @@ fn open_components(root: &Path, names: &[&std::ffi::OsStr]) -> Result<File, Fail
 #[cfg(not(unix))]
 fn check_plain(path: &Path, directory: bool) -> Result<(), Failure> {
     let metadata = std::fs::symlink_metadata(path).map_err(|_| Failure::Unreadable)?;
-    #[cfg(windows)]
-    let link = {
-        use std::os::windows::fs::MetadataExt;
-        metadata.file_attributes() & 0x400 != 0 // FILE_ATTRIBUTE_REPARSE_POINT
-    };
-    #[cfg(not(windows))]
+    // `is_symlink` covers symbolic links and junctions, but not cloud placeholders, which are ordinary files.
     let link = metadata.file_type().is_symlink();
     if link || (directory && !metadata.is_dir()) { Err(Failure::Escaped) } else { Ok(()) }
 }

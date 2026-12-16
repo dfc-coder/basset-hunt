@@ -977,7 +977,13 @@ fn run() -> Result<u8> {
     let git_history = matches!(cli.command, Source::Git { .. } | Source::GitUrl { .. } | Source::GitRange { .. });
     let query_limited = matches!(cli.command, Source::Slack { .. } | Source::Jira { .. } | Source::Confluence { .. });
     let show_partial_summary = source_scope.is_some() || matches!(cli.command, Source::Image { .. } | Source::S3 { .. });
-    if let Some(seconds) = cli.scan_timeout { deadline::start(seconds); }
+    let _signals = match cli.scan_timeout {
+        Some(seconds) => {
+            deadline::start(seconds);
+            Some(git_url::InterruptGuard::install()?)
+        }
+        None => None,
+    };
     let result = match cli.command {
         Source::Fs { path, threads } => inputs::files(&path, &mut audit, threads.resolve()),
         Source::Audit { repo, threads } => audit::scan(&repo, &mut audit, threads.resolve()),

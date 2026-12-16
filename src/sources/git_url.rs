@@ -102,16 +102,16 @@ pub(super) fn stop_child(child: &mut Child) {
 
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
-pub(super) fn interrupt_pending() -> bool {
+pub(crate) fn interrupt_pending() -> bool {
     INTERRUPTED.load(Ordering::Relaxed)
 }
 
 #[cfg(unix)]
-struct InterruptGuard(libc::sighandler_t, libc::sighandler_t);
+pub(crate) struct InterruptGuard(libc::sighandler_t, libc::sighandler_t);
 
 #[cfg(unix)]
 impl InterruptGuard {
-    fn install() -> Result<Self> {
+    pub(crate) fn install() -> Result<Self> {
         extern "C" fn interrupt(_: libc::c_int) { INTERRUPTED.store(true, Ordering::Relaxed); }
         // SAFETY: the handler is static and only sets a lock-free atomic flag.
         unsafe {
@@ -152,11 +152,11 @@ extern "system" fn console_interrupt(event: u32) -> i32 {
 }
 
 #[cfg(windows)]
-struct InterruptGuard;
+pub(crate) struct InterruptGuard;
 
 #[cfg(windows)]
 impl InterruptGuard {
-    fn install() -> Result<Self> {
+    pub(crate) fn install() -> Result<Self> {
         // SAFETY: the static callback only sets a lock-free atomic flag.
         ensure!(unsafe { SetConsoleCtrlHandler(console_interrupt, 1) } != 0,
             "installing Git interrupt handler failed");
