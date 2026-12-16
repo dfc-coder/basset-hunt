@@ -501,6 +501,8 @@ For a private repository, set `BASSET_GIT_TOKEN` in the calling process environm
 
 Basset makes a temporary bare clone and scans its branches and tags with the same detector as `basset git`. It does not fetch submodules or pull/merge request refs that are not reachable from those branches or tags. Findings name the HTTPS URL and repository-relative file rather than the temporary directory. The clone uses your temporary storage (there is no disk size cap) and is removed when the scan completes or fails. A rejected clone, partial scan or expired clone timeout is not clean: it exits 2. The default timeout is 600 seconds.
 
+`--max-clone-bytes BYTES` stops a clone whose temporary directory grows past that many bytes (apparent size of its regular files, links not followed). The directory is measured about every 200 ms and once more when the clone ends, so the clone can overshoot between measurements and the limit is **not** a disk quota. If the size cannot be measured, the clone is stopped too. Either way the child is killed, the temporary directory is removed and the command exits 2 with no results, which is not a clean scan.
+
 ### Local container images
 
 ```bash

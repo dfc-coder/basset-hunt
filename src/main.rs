@@ -168,6 +168,9 @@ enum Source {
         url: String,
         #[arg(long, default_value_t = 600, value_parser = clap::value_parser!(u64).range(1..))]
         clone_timeout: u64,
+        /// Stop the clone if its temporary directory grows past this many bytes (sampled, not a quota).
+        #[arg(long, value_name = "BYTES", value_parser = clap::value_parser!(u64).range(1..))]
+        max_clone_bytes: Option<u64>,
     },
     /// Scan added lines between two commits in a local repository.
     GitRange { repo: PathBuf, #[arg(long)] base: String, #[arg(long)] head: String },
@@ -981,7 +984,7 @@ fn run() -> Result<u8> {
             Location { source: "stdin", path: &name, revision: None, blob: None }, &mut audit),
         Source::Records => inputs::records(io::stdin().lock(), &mut audit),
         Source::Git { repo } => git::scan(&repo, false, &mut audit),
-        Source::GitUrl { url, clone_timeout } => git_url::scan(&url, clone_timeout, &mut audit),
+        Source::GitUrl { url, clone_timeout, max_clone_bytes } => git_url::scan(&url, clone_timeout, max_clone_bytes, &mut audit),
         Source::GitRange { repo, base, head } => git::scan_range(&repo, &base, &head, &mut audit),
         Source::Image { name, engine, max_image_bytes } => image::scan(&name, engine, max_image_bytes, &mut audit),
         Source::S3 { uri, region, max_objects } => s3::scan(&mut audit, &uri, region.as_deref(), max_objects),

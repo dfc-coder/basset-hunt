@@ -617,6 +617,12 @@ fn main() {
             eprintln!("{}", env::var("GIT_CONFIG_VALUE_0").unwrap());
             process::exit(128);
         }
+        if args.iter().any(|arg| arg == "https://example.invalid/big.git") {
+            fs::write(Path::new(dest).join("big.pack"), vec![0u8; 2 * 1024 * 1024]).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            fs::write(root.join("big-survived"), b"").unwrap();
+            process::exit(0);
+        }
         if args.iter().any(|arg| arg == "https://example.invalid/slow.git") {
             process::exit(Command::new(env::current_exe().unwrap()).arg("wait")
                 .status().unwrap().code().unwrap());
@@ -670,6 +676,16 @@ fn main() {
         assert not Path((root / "destination").read_text(encoding="utf-8")).exists()
         time.sleep(max(0, 2.4 - (time.monotonic() - started)))
         assert not (root / "still-running").exists(), "Git descendant survived the timeout"
+
+        # A clone that grows past --max-clone-bytes is stopped and its temporary directory removed.
+        started = time.monotonic()
+        big = subprocess.run([BIN, "git-url", "https://example.invalid/big.git", "--max-clone-bytes", "1048576",
+                              "--format", "jsonl"], env=env, text=True, capture_output=True, timeout=10)
+        assert big.returncode == 2 and time.monotonic() - started < 2.8, (big.returncode, big.stderr)
+        assert "--max-clone-bytes" in big.stderr and big.stdout == "", (big.stdout, big.stderr)
+        assert not Path((root / "destination").read_text(encoding="utf-8")).exists()
+        time.sleep(max(0, 3.6 - (time.monotonic() - started)))
+        assert not (root / "big-survived").exists(), "the oversized clone kept running"
 
         if os.name == "posix":
             (root / "stall-scan").touch()

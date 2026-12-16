@@ -11,7 +11,7 @@ use ureq::http::Uri;
 
 use crate::{Audit, git};
 
-pub(super) fn scan<W: Write>(input: &str, timeout: u64, audit: &mut Audit<W>) -> Result<()> {
+pub(super) fn scan<W: Write>(input: &str, timeout: u64, max_bytes: Option<u64>, audit: &mut Audit<W>) -> Result<()> {
     let url = validate(input)?;
     let token = match std::env::var("BASSET_GIT_TOKEN") {
         Ok(value) if !value.is_empty() => Some(value),
@@ -23,10 +23,19 @@ pub(super) fn scan<W: Write>(input: &str, timeout: u64, audit: &mut Audit<W>) ->
     let temp = TempClone::new()?;
     let mut child = clone_command(&url, &temp.0, token.as_deref()).spawn().context("starting Git clone")?;
     let started = Instant::now();
+    let mut sampled = started;
     loop {
+        if let Some(limit) = max_bytes.filter(|_| sampled.elapsed() >= SAMPLE_EVERY) {
+            sampled = Instant::now();
+            if let Err(error) = check_clone_size(&temp.0, limit) {
+                stop_child(&mut child);
+                return Err(error);
+            }
+        }
         match child.try_wait() {
             Ok(Some(status)) => {
                 ensure!(status.success(), "HTTPS Git clone failed");
+                if let Some(limit) = max_bytes { check_clone_size(&temp.0, limit)?; }
                 break;
             }
             Ok(None) if !interrupt_pending() && !crate::deadline::expired() && started.elapsed() < Duration::from_secs(timeout) => {
@@ -47,6 +56,34 @@ pub(super) fn scan<W: Write>(input: &str, timeout: u64, audit: &mut Audit<W>) ->
     let result = git::scan_remote(&temp.0, &url.to_string(), audit);
     ensure!(!interrupt_pending(), "HTTPS Git scan interrupted");
     result
+}
+
+const SAMPLE_EVERY: Duration = Duration::from_millis(200);
+
+/// Apparent bytes of the regular files in the clone directory, links not followed. A file that
+/// vanishes mid-walk (Git renames its temporaries) is skipped; any other failure means "unknown".
+fn clone_bytes(dir: &Path) -> Result<u64> {
+    let unreadable = "clone storage could not be measured";
+    let mut total = 0u64;
+    for entry in walkdir::WalkDir::new(dir).follow_links(false) {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) if error.io_error().is_some_and(|e| e.kind() == ErrorKind::NotFound) => continue,
+            Err(_) => anyhow::bail!(unreadable),
+        };
+        match entry.metadata() {
+            Ok(metadata) if metadata.is_file() => total = total.saturating_add(metadata.len()),
+            Ok(_) => {}
+            Err(error) if error.io_error().is_some_and(|e| e.kind() == ErrorKind::NotFound) => {}
+            Err(_) => anyhow::bail!(unreadable),
+        }
+    }
+    Ok(total)
+}
+
+fn check_clone_size(dir: &Path, limit: u64) -> Result<()> {
+    ensure!(clone_bytes(dir)? <= limit, "HTTPS Git clone exceeded --max-clone-bytes");
+    Ok(())
 }
 
 pub(super) fn stop_child(child: &mut Child) {
