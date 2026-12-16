@@ -428,6 +428,8 @@ pub(crate) struct Scope {
     pub(crate) source_scope: Option<String>,
     /// Occurrences hidden by `--allowlist`.
     pub(crate) allowlisted: u64,
+    /// Occurrences hidden by `--inline-ignore`.
+    pub(crate) inline_ignored: u64,
     pub(crate) scope_details: Vec<String>,
 }
 
@@ -551,6 +553,9 @@ pub(crate) fn header(
     }
     if scope.allowlisted > 0 {
         lines.push(format!("{} hidden by --allowlist", quantity(scope.allowlisted, false, "occurrence")));
+    }
+    if scope.inline_ignored > 0 {
+        lines.push(format!("{} hidden by inline ignore", quantity(scope.inline_ignored, false, "occurrence")));
     }
     lines.join("\n")
 }
@@ -1116,6 +1121,7 @@ mod tests {
             verification_requested: false,
             source_scope: None,
             allowlisted: 0,
+            inline_ignored: 0,
             scope_details: Vec::new(),
         };
         let text = header(6, &skipped, &scope, 0, &Collector::new());

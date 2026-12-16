@@ -42,6 +42,9 @@ pub(crate) struct Detector {
     user_allowlists: Vec<Allowlist>,
     /// Findings only `--allowlist` hid, so a broad entry cannot hide them unnoticed.
     allowlisted: AtomicU64,
+    /// Honor `basset:ignore` markers; only when the operator asked for it.
+    inline_ignore: bool,
+    inline_ignored: AtomicU64,
     keywords: Option<AhoCorasick>,
     keyword_rules: Vec<Vec<usize>>,
     fallback: RegexSet,
@@ -164,6 +167,8 @@ impl Detector {
             allowlists,
             user_allowlists: Vec::new(),
             allowlisted: AtomicU64::new(0),
+            inline_ignore: false,
+            inline_ignored: AtomicU64::new(0),
             keywords,
             keyword_rules,
             fallback,
@@ -176,6 +181,15 @@ impl Detector {
     pub(crate) fn with_user_allowlist(mut self, text: &str) -> Result<Self> {
         self.user_allowlists = rules::load_user(text).context("invalid --allowlist file")?;
         Ok(self)
+    }
+
+    pub(crate) fn with_inline_ignore(mut self, enabled: bool) -> Self {
+        self.inline_ignore = enabled;
+        self
+    }
+
+    pub(crate) fn inline_ignored(&self) -> u64 {
+        self.inline_ignored.load(Ordering::Relaxed)
     }
 
     pub(crate) fn allowlisted(&self) -> u64 {
@@ -243,11 +257,15 @@ impl Detector {
                 if hides(&mut allowlists) {
                     return true;
                 }
-                let hidden = hides(&mut user);
-                if hidden {
+                if hides(&mut user) {
                     self.allowlisted.fetch_add(1, Ordering::Relaxed);
+                    return true;
                 }
-                hidden
+                let marked = self.inline_ignore && has_ignore_marker(bytes, start);
+                if marked {
+                    self.inline_ignored.fetch_add(1, Ordering::Relaxed);
+                }
+                marked
             };
             if let Some(pattern) = rule
                 .regex()
@@ -349,6 +367,23 @@ impl Allowlist {
                     && checks.into_iter().flatten().all(|matched| matched)
             }
         }
+    }
+}
+
+const IGNORE_MARKER: &[u8] = b"basset:ignore";
+
+/// The marker may sit on the finding's line or on the line directly above it.
+fn has_ignore_marker(input: &[u8], offset: usize) -> bool {
+    let line = line_at(input, offset);
+    let contains = |range: &[u8]| range.windows(IGNORE_MARKER.len()).any(|window| window == IGNORE_MARKER);
+    if contains(&input[*line.start()..*line.end()]) {
+        return true;
+    }
+    // Only a comment-only line above counts, so a marked line cannot hide the next one.
+    *line.start() > 0 && {
+        let above = &input[*line_at(input, line.start() - 1).start()..line.start() - 1];
+        let text = above.trim_ascii_start();
+        contains(above) && [&b"//"[..], b"#", b"--", b"/*", b"*", b"<!--", b";", b"%"].iter().any(|c| text.starts_with(c))
     }
 }
 

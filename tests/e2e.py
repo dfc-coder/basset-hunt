@@ -1153,6 +1153,38 @@ def user_allowlist() -> None:
         assert run("rules", "--allowlist", str(policy)).returncode == 2
 
 
+def inline_ignore() -> None:
+    """--inline-ignore honors `basset:ignore` on the line or in a comment above, and only then."""
+    def token() -> str:
+        return "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    t = [token() for _ in range(6)]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = root / "a.txt"
+        target.write_text(
+            f"a={t[0]} # basset:ignore\n# basset:ignore\nb={t[1]}\nc={t[2]}\n"
+            f"d={t[3]} # basset:ignore\ne={t[4]}\n")
+
+        def run(*args: str) -> subprocess.CompletedProcess:
+            result = subprocess.run([BIN, *args], text=True, capture_output=True, env=ENV)
+            assert not any(v in result.stdout + result.stderr for v in t)
+            return result
+
+        def lines(*extra: str) -> list[int]:
+            out = run("fs", str(target), "--format", "jsonl", *extra).stdout
+            return [json.loads(row)["line"] for row in out.splitlines()]
+
+        assert lines() == [1, 3, 4, 5, 6]
+        assert lines("--inline-ignore") == [4, 6]
+        summary = json.loads(run("fs", str(target), "--format", "jsonl", "--inline-ignore").stderr.splitlines()[-1])
+        assert summary["inline_ignored"] == 3, summary
+        assert "inline_ignored" not in run("fs", str(target), "--format", "jsonl").stderr
+        text = run("fs", str(target), "--format", "text", "--inline-ignore").stdout
+        assert "3 occurrences hidden by inline ignore" in text, text
+        bad = run("git-range", str(root), "--base", "a", "--head", "b", "--inline-ignore")
+        assert bad.returncode == 2 and "--inline-ignore" in bad.stderr, bad.stderr
+
+
 def baseline_in_text() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -1393,6 +1425,7 @@ def main() -> None:
     git_aware_local_audit()
     baseline_in_text()
     user_allowlist()
+    inline_ignore()
     text_format()
     html_output()
     html_cards()

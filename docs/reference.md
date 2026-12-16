@@ -299,6 +299,18 @@ basset audit . --allowlist ./basset-allowlist.toml
 - Unknown keys, invalid regular expressions, an unreadable file or one over 8 MiB exit 2 before any file is read.
 - Like `--baseline`, only the path you pass is used; a file inside the scanned repository is never picked up. For pull requests from forks, restore it from the base branch before scanning, because its author could otherwise hide their own findings.
 
+### Hiding one example line with a comment
+
+`--inline-ignore` honors the text `basset:ignore` (in any comment style) on the line where a finding starts, or in a comment-only line directly above it. It is off by default: without the option the marker has no effect, like `gitleaks:allow`.
+
+```rust
+("postgres://u:p@localhost:5432", Some(Loopback)), // basset:ignore
+```
+
+- Only the finding on that line (or the line below a marker-only comment) is hidden; a marker on a code line never hides the next line.
+- Hidden findings are counted: the text report adds `N occurrences hidden by inline ignore` and the JSON summary on stderr adds `inline_ignored`. Neither appears without the option.
+- It works with the local and remote scan commands and is refused (exit 2) with `git-range`, the pull-request gate, because the author of a change controls the marker. Do not enable it in automated gates that scan content you do not control.
+
 ### Migrating baselines to the own catalog
 
 At repository commit `e3b96d7`, the new catalog still suppressed four findings from the old history baseline (47 entries) and none from the old vendor baseline (76 entries). To reproduce, scan a checkout at `e3b96d7` with the new binary and each file as it existed before regeneration:

@@ -79,6 +79,9 @@ struct Cli {
     /// Hide findings that match entries of a TOML allowlist you own. Needs a scan command.
     #[arg(long, global = true, value_name = "FILE")]
     allowlist: Option<PathBuf>,
+    /// Hide findings whose line, or the line above, contains `basset:ignore`. Not for `git-range`.
+    #[arg(long, global = true)]
+    inline_ignore: bool,
     /// Add validated detection rules from a TOML file to the bundled catalog.
     #[arg(long, global = true, value_name = "FILE")]
     rules: Option<PathBuf>,
@@ -752,8 +755,8 @@ fn run() -> Result<u8> {
     let cli = Cli::from_arg_matches(&matches)?;
     check_audit_options(&cli)?;
     if matches!(cli.command, Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }) {
-        const SCAN_OPTIONS: [&str; 16] = [
-            "allowlist", "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
+        const SCAN_OPTIONS: [&str; 17] = [
+            "allowlist", "inline_ignore", "write_baseline", "baseline", "inventory", "max_age_seconds", "results",
             "only_verified", "verify", "blast_radius", "max_bytes", "max_decode_depth", "max_archive_depth",
             "rules", "confidence", "format", "output",
         ];
@@ -793,6 +796,9 @@ fn run() -> Result<u8> {
     if cli.allowlist.is_some() && matches!(cli.command, Source::Fingerprint | Source::Rules { .. }) {
         return preflight_failure(anyhow::anyhow!("--allowlist requires a scan command"), sarif_output);
     }
+    if cli.inline_ignore && matches!(cli.command, Source::Fingerprint | Source::Rules { .. } | Source::GitRange { .. }) {
+        return preflight_failure(anyhow::anyhow!("--inline-ignore needs a scan command other than git-range"), sarif_output);
+    }
     if cli.rules.is_some() && matches!(cli.command, Source::Fingerprint) {
         return preflight_failure(anyhow::anyhow!("--rules requires a scan or rules command"), sarif_output);
     }
@@ -827,7 +833,9 @@ fn run() -> Result<u8> {
         .and_then(|(engine, count)| match user_allowlist.as_deref() {
             Some(text) => Ok((engine.with_user_allowlist(text)?, count)),
             None => Ok((engine, count)),
-        }) {
+        })
+        .map(|(engine, count)| (engine.with_inline_ignore(cli.inline_ignore), count))
+    {
         Ok((engine, count)) => (Arc::new(engine), count),
         Err(error) => return preflight_failure(error, sarif_output),
     };
@@ -951,6 +959,7 @@ fn run() -> Result<u8> {
             catalog_rules,
             custom_rules: cli.rules.is_some(),
             allowlisted: audit.engine.allowlisted(),
+            inline_ignored: audit.engine.inline_ignored(),
             confidence: match cli.confidence {
                 ConfidenceLevel::Low => None,
                 ConfidenceLevel::Medium => Some("medium"),
@@ -1008,6 +1017,7 @@ fn run() -> Result<u8> {
         let mut summary = json!({"documents":audit.documents, "candidates":audit.candidates,
             "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete});
         if cli.allowlist.is_some() { summary["allowlisted"] = json!(audit.engine.allowlisted()); }
+        if cli.inline_ignore { summary["inline_ignored"] = json!(audit.engine.inline_ignored()); }
         eprintln!("{summary}");
     }
     if query_limited {
