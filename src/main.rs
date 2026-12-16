@@ -55,7 +55,7 @@ struct Cli {
     #[arg(long, global = true, value_name = "FILE", conflicts_with = "write_baseline")]
     baseline: Option<PathBuf>,
     /// After a complete scan, remove the `--baseline` entries that matched nothing. Never adds entries.
-    #[arg(long, global = true, requires = "baseline")]
+    #[arg(long, global = true)]
     prune_baseline: bool,
     #[arg(long, global = true)]
     inventory: Option<PathBuf>,
@@ -783,6 +783,11 @@ fn run() -> Result<u8> {
     let matches = Cli::command().get_matches();
     let mut cli = Cli::from_arg_matches(&matches)?;
     let config_allowlist = apply_config(&mut cli, &matches)?;
+    // Checked after the config is applied, because `baseline` may come from it.
+    ensure!(
+        !cli.prune_baseline || (cli.baseline.is_some() && cli.write_baseline.is_none()),
+        "--prune-baseline needs --baseline and cannot be combined with --write-baseline"
+    );
     check_audit_options(&cli)?;
     if matches!(cli.command, Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }) {
         const SCAN_OPTIONS: [&str; 18] = [

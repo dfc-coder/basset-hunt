@@ -1310,6 +1310,21 @@ def prune_baseline() -> None:
                               text=True, capture_output=True, env=ENV)
         assert "removed 0 stale baseline entries" in text.stderr, text.stderr
 
+        # Writing and pruning at once is an error, and nothing is written.
+        other = root / "other.json"
+        both = run("--write-baseline", str(other), "--prune-baseline")
+        assert both.returncode == 2 and not other.exists(), both.stderr
+
+        # The baseline may come from --config.
+        document = json.loads(base.read_text())
+        document["entries"].append({"rule": "github.pat", "location_fingerprint": "sha256:" + "-".join(["0000"] * 16)})
+        base.write_text(json.dumps(document))
+        cfg = root / "basset.toml"
+        cfg.write_text(f"baseline = {json.dumps(str(base))}\n")
+        via = run("--config", str(cfg), "--prune-baseline")
+        assert json.loads(via.stderr.splitlines()[-1])["pruned"] == 1, via.stderr
+        assert len(json.loads(base.read_text())["entries"]) == 1
+
 
 def git_aware_local_audit() -> None:
     with tempfile.TemporaryDirectory() as tmp:
