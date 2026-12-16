@@ -298,6 +298,7 @@ basset audit . --allowlist ./basset-allowlist.toml
 - It applies to every rule, bundled or custom, and adds to the built-in policy instead of replacing it: dependencies, lockfiles and placeholder values are still skipped, and `.env` is still scanned.
 - Paths are matched as Basset reports them (`./src/…` or absolute, depending on what you passed), so anchor with `(?:^|[/\\])` as above. `regexTarget` is `secret` (default), `match` or `line`.
 - Hidden findings are counted: the text report adds `N occurrences hidden by --allowlist` and the JSON summary on stderr adds `allowlisted`. Without the option neither appears. A hit that the built-in policy already hides is not counted.
+- `--write-baseline` cannot be combined with `--allowlist` (exit 2 before scanning): the baseline would omit what the allowlist hides.
 - Unknown keys, invalid regular expressions, an unreadable file or one over 8 MiB exit 2 before any file is read.
 - Like `--baseline`, only the path you pass is used; a file inside the scanned repository is never picked up. For pull requests from forks, restore it from the base branch before scanning, because its author could otherwise hide their own findings.
 

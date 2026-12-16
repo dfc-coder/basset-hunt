@@ -788,6 +788,11 @@ fn run() -> Result<u8> {
         !cli.prune_baseline || (cli.baseline.is_some() && cli.write_baseline.is_none()),
         "--prune-baseline needs --baseline and cannot be combined with --write-baseline"
     );
+    // A baseline written next to an allowlist would silently omit whatever the allowlist hides.
+    ensure!(
+        cli.write_baseline.is_none() || (cli.allowlist.is_none() && config_allowlist.is_none()),
+        "--write-baseline cannot be combined with --allowlist"
+    );
     // These scans see only part of the content, so every baseline entry outside it would look stale.
     ensure!(
         !cli.prune_baseline || !matches!(

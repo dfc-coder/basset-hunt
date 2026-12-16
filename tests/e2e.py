@@ -1152,6 +1152,16 @@ def user_allowlist() -> None:
             assert bad.returncode == 2 and bad.stdout == "", bad.stderr
         assert run("rules", "--allowlist", str(policy)).returncode == 2
 
+        # A baseline written with an allowlist would omit what it hides, so the pair is refused before scanning.
+        policy.write_text(f"[[allowlists]]\ntargetRules = ['github.pat']\nregexes = ['^{TOKEN}$']\n")
+        written = root / "baseline.json"
+        both = run("fs", str(root / "a.txt"), "--allowlist", str(policy), "--write-baseline", str(written))
+        assert both.returncode == 2 and both.stdout == "" and not written.exists(), both.stderr
+        config = root / "basset.toml"
+        config.write_text(f"allowlist = {json.dumps(str(policy))}\n")
+        via = run("fs", str(root / "a.txt"), "--config", str(config), "--write-baseline", str(written))
+        assert via.returncode == 2 and not written.exists(), via.stderr
+
 
 def inline_ignore() -> None:
     """--inline-ignore honors `basset:ignore` on the line or in a comment above, and only then."""
