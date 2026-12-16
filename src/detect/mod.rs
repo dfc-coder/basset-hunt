@@ -6,6 +6,7 @@ mod tests;
 use std::{
     collections::{HashMap, HashSet},
     ops::RangeInclusive,
+    sync::atomic::{AtomicU64, Ordering},
 };
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, AhoCorasickKind};
@@ -39,6 +40,8 @@ pub(crate) struct Detector {
     allowlists: [Vec<Allowlist>; 2],
     /// Supplied with `--allowlist`; applies to every rule, whatever its origin.
     user_allowlists: Vec<Allowlist>,
+    /// Findings only `--allowlist` hid, so a broad entry cannot hide them unnoticed.
+    allowlisted: AtomicU64,
     keywords: Option<AhoCorasick>,
     keyword_rules: Vec<Vec<usize>>,
     fallback: RegexSet,
@@ -160,6 +163,7 @@ impl Detector {
             rules,
             allowlists,
             user_allowlists: Vec::new(),
+            allowlisted: AtomicU64::new(0),
             keywords,
             keyword_rules,
             fallback,
@@ -172,6 +176,10 @@ impl Detector {
     pub(crate) fn with_user_allowlist(mut self, text: &str) -> Result<Self> {
         self.user_allowlists = rules::load_user(text).context("invalid --allowlist file")?;
         Ok(self)
+    }
+
+    pub(crate) fn allowlisted(&self) -> u64 {
+        self.allowlisted.load(Ordering::Relaxed)
     }
 
     pub(crate) fn rule_count(&self) -> usize {
@@ -227,12 +235,19 @@ impl Detector {
                 .collect();
             let mut user: Vec<_> = self.user_allowlists.iter().map(|list| (list, None)).collect();
             let mut allowed = |whole, secret, start| {
-                allowlists
-                    .iter_mut()
-                    .chain(user.iter_mut())
-                    .any(|(list, line_cache)| {
+                let hides = |lists: &mut Vec<(&Allowlist, _)>| {
+                    lists.iter_mut().any(|(list, line_cache)| {
                         list.allows(path, bytes, &rule.id, whole, secret, start, line_cache)
                     })
+                };
+                if hides(&mut allowlists) {
+                    return true;
+                }
+                let hidden = hides(&mut user);
+                if hidden {
+                    self.allowlisted.fetch_add(1, Ordering::Relaxed);
+                }
+                hidden
             };
             if let Some(pattern) = rule
                 .regex()

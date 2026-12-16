@@ -1136,6 +1136,12 @@ def user_allowlist() -> None:
         both = '(?:^|[/\\\\])a\\.txt$'
         policy.write_text(f"[[allowlists]]\ntargetRules = ['github.pat']\npaths = ['{both}']\nregexes = ['^{TOKEN}$']\n")
         assert reported() == [2]
+        summary = json.loads(run("fs", str(root / "a.txt"), "--format", "jsonl", "--allowlist", str(policy)).stderr.splitlines()[-1])
+        assert summary["allowlisted"] == 1 and summary["reported"] == 1, summary
+        text = run("fs", str(root / "a.txt"), "--format", "text", "--allowlist", str(policy)).stdout
+        assert "1 occurrence hidden by --allowlist" in text, text
+        plain = run("fs", str(root / "a.txt"), "--format", "jsonl")
+        assert "allowlisted" not in plain.stderr and "--allowlist" not in run("fs", str(root / "a.txt"), "--format", "text").stdout
         policy.write_text(f"[[allowlists]]\npaths = ['{both}']\nregexes = ['^no-match$']\n")
         assert reported() == [1, 2]
         policy.write_text("[[allowlists]]\ntargetRules = ['github.pat']\n")

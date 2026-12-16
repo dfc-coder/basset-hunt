@@ -950,6 +950,7 @@ fn run() -> Result<u8> {
             rules_run: count,
             catalog_rules,
             custom_rules: cli.rules.is_some(),
+            allowlisted: audit.engine.allowlisted(),
             confidence: match cli.confidence {
                 ConfidenceLevel::Low => None,
                 ConfidenceLevel::Medium => Some("medium"),
@@ -1004,8 +1005,10 @@ fn run() -> Result<u8> {
         result?;
     }
     if !grouped_output {
-        eprintln!("{}", json!({"documents":audit.documents, "candidates":audit.candidates,
-            "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete}));
+        let mut summary = json!({"documents":audit.documents, "candidates":audit.candidates,
+            "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete});
+        if cli.allowlist.is_some() { summary["allowlisted"] = json!(audit.engine.allowlisted()); }
+        eprintln!("{summary}");
     }
     if query_limited {
         eprintln!("{}", json!({"scope":"query-limited","documents":audit.documents,"incomplete":audit.incomplete}));
