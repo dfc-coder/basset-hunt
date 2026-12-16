@@ -903,10 +903,13 @@ def coverage_header() -> None:
             try:
                 run = subprocess.run([BIN, "fs", str(locked), "--format", "text"], text=True,
                                      capture_output=True, env=ENV)
+                single = subprocess.run([BIN, "fs", str(locked), "--format", "text", "--threads", "1"],
+                                        text=True, capture_output=True, env=ENV)
             finally:
                 (locked / "unreadable.env").chmod(0o644)
             assert run.returncode == 2, run.stderr
-            assert run.stdout.startswith("Coverage: INCOMPLETE") and "  1  filesystem worker error" in run.stdout, run.stdout
+            assert run.stdout.startswith("Coverage: INCOMPLETE") and "  1  file could not be read" in run.stdout, run.stdout
+            assert (single.returncode, single.stdout) == (run.returncode, run.stdout), single.stdout
             assert TOKEN not in run.stdout + run.stderr
 
 

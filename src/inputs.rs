@@ -111,6 +111,9 @@ fn record_walk_counts<W: Write>(counts: &WalkCounts, audit: &mut Audit<W>) {
     audit.note_not_read("symbolic link", counts.links.get());
 }
 
+/// Reported when a file cannot be opened or read; the scan continues and ends incomplete.
+const UNREADABLE: &str = "file could not be read";
+
 fn process_sequential<I, W>(walker: &mut I, counts: &WalkCounts, audit: &mut Audit<W>) -> Result<()>
 where
     I: Iterator<Item = walkdir::Result<DirEntry>>,
@@ -127,7 +130,11 @@ fn process_file_sequential<W: Write>(job: FileJob, audit: &mut Audit<W>) -> Resu
     if job.size > audit.limit {
         return audit.skip(&loc, "file exceeds --max-bytes");
     }
-    stream(File::open(&job.path).context("opening input file")?, loc, audit)
+    match File::open(&job.path).map_err(anyhow::Error::from).and_then(|file| bounded(file, audit.limit)) {
+        Ok(Some(bytes)) => audit.document(loc, &bytes),
+        Ok(None) => audit.skip(&loc, "document exceeds --max-bytes"),
+        Err(_) => audit.skip(&loc, UNREADABLE),
+    }
 }
 
 fn analyze_file(job: &FileJob, context: &WorkerContext) -> Result<FileOutput> {
@@ -153,7 +160,7 @@ fn analyze_file(job: &FileJob, context: &WorkerContext) -> Result<FileOutput> {
 fn worker_output(result: std::thread::Result<Result<FileOutput>>) -> FileOutput {
     match result {
         Ok(Ok(output)) => output,
-        Ok(Err(_)) => FileOutput::Skipped("filesystem worker error"),
+        Ok(Err(_)) => FileOutput::Skipped(UNREADABLE),
         Err(_) => FileOutput::Skipped("filesystem worker panicked"),
     }
 }
