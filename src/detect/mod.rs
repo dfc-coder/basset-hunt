@@ -248,6 +248,8 @@ impl Detector {
                 .map(|list| (list, None))
                 .collect();
             let mut user: Vec<_> = self.user_allowlists.iter().map(|list| (list, None)).collect();
+            // The marker verdict is per line, so reuse it for every hit on the same line.
+            let mut marker_line: Option<(RangeInclusive<usize>, bool)> = None;
             let mut allowed = |whole, secret, start| {
                 let hides = |lists: &mut Vec<(&Allowlist, _)>| {
                     lists.iter_mut().any(|(list, line_cache)| {
@@ -261,7 +263,7 @@ impl Detector {
                     self.allowlisted.fetch_add(1, Ordering::Relaxed);
                     return true;
                 }
-                let marked = self.inline_ignore && has_ignore_marker(bytes, start);
+                let marked = self.inline_ignore && has_ignore_marker(bytes, start, &mut marker_line);
                 if marked {
                     self.inline_ignored.fetch_add(1, Ordering::Relaxed);
                 }
@@ -373,8 +375,19 @@ impl Allowlist {
 const IGNORE_MARKER: &[u8] = b"basset:ignore";
 
 /// The marker may sit on the finding's line, or start the comment on the line directly above it.
-fn has_ignore_marker(input: &[u8], offset: usize) -> bool {
+fn has_ignore_marker(input: &[u8], offset: usize, cache: &mut Option<(RangeInclusive<usize>, bool)>) -> bool {
+    if let Some((range, marked)) = cache.as_ref() {
+        if range.contains(&offset) {
+            return *marked;
+        }
+    }
     let line = line_at(input, offset);
+    let marked = marker_on_or_above(input, &line);
+    *cache = Some((line, marked));
+    marked
+}
+
+fn marker_on_or_above(input: &[u8], line: &RangeInclusive<usize>) -> bool {
     let contains = |range: &[u8]| range.windows(IGNORE_MARKER.len()).any(|window| window == IGNORE_MARKER);
     if contains(&input[*line.start()..*line.end()]) {
         return true;
