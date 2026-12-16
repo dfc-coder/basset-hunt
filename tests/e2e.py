@@ -1321,6 +1321,14 @@ def prune_baseline() -> None:
         both = run("--write-baseline", str(other), "--prune-baseline")
         assert both.returncode == 2 and not other.exists(), both.stderr
 
+        # A scan that sees only part of the content must not prune.
+        before = base.read_bytes()
+        for command in (["stdin"], ["records"], ["staged", str(root)], ["git-range", str(root), "--base", "a", "--head", "b"]):
+            partial = subprocess.run([BIN, *command, "--baseline", str(base), "--prune-baseline"],
+                                     text=True, capture_output=True, env=ENV, input="")
+            assert partial.returncode == 2 and "whole source" in partial.stderr, (command, partial.stderr)
+        assert base.read_bytes() == before
+
         # The baseline may come from --config.
         document = json.loads(base.read_text())
         document["entries"].append({"rule": "github.pat", "location_fingerprint": "sha256:" + "-".join(["0000"] * 16)})

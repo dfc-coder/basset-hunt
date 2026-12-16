@@ -788,6 +788,15 @@ fn run() -> Result<u8> {
         !cli.prune_baseline || (cli.baseline.is_some() && cli.write_baseline.is_none()),
         "--prune-baseline needs --baseline and cannot be combined with --write-baseline"
     );
+    // These scans see only part of the content, so every baseline entry outside it would look stale.
+    ensure!(
+        !cli.prune_baseline || !matches!(
+            cli.command,
+            Source::Stdin { .. } | Source::Records | Source::GitRange { .. } | Source::Staged { .. }
+                | Source::Slack { .. } | Source::Jira { .. } | Source::Confluence { .. }
+        ),
+        "--prune-baseline needs a scan of the whole source; it is not available for stdin, records, git-range, staged, slack, jira or confluence"
+    );
     check_audit_options(&cli)?;
     if matches!(cli.command, Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }) {
         const SCAN_OPTIONS: [&str; 18] = [
