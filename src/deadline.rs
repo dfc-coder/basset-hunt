@@ -18,7 +18,9 @@ pub(crate) fn active() -> bool {
 }
 
 pub(crate) fn expired() -> bool {
-    DEADLINE.get().is_some_and(|deadline| Instant::now() >= *deadline)
+    DEADLINE
+        .get()
+        .is_some_and(|deadline| Instant::now() >= *deadline)
 }
 
 /// Fails when the deadline has passed or the user pressed Ctrl-C (see `main`, which handles the

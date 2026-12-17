@@ -7,7 +7,10 @@ pub(crate) struct Rng(u64);
 
 impl Rng {
     pub(crate) fn new(salt: u64) -> Self {
-        let seed = std::env::var("BASSET_FUZZ_SEED").ok().and_then(|v| v.parse().ok()).unwrap_or(1u64);
+        let seed = std::env::var("BASSET_FUZZ_SEED")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1u64);
         Self(0x9E37_79B9_7F4A_7C15 ^ seed.wrapping_mul(0xD6E8_FEB8_6659_FD93) ^ salt)
     }
 
@@ -24,9 +27,29 @@ impl Rng {
 }
 
 const INTERESTING: &[&[u8]] = &[
-    b"\x00", b"\xff", b"\n", b"\r\n", b"@@ -1 +1 @@\n", b"@@@ -1,2 -1 +1,3 @@@\n", b"18446744073709551615",
-    b"-1", b"99999999999999999999", b"=", b"==", b"%", b"%zz", b"+/", b"-_", b"\xc3\xa9", b"\xf0\x9f\x98\x80",
-    b"\xed\xa0\x80", b"ustar", b"PK\x03\x04", b"\x1f\x8b\x08", b"../", b"/",
+    b"\x00",
+    b"\xff",
+    b"\n",
+    b"\r\n",
+    b"@@ -1 +1 @@\n",
+    b"@@@ -1,2 -1 +1,3 @@@\n",
+    b"18446744073709551615",
+    b"-1",
+    b"99999999999999999999",
+    b"=",
+    b"==",
+    b"%",
+    b"%zz",
+    b"+/",
+    b"-_",
+    b"\xc3\xa9",
+    b"\xf0\x9f\x98\x80",
+    b"\xed\xa0\x80",
+    b"ustar",
+    b"PK\x03\x04",
+    b"\x1f\x8b\x08",
+    b"../",
+    b"/",
 ];
 
 pub(crate) fn mutate(rng: &mut Rng, seeds: &[Vec<u8>]) -> Vec<u8> {
@@ -81,8 +104,17 @@ pub(crate) fn mutate(rng: &mut Rng, seeds: &[Vec<u8>]) -> Vec<u8> {
 
 /// Runs `target` on mutated inputs. Any panic or input slower than `limit` fails the test and
 /// prints the input as hex so it can be turned into a regression test.
-pub(crate) fn run(name: &str, salt: u64, seeds: &[Vec<u8>], limit: Duration, mut target: impl FnMut(&[u8])) {
-    let iterations: usize = std::env::var("BASSET_FUZZ_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(2_000);
+pub(crate) fn run(
+    name: &str,
+    salt: u64,
+    seeds: &[Vec<u8>],
+    limit: Duration,
+    mut target: impl FnMut(&[u8]),
+) {
+    let iterations: usize = std::env::var("BASSET_FUZZ_ITERS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2_000);
     let mut rng = Rng::new(salt);
     for seed in seeds {
         target(seed);
@@ -91,7 +123,11 @@ pub(crate) fn run(name: &str, salt: u64, seeds: &[Vec<u8>], limit: Duration, mut
         let input = mutate(&mut rng, seeds);
         let started = Instant::now();
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| target(&input)));
-        assert!(outcome.is_ok(), "{name}: panic on iteration {i}, input hex {}", hex::encode(&input));
+        assert!(
+            outcome.is_ok(),
+            "{name}: panic on iteration {i}, input hex {}",
+            hex::encode(&input)
+        );
         assert!(
             started.elapsed() < limit,
             "{name}: {:?} on iteration {i} (len {}), input hex {}",

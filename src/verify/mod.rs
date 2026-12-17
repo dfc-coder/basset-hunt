@@ -70,8 +70,16 @@ pub(crate) const LISTING_LIMIT: u64 = 1024 * 1024;
 
 /// A group from a provider's names. `more` says the provider had names it did not send.
 pub(crate) fn group(kind: &'static str, names: Vec<String>, more: bool) -> Group {
-    let state = if more || names.len() > MAX_GROUP_NAMES { GroupState::Truncated } else { GroupState::Listed };
-    let names = names.iter().take(MAX_GROUP_NAMES).map(|name| crate::report::clip(name)).collect();
+    let state = if more || names.len() > MAX_GROUP_NAMES {
+        GroupState::Truncated
+    } else {
+        GroupState::Listed
+    };
+    let names = names
+        .iter()
+        .take(MAX_GROUP_NAMES)
+        .map(|name| crate::report::clip(name))
+        .collect();
     Group { kind, state, names }
 }
 
@@ -79,9 +87,16 @@ pub(crate) fn group(kind: &'static str, names: Vec<String>, more: bool) -> Group
 pub(crate) fn undetermined(kinds: &[&'static str]) -> Radius {
     let groups = kinds
         .iter()
-        .map(|&kind| Group { kind, state: GroupState::NotDetermined, names: Vec::new() })
+        .map(|&kind| Group {
+            kind,
+            state: GroupState::NotDetermined,
+            names: Vec::new(),
+        })
         .collect();
-    Radius { account: None, groups }
+    Radius {
+        account: None,
+        groups,
+    }
 }
 
 /// What a verified credential can reach, grouped by kind of resource (`--blast-radius`).
@@ -113,24 +128,57 @@ struct Route {
     verifier: Box<dyn Verifier>,
 }
 
-type RouteDefinition = (&'static str, fn(&str) -> bool, fn(&Rc<Http>) -> Box<dyn Verifier>);
+type RouteDefinition = (
+    &'static str,
+    fn(&str) -> bool,
+    fn(&Rc<Http>) -> Box<dyn Verifier>,
+);
 
 // The matcher used for catalog validation is the same one that controls network routing.
 const LIVE_ROUTES: &[RouteDefinition] = &[
-    ("github", providers::github_pat, |http| Box::new(providers::github(http, "https://api.github.com"))),
-    ("gitlab", providers::gitlab_pat, |http| Box::new(providers::gitlab(http, "https://gitlab.com"))),
-    ("slack", providers::slack_token, |http| Box::new(providers::slack(http, "https://slack.com"))),
-    ("stripe", providers::stripe_key, |http| Box::new(providers::stripe(http, "https://api.stripe.com"))),
-    ("openai", providers::openai_key, |http| Box::new(providers::openai(http, "https://api.openai.com"))),
-    ("anthropic", providers::anthropic_key, |http| Box::new(providers::anthropic(http, "https://api.anthropic.com"))),
-    ("google", providers::google_key, |http| Box::new(providers::google(http, "https://generativelanguage.googleapis.com"))),
-    ("npm", providers::npm_token, |http| Box::new(providers::npm(http, "https://registry.npmjs.org"))),
-    ("azure", providers::azure_devops_pat, |http| Box::new(providers::azure_devops(http, "https://app.vssps.visualstudio.com"))),
-    ("aws", aws::aws_access_token, |http| Box::new(aws::sts(http, "https://sts.amazonaws.com"))),
+    ("github", providers::github_pat, |http| {
+        Box::new(providers::github(http, "https://api.github.com"))
+    }),
+    ("gitlab", providers::gitlab_pat, |http| {
+        Box::new(providers::gitlab(http, "https://gitlab.com"))
+    }),
+    ("slack", providers::slack_token, |http| {
+        Box::new(providers::slack(http, "https://slack.com"))
+    }),
+    ("stripe", providers::stripe_key, |http| {
+        Box::new(providers::stripe(http, "https://api.stripe.com"))
+    }),
+    ("openai", providers::openai_key, |http| {
+        Box::new(providers::openai(http, "https://api.openai.com"))
+    }),
+    ("anthropic", providers::anthropic_key, |http| {
+        Box::new(providers::anthropic(http, "https://api.anthropic.com"))
+    }),
+    ("google", providers::google_key, |http| {
+        Box::new(providers::google(
+            http,
+            "https://generativelanguage.googleapis.com",
+        ))
+    }),
+    ("npm", providers::npm_token, |http| {
+        Box::new(providers::npm(http, "https://registry.npmjs.org"))
+    }),
+    ("azure", providers::azure_devops_pat, |http| {
+        Box::new(providers::azure_devops(
+            http,
+            "https://app.vssps.visualstudio.com",
+        ))
+    }),
+    ("aws", aws::aws_access_token, |http| {
+        Box::new(aws::sts(http, "https://sts.amazonaws.com"))
+    }),
 ];
 
 pub(crate) fn provider_for_rule(rule: &str) -> Option<&'static str> {
-    LIVE_ROUTES.iter().find(|(_, matches, _)| matches(rule)).map(|(name, _, _)| *name)
+    LIVE_ROUTES
+        .iter()
+        .find(|(_, matches, _)| matches(rule))
+        .map(|(name, _, _)| *name)
 }
 
 /// Routes findings to their provider's verifier and remembers answers for this run.
@@ -152,7 +200,10 @@ impl Engine {
             matches,
             verifier: build(&http),
         });
-        Self { keep_radius, ..Self::with_routes(routes.collect()) }
+        Self {
+            keep_radius,
+            ..Self::with_routes(routes.collect())
+        }
     }
 
     fn with_routes(routes: Vec<Route>) -> Self {
@@ -172,7 +223,11 @@ impl Engine {
         let Some(route) = self.routes.iter().find(|route| (route.matches)(rule_id)) else {
             return Status::Unsupported;
         };
-        let key = self.key(route.provider, candidate.secret, &route.verifier.cache_context(candidate));
+        let key = self.key(
+            route.provider,
+            candidate.secret,
+            &route.verifier.cache_context(candidate),
+        );
         if let Some(status) = self.answers.get(&key) {
             return *status;
         }
@@ -190,7 +245,11 @@ impl Engine {
     /// a value seen again reuses the map.
     pub(crate) fn radius(&mut self, rule_id: &str, candidate: &Candidate<'_>) -> Option<Radius> {
         let route = self.routes.iter().find(|route| (route.matches)(rule_id))?;
-        let key = self.key(route.provider, candidate.secret, &route.verifier.cache_context(candidate));
+        let key = self.key(
+            route.provider,
+            candidate.secret,
+            &route.verifier.cache_context(candidate),
+        );
         if self.answers.get(&key) != Some(&Status::Active) {
             return None;
         }
@@ -219,7 +278,11 @@ impl Engine {
 /// Live activity is evidence of its own: it makes a finding `verified` even when the
 /// owner inventory does not know it. Any other outcome leaves the inventory's verdict.
 pub(crate) fn effective_status(inventory: &'static str, live: Status) -> &'static str {
-    if live == Status::Active { "verified" } else { inventory }
+    if live == Status::Active {
+        "verified"
+    } else {
+        inventory
+    }
 }
 
 /// What `--verify` learned about a finding, and where the verdict came from.
@@ -269,16 +332,31 @@ impl Http {
             .max_redirects(0)
             .http_status_as_error(false)
             .build();
-        Self { agent: config.into(), per_second, burst, buckets: RefCell::new(HashMap::new()) }
+        Self {
+            agent: config.into(),
+            per_second,
+            burst,
+            buckets: RefCell::new(HashMap::new()),
+        }
     }
 
     /// Waits until the host's bucket has a token.
     fn acquire(&self, url: &str) {
-        let host = url.split_once("://").map_or(url, |(_, rest)| rest).split('/').next().unwrap_or(url);
+        let host = url
+            .split_once("://")
+            .map_or(url, |(_, rest)| rest)
+            .split('/')
+            .next()
+            .unwrap_or(url);
         let mut buckets = self.buckets.borrow_mut();
         let now = Instant::now();
-        let bucket = buckets.entry(host.to_owned()).or_insert(Bucket { tokens: self.burst, last: now });
-        bucket.tokens = (bucket.tokens + now.duration_since(bucket.last).as_secs_f64() * self.per_second).min(self.burst);
+        let bucket = buckets.entry(host.to_owned()).or_insert(Bucket {
+            tokens: self.burst,
+            last: now,
+        });
+        bucket.tokens = (bucket.tokens
+            + now.duration_since(bucket.last).as_secs_f64() * self.per_second)
+            .min(self.burst);
         bucket.last = now;
         if bucket.tokens >= 1.0 {
             bucket.tokens -= 1.0;
@@ -296,7 +374,12 @@ impl Http {
     }
 
     /// Like `get`, but reads at most `limit` body bytes for this call.
-    pub(crate) fn get_limited(&self, url: &str, headers: &[(&str, &str)], limit: u64) -> Option<Response> {
+    pub(crate) fn get_limited(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        limit: u64,
+    ) -> Option<Response> {
         self.acquire(url);
         let mut request = self.agent.get(url);
         for (name, value) in headers {
@@ -310,7 +393,13 @@ impl Http {
     }
 
     /// Like `post`, but reads at most `limit` body bytes for this call.
-    pub(crate) fn post_limited(&self, url: &str, headers: &[(&str, &str)], body: &str, limit: u64) -> Option<Response> {
+    pub(crate) fn post_limited(
+        &self,
+        url: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+        limit: u64,
+    ) -> Option<Response> {
         self.acquire(url);
         let mut request = self.agent.post(url);
         for (name, value) in headers {
@@ -322,7 +411,10 @@ impl Http {
     /// Any transport failure or redirect yields `None`; callers map it to `Error`. The status is the
     /// verdict, so a body larger than `MAX_BODY_BYTES` (a live key's list of models) is truncated, not
     /// refused: callers that parse the body treat a cut-off one as unparseable, which is also `Error`.
-    fn finish(result: Result<ureq::http::Response<ureq::Body>, ureq::Error>, limit: u64) -> Option<Response> {
+    fn finish(
+        result: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
+        limit: u64,
+    ) -> Option<Response> {
         use std::io::Read;
         let response = result.ok()?;
         let status = response.status().as_u16();
@@ -332,11 +424,25 @@ impl Http {
         let headers = response
             .headers()
             .iter()
-            .map(|(name, value)| (name.as_str().to_owned(), String::from_utf8_lossy(value.as_bytes()).into_owned()))
+            .map(|(name, value)| {
+                (
+                    name.as_str().to_owned(),
+                    String::from_utf8_lossy(value.as_bytes()).into_owned(),
+                )
+            })
             .collect();
         let mut body = Vec::new();
-        response.into_body().into_reader().take(limit).read_to_end(&mut body).ok()?;
-        Some(Response { status, headers, body })
+        response
+            .into_body()
+            .into_reader()
+            .take(limit)
+            .read_to_end(&mut body)
+            .ok()?;
+        Some(Response {
+            status,
+            headers,
+            body,
+        })
     }
 }
 
@@ -375,7 +481,12 @@ pub(crate) mod testing {
 
     impl Reply {
         pub(crate) fn new(status: u16, body: &str) -> Self {
-            Self { status, headers: Vec::new(), body: body.to_owned(), delay: Duration::ZERO }
+            Self {
+                status,
+                headers: Vec::new(),
+                body: body.to_owned(),
+                delay: Duration::ZERO,
+            }
         }
         pub(crate) fn header(mut self, name: &'static str, value: &str) -> Self {
             self.headers.push((name, value.to_owned()));
@@ -402,11 +513,17 @@ pub(crate) mod testing {
             let log = Arc::clone(&seen);
             let thread = thread::spawn(move || {
                 for reply in replies {
-                    let Ok((stream, _)) = listener.accept() else { return };
+                    let Ok((stream, _)) = listener.accept() else {
+                        return;
+                    };
                     serve(stream, &reply, &log);
                 }
             });
-            Self { base, seen, thread: Some(thread) }
+            Self {
+                base,
+                seen,
+                thread: Some(thread),
+            }
         }
 
         pub(crate) fn requests(&self) -> Vec<Recorded> {
@@ -454,9 +571,17 @@ pub(crate) mod testing {
             }
         }
         let body = String::from_utf8_lossy(&data[head_end..]).into_owned();
-        log.lock().expect("request log").push(Recorded { request_line, headers, body });
+        log.lock().expect("request log").push(Recorded {
+            request_line,
+            headers,
+            body,
+        });
         thread::sleep(reply.delay);
-        let mut response = format!("HTTP/1.1 {} X\r\nConnection: close\r\nContent-Length: {}\r\n", reply.status, reply.body.len());
+        let mut response = format!(
+            "HTTP/1.1 {} X\r\nConnection: close\r\nContent-Length: {}\r\n",
+            reply.status,
+            reply.body.len()
+        );
         for (name, value) in &reply.headers {
             response.push_str(&format!("{name}: {value}\r\n"));
         }
@@ -474,11 +599,24 @@ mod tests {
 
     #[test]
     fn get_and_post_return_status_and_body_and_send_headers() {
-        let server = Server::start(vec![Reply::new(200, "{\"ok\":true}"), Reply::new(401, "nope")]);
+        let server = Server::start(vec![
+            Reply::new(200, "{\"ok\":true}"),
+            Reply::new(401, "nope"),
+        ]);
         let http = Http::new();
-        let got = http.get(&format!("{}/user", server.base), &[("Authorization", "Bearer abc")]).unwrap();
-        assert_eq!((got.status, got.body.as_slice()), (200, &b"{\"ok\":true}"[..]));
-        let posted = http.post(&format!("{}/x", server.base), &[("X-Test", "1")], "a=b").unwrap();
+        let got = http
+            .get(
+                &format!("{}/user", server.base),
+                &[("Authorization", "Bearer abc")],
+            )
+            .unwrap();
+        assert_eq!(
+            (got.status, got.body.as_slice()),
+            (200, &b"{\"ok\":true}"[..])
+        );
+        let posted = http
+            .post(&format!("{}/x", server.base), &[("X-Test", "1")], "a=b")
+            .unwrap();
         assert_eq!(posted.status, 401);
         let seen = server.requests();
         assert_eq!(seen[0].request_line, "GET /user HTTP/1.1");
@@ -490,12 +628,11 @@ mod tests {
     #[test]
     fn body_limit_is_per_call() {
         let big = "x".repeat(200 * 1024);
-        let server = Server::start(vec![
-            Reply::new(200, &big),
-            Reply::new(200, &big),
-        ]);
+        let server = Server::start(vec![Reply::new(200, &big), Reply::new(200, &big)]);
         let http = Http::new();
-        let wide = http.get_limited(&format!("{}/a", server.base), &[], 1024 * 1024).unwrap();
+        let wide = http
+            .get_limited(&format!("{}/a", server.base), &[], 1024 * 1024)
+            .unwrap();
         assert_eq!(wide.body.len(), big.len());
         let default = http.get(&format!("{}/b", server.base), &[]).unwrap();
         assert_eq!(default.body.len(), 8 * 1024);
@@ -507,14 +644,22 @@ mod tests {
         let origin = Server::start(vec![
             Reply::new(302, "").header("Location", &format!("{}/steal", target.base)),
         ]);
-        let result = Http::new().get(&format!("{}/start", origin.base), &[("Authorization", "Bearer secret")]);
+        let result = Http::new().get(
+            &format!("{}/start", origin.base),
+            &[("Authorization", "Bearer secret")],
+        );
         assert!(result.is_none());
-        assert!(target.seen.lock().unwrap().is_empty(), "the redirect target received a request");
+        assert!(
+            target.seen.lock().unwrap().is_empty(),
+            "the redirect target received a request"
+        );
     }
 
     #[test]
     fn slow_servers_time_out_instead_of_hanging() {
-        let server = Server::start(vec![Reply::new(200, "late").delayed(Duration::from_secs(3))]);
+        let server = Server::start(vec![
+            Reply::new(200, "late").delayed(Duration::from_secs(3)),
+        ]);
         let started = Instant::now();
         let result = Http::with_timeout(Duration::from_millis(300)).get(&server.base, &[]);
         assert!(result.is_none());
@@ -523,20 +668,36 @@ mod tests {
 
     #[test]
     fn each_host_is_rate_limited_on_its_own() {
-        let slow = Server::start(vec![Reply::new(200, ""), Reply::new(200, ""), Reply::new(200, ""), Reply::new(200, "")]);
+        let slow = Server::start(vec![
+            Reply::new(200, ""),
+            Reply::new(200, ""),
+            Reply::new(200, ""),
+            Reply::new(200, ""),
+        ]);
         let http = Http::with_limits(Duration::from_secs(5), 20.0, 1.0);
         let started = Instant::now();
         for _ in 0..4 {
             assert!(http.get(&slow.base, &[]).is_some());
         }
-        assert!(started.elapsed() >= Duration::from_millis(140), "4 requests at 20/s need 150ms: {:?}", started.elapsed());
+        assert!(
+            started.elapsed() >= Duration::from_millis(140),
+            "4 requests at 20/s need 150ms: {:?}",
+            started.elapsed()
+        );
 
         // Another provider's budget is untouched by the first one.
-        let (one, two) = (Server::start(vec![Reply::new(200, "")]), Server::start(vec![Reply::new(200, "")]));
+        let (one, two) = (
+            Server::start(vec![Reply::new(200, "")]),
+            Server::start(vec![Reply::new(200, "")]),
+        );
         let http = Http::with_limits(Duration::from_secs(5), 2.0, 1.0);
         let started = Instant::now();
         assert!(http.get(&one.base, &[]).is_some() && http.get(&two.base, &[]).is_some());
-        assert!(started.elapsed() < Duration::from_millis(400), "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_millis(400),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
@@ -547,7 +708,11 @@ mod tests {
         for _ in 0..3 {
             assert!(http.get(&server.base, &[]).is_some());
         }
-        assert!(started.elapsed() < Duration::from_millis(500), "{:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_millis(500),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
@@ -555,7 +720,11 @@ mod tests {
         let server = Server::start(Vec::new());
         let base = server.base.clone();
         drop(server);
-        assert!(Http::with_timeout(Duration::from_millis(500)).get(&base, &[]).is_none());
+        assert!(
+            Http::with_timeout(Duration::from_millis(500))
+                .get(&base, &[])
+                .is_none()
+        );
     }
 
     struct Counting(std::rc::Rc<std::cell::Cell<usize>>, Status);
@@ -576,16 +745,25 @@ mod tests {
     }
 
     fn candidate(secret: &[u8]) -> Candidate<'_> {
-        Candidate { secret, document: b"" }
+        Candidate {
+            secret,
+            document: b"",
+        }
     }
 
     #[test]
     fn families_without_a_verifier_are_unsupported_and_make_no_call() {
         let calls = std::rc::Rc::new(std::cell::Cell::new(0));
         let mut engine = engine(&calls, Status::Active);
-        assert_eq!(engine.check("other-rule", &candidate(b"s")), Status::Unsupported);
+        assert_eq!(
+            engine.check("other-rule", &candidate(b"s")),
+            Status::Unsupported
+        );
         assert_eq!(calls.get(), 0);
-        assert_eq!(Engine::new(false).check("slack.app-token", &candidate(b"s")), Status::Unsupported);
+        assert_eq!(
+            Engine::new(false).check("slack.app-token", &candidate(b"s")),
+            Status::Unsupported
+        );
     }
 
     #[test]
@@ -603,7 +781,11 @@ mod tests {
         let mut flaky = self::engine(&errors, Status::Error);
         flaky.check("mock-a", &candidate(b"v"));
         flaky.check("mock-a", &candidate(b"v"));
-        assert_eq!(errors.get(), 2, "an error is transient and must not be cached");
+        assert_eq!(
+            errors.get(),
+            2,
+            "an error is transient and must not be cached"
+        );
     }
 
     struct Mapped(std::rc::Rc<std::cell::Cell<usize>>, Status);
@@ -615,7 +797,10 @@ mod tests {
 
         fn radius(&self, _: &Candidate<'_>) -> Option<Radius> {
             self.0.set(self.0.get() + 1);
-            Some(Radius { account: None, groups: Vec::new() })
+            Some(Radius {
+                account: None,
+                groups: Vec::new(),
+            })
         }
     }
 
@@ -648,7 +833,11 @@ mod tests {
         let mut flaky = self::engine(&errors, Status::Error);
         assert_eq!(flaky.check("mock-a", &candidate(b"v")), Status::Error);
         assert!(flaky.radius("mock-a", &candidate(b"v")).is_none());
-        assert_eq!(errors.get(), 1, "the radius must not send a second verification");
+        assert_eq!(
+            errors.get(),
+            1,
+            "the radius must not send a second verification"
+        );
     }
 
     /// AWS answers depend on the secret found next to the key ID, not only on the ID, so a result
@@ -657,22 +846,42 @@ mod tests {
     fn an_aws_answer_is_not_reused_for_a_document_with_a_different_secret() {
         const ID: &str = concat!("AK", "IAIOSFODNN7", "EXAMPLE");
         const SECRET: &str = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY";
-        let server = super::testing::Server::start(vec![super::testing::Reply::new(200, "<GetCallerIdentityResponse/>")]);
+        let server = super::testing::Server::start(vec![super::testing::Reply::new(
+            200,
+            "<GetCallerIdentityResponse/>",
+        )]);
         let mut engine = Engine::with_routes(vec![Route {
             provider: "aws",
             matches: super::aws::aws_access_token,
-            verifier: Box::new(super::aws::sts(&std::rc::Rc::new(Http::new()), &server.base)),
+            verifier: Box::new(super::aws::sts(
+                &std::rc::Rc::new(Http::new()),
+                &server.base,
+            )),
         }]);
         let only_id = format!("aws_access_key_id = {ID}\n");
         let pair = format!("aws_access_key_id = {ID}\naws_secret_access_key = {SECRET}\n");
         let check = |engine: &mut Engine, document: &str| {
-            engine.check("aws.access-key-id", &Candidate { secret: ID.as_bytes(), document: document.as_bytes() })
+            engine.check(
+                "aws.access-key-id",
+                &Candidate {
+                    secret: ID.as_bytes(),
+                    document: document.as_bytes(),
+                },
+            )
         };
         assert_eq!(check(&mut engine, &only_id), Status::Unsupported);
-        assert_eq!(check(&mut engine, &pair), Status::Active, "the first answer was reused");
+        assert_eq!(
+            check(&mut engine, &pair),
+            Status::Active,
+            "the first answer was reused"
+        );
         assert_eq!(check(&mut engine, &pair), Status::Active);
         assert_eq!(server.requests().len(), 1, "the same pair is verified once");
-        assert_eq!(check(&mut engine, &only_id), Status::Unsupported, "and the lone ID is still unsupported");
+        assert_eq!(
+            check(&mut engine, &only_id),
+            Status::Unsupported,
+            "and the lone ID is still unsupported"
+        );
     }
 
     #[test]
@@ -682,15 +891,24 @@ mod tests {
         assert_eq!(effective_status("revoked", Status::Active), "verified");
         for live in [Status::Inactive, Status::Error, Status::Unsupported] {
             assert_eq!(effective_status("unknown", live), "unknown");
-            assert_eq!(effective_status("verified", live), "verified", "the owner inventory still counts");
+            assert_eq!(
+                effective_status("verified", live),
+                "verified",
+                "the owner inventory still counts"
+            );
         }
     }
 
     #[test]
     fn status_names_are_stable() {
-        let names: Vec<_> = [Status::Active, Status::Inactive, Status::Error, Status::Unsupported]
-            .map(Status::as_str)
-            .to_vec();
+        let names: Vec<_> = [
+            Status::Active,
+            Status::Inactive,
+            Status::Error,
+            Status::Unsupported,
+        ]
+        .map(Status::as_str)
+        .to_vec();
         assert_eq!(names, ["active", "inactive", "error", "unsupported"]);
     }
 }

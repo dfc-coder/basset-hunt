@@ -36,7 +36,12 @@ struct Position {
 }
 
 impl Position {
-    const START: Self = Self { line: 1, column: 1, column_utf16: 1, utf8_remaining: 0 };
+    const START: Self = Self {
+        line: 1,
+        column: 1,
+        column_utf16: 1,
+        utf8_remaining: 0,
+    };
 
     fn advance(&mut self, byte: u8) {
         if byte == b'\n' {
@@ -73,7 +78,9 @@ pub(crate) fn expand(input: &[u8], max_depth: u32, byte_budget: &mut usize) -> V
     let mut segments_left = MAX_BASE64_SEGMENTS;
     let mut stopped_by_depth = max_depth > 0;
     for _ in 0..max_depth {
-        let source = layers.last().map_or(input, |parent| parent.bytes.as_slice());
+        let source = layers
+            .last()
+            .map_or(input, |parent| parent.bytes.as_slice());
         let mut layer = decode_with_limits(source, bytes_left, segments_left);
         if let Some(parent) = layers.last() {
             for segment in &mut layer.segments {
@@ -102,11 +109,9 @@ pub(crate) fn expand(input: &[u8], max_depth: u32, byte_budget: &mut usize) -> V
     }
     // The depth limit hides whatever the last layer still encodes, so it counts as a limit like the
     // byte and segment budgets. The probe's output is dropped and spends no budget.
-    if stopped_by_depth {
-        if let Some(last) = layers.last_mut() {
-            let rest = decode_with_limits(&last.bytes, bytes_left, segments_left);
-            last.truncated |= !rest.segments.is_empty() || rest.truncated;
-        }
+    if stopped_by_depth && let Some(last) = layers.last_mut() {
+        let rest = decode_with_limits(&last.bytes, bytes_left, segments_left);
+        last.truncated |= !rest.segments.is_empty() || rest.truncated;
     }
     *byte_budget = bytes_left;
     layers
@@ -233,36 +238,42 @@ fn decode_with_limits(input: &[u8], byte_limit: usize, segment_limit: usize) -> 
         cursor: Position::START,
         cursor_offset: 0,
     };
-    for_each_run(input, MIN_BASE64_RUN, is_base64_byte, |run_start, run_end| {
-        let padding_end = match trailing_padding(input, run_end) {
-            Padding::None => run_end,
-            Padding::Valid(end) => end,
-            Padding::Invalid => return true,
-        };
-        if !builder.try_candidate(run_start, padding_end) {
-            return false;
-        }
-        if input[run_start..run_end].contains(&b'/') {
-            let mut component_start = run_start;
-            for (offset, &byte) in input[run_start..run_end].iter().enumerate() {
-                if byte != b'/' {
-                    continue;
-                }
-                let slash = run_start + offset;
-                if slash > component_start && !builder.try_candidate(component_start, slash) {
-                    break;
-                }
-                component_start = slash + 1;
-            }
-            if builder.document.truncated {
+    for_each_run(
+        input,
+        MIN_BASE64_RUN,
+        is_base64_byte,
+        |run_start, run_end| {
+            let padding_end = match trailing_padding(input, run_end) {
+                Padding::None => run_end,
+                Padding::Valid(end) => end,
+                Padding::Invalid => return true,
+            };
+            if !builder.try_candidate(run_start, padding_end) {
                 return false;
             }
-            if component_start < run_end && !builder.try_candidate(component_start, padding_end) {
-                return false;
+            if input[run_start..run_end].contains(&b'/') {
+                let mut component_start = run_start;
+                for (offset, &byte) in input[run_start..run_end].iter().enumerate() {
+                    if byte != b'/' {
+                        continue;
+                    }
+                    let slash = run_start + offset;
+                    if slash > component_start && !builder.try_candidate(component_start, slash) {
+                        break;
+                    }
+                    component_start = slash + 1;
+                }
+                if builder.document.truncated {
+                    return false;
+                }
+                if component_start < run_end && !builder.try_candidate(component_start, padding_end)
+                {
+                    return false;
+                }
             }
-        }
-        true
-    });
+            true
+        },
+    );
 
     if !builder.document.truncated {
         scan_hex(&mut builder);
@@ -281,9 +292,15 @@ fn scan_percent(builder: &mut DecodeBuilder<'_>) {
     let mut index = 0usize;
     while let Some(offset) = input[index..].iter().position(|&byte| byte == b'%') {
         let percent = index + offset;
-        let start = input[..percent].iter().rposition(|&byte| delimiter(byte)).map_or(0, |i| i + 1);
+        let start = input[..percent]
+            .iter()
+            .rposition(|&byte| delimiter(byte))
+            .map_or(0, |i| i + 1);
         let start = start.max(index);
-        let end = input[percent..].iter().position(|&byte| delimiter(byte)).map_or(input.len(), |i| percent + i);
+        let end = input[percent..]
+            .iter()
+            .position(|&byte| delimiter(byte))
+            .map_or(input.len(), |i| percent + i);
         index = end;
         let word = &input[start..end];
         if word.len() < MIN_PERCENT_CHARS {
@@ -297,7 +314,9 @@ fn scan_percent(builder: &mut DecodeBuilder<'_>) {
         let mut cursor = 0;
         while cursor < word.len() {
             let escaped = match word[cursor..] {
-                [b'%', high, low, ..] => hex_value(high).zip(hex_value(low)).map(|(h, l)| h << 4 | l),
+                [b'%', high, low, ..] => {
+                    hex_value(high).zip(hex_value(low)).map(|(h, l)| h << 4 | l)
+                }
                 _ => None,
             };
             builder.scratch[decoded_len] = escaped.unwrap_or(word[cursor]);
@@ -321,22 +340,29 @@ fn hex_value(byte: u8) -> Option<u8> {
 /// Hex candidates are whole alphanumeric words made only of hex digits.
 fn scan_hex(builder: &mut DecodeBuilder<'_>) {
     let input = builder.input;
-    for_each_run(input, MIN_ENCODED_CHARS, |byte| byte.is_ascii_hexdigit(), |start, end| {
-        let digits = end - start;
-        let bounded = (start == 0 || !input[start - 1].is_ascii_alphanumeric())
-            && (end == input.len() || !input[end].is_ascii_alphanumeric());
-        if !bounded || digits % 2 != 0 {
-            return true;
-        }
-        let decoded_len = digits / 2;
-        if builder.scratch.len() < decoded_len {
-            builder.scratch.resize(decoded_len, 0);
-        }
-        if hex::decode_to_slice(&input[start..end], &mut builder.scratch[..decoded_len]).is_err() {
-            return true;
-        }
-        builder.accept(decoded_len, start, "hex")
-    });
+    for_each_run(
+        input,
+        MIN_ENCODED_CHARS,
+        |byte| byte.is_ascii_hexdigit(),
+        |start, end| {
+            let digits = end - start;
+            let bounded = (start == 0 || !input[start - 1].is_ascii_alphanumeric())
+                && (end == input.len() || !input[end].is_ascii_alphanumeric());
+            if !bounded || digits % 2 != 0 {
+                return true;
+            }
+            let decoded_len = digits / 2;
+            if builder.scratch.len() < decoded_len {
+                builder.scratch.resize(decoded_len, 0);
+            }
+            if hex::decode_to_slice(&input[start..end], &mut builder.scratch[..decoded_len])
+                .is_err()
+            {
+                return true;
+            }
+            builder.accept(decoded_len, start, "hex")
+        },
+    );
 }
 
 /// Calls `visit(start, end)` for every maximal run of `in_class` bytes that is at
@@ -520,7 +546,10 @@ mod tests {
         let layers = super::expand(input.as_bytes(), 5, &mut { MAX_DECODED_BYTES });
         assert_eq!(layers.len(), 2);
         let last = &layers[1].segments[0];
-        assert_eq!(layers[1].bytes[last.decoded_range.clone()], *b"synthetic token payload");
+        assert_eq!(
+            layers[1].bytes[last.decoded_range.clone()],
+            *b"synthetic token payload"
+        );
         assert_eq!((last.line, last.column), (2, 7));
         assert_eq!(last.chain, "base64>base64");
         assert_eq!(layers[0].segments[0].chain, "base64");
@@ -531,7 +560,10 @@ mod tests {
         let inner = STANDARD.encode(b"synthetic token payload");
         let outer = STANDARD.encode(inner.as_bytes());
         assert!(super::expand(outer.as_bytes(), 0, &mut { MAX_DECODED_BYTES }).is_empty());
-        assert_eq!(super::expand(outer.as_bytes(), 1, &mut { MAX_DECODED_BYTES }).len(), 1);
+        assert_eq!(
+            super::expand(outer.as_bytes(), 1, &mut { MAX_DECODED_BYTES }).len(),
+            1
+        );
     }
 
     /// Stopping at the depth limit while the last layer still holds an encoded segment leaves bytes
@@ -540,14 +572,21 @@ mod tests {
     fn reaching_the_depth_limit_with_more_to_decode_is_flagged() {
         let inner = STANDARD.encode(b"synthetic token payload");
         let outer = STANDARD.encode(inner.as_bytes());
-        let flagged = |depth| super::expand(outer.as_bytes(), depth, &mut { MAX_DECODED_BYTES })
-            .iter().any(|layer| layer.truncated);
+        let flagged = |depth| {
+            super::expand(outer.as_bytes(), depth, &mut { MAX_DECODED_BYTES })
+                .iter()
+                .any(|layer| layer.truncated)
+        };
         assert!(flagged(1), "one layer decoded and another is left");
         assert!(!flagged(2), "everything was decoded");
         assert!(!flagged(5));
         assert!(!flagged(0), "depth 0 turns decoding off on purpose");
         let flat = STANDARD.encode(b"synthetic token payload");
-        assert!(!super::expand(flat.as_bytes(), 1, &mut { MAX_DECODED_BYTES }).iter().any(|layer| layer.truncated));
+        assert!(
+            !super::expand(flat.as_bytes(), 1, &mut { MAX_DECODED_BYTES })
+                .iter()
+                .any(|layer| layer.truncated)
+        );
     }
 
     #[test]
@@ -559,7 +598,9 @@ mod tests {
         assert_eq!(found.segments[0].column, 5);
 
         let outer = STANDARD.encode(hex_token.as_bytes());
-        let layers = super::expand(format!("x {outer}").as_bytes(), 5, &mut { MAX_DECODED_BYTES });
+        let layers = super::expand(format!("x {outer}").as_bytes(), 5, &mut {
+            MAX_DECODED_BYTES
+        });
         assert_eq!(layers.len(), 2);
         assert_eq!(layers[1].segments[0].chain, "base64>hex");
         assert_eq!(layers[1].segments[0].column, 3);
@@ -568,10 +609,19 @@ mod tests {
     #[test]
     fn ignores_odd_short_embedded_and_binary_hex() {
         assert!(base64_layer(b"abcdef012345678").segments.is_empty());
-        assert!(base64_layer(format!("zz{}", hex::encode(b"synthetic payload")).as_bytes())
-            .segments.iter().all(|s| s.chain != "hex"));
-        assert!(base64_layer(hex::encode([0xffu8, 0xfe, 0x00, 0x01, 0x80, 0x81, 0x90, 0x91]).as_bytes())
-            .segments.is_empty());
+        assert!(
+            base64_layer(format!("zz{}", hex::encode(b"synthetic payload")).as_bytes())
+                .segments
+                .iter()
+                .all(|s| s.chain != "hex")
+        );
+        assert!(
+            base64_layer(
+                hex::encode([0xffu8, 0xfe, 0x00, 0x01, 0x80, 0x81, 0x90, 0x91]).as_bytes()
+            )
+            .segments
+            .is_empty()
+        );
     }
 
     #[test]
@@ -580,16 +630,25 @@ mod tests {
         assert_eq!(found.segments.len(), 1);
         assert_eq!(found.segments[0].chain, "percent");
         assert_eq!(found.segments[0].column, 1);
-        assert_eq!(&found.bytes[found.segments[0].decoded_range.clone()], b"url=password=synthetic value&x=1");
+        assert_eq!(
+            &found.bytes[found.segments[0].decoded_range.clone()],
+            b"url=password=synthetic value&x=1"
+        );
 
         let outer = STANDARD.encode(b"password%3Dsynthetic%20value");
-        let layers = super::expand(format!("k {outer}").as_bytes(), 5, &mut { MAX_DECODED_BYTES });
+        let layers = super::expand(format!("k {outer}").as_bytes(), 5, &mut {
+            MAX_DECODED_BYTES
+        });
         assert_eq!(layers[1].segments[0].chain, "base64>percent");
     }
 
     #[test]
     fn ignores_words_without_valid_escapes() {
-        assert!(base64_layer(b"plain-text-without-escapes 100%").segments.is_empty());
+        assert!(
+            base64_layer(b"plain-text-without-escapes 100%")
+                .segments
+                .is_empty()
+        );
         assert!(base64_layer(b"bad%zzescape%2 value").segments.is_empty());
     }
 
@@ -605,11 +664,20 @@ mod tests {
         .iter()
         .map(|s| s.as_bytes().to_vec())
         .collect();
-        crate::fuzz_util::run("decode::expand", 1, &seeds, Duration::from_secs(2), |input| {
-            let mut budget = 4096usize;
-            let layers = super::expand(input, 4, &mut budget);
-            let decoded: usize = layers.iter().map(|layer| layer.bytes.len()).sum();
-            assert!(decoded <= 4096, "decoded {decoded} bytes against a 4096 budget");
-        });
+        crate::fuzz_util::run(
+            "decode::expand",
+            1,
+            &seeds,
+            Duration::from_secs(2),
+            |input| {
+                let mut budget = 4096usize;
+                let layers = super::expand(input, 4, &mut budget);
+                let decoded: usize = layers.iter().map(|layer| layer.bytes.len()).sum();
+                assert!(
+                    decoded <= 4096,
+                    "decoded {decoded} bytes against a 4096 budget"
+                );
+            },
+        );
     }
 }

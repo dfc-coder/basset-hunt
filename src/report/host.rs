@@ -120,7 +120,9 @@ fn is_shared(ip: std::net::Ipv4Addr) -> bool {
 fn class_of(ip: IpAddr) -> HostClass {
     match ip {
         IpAddr::V4(ip) if ip.is_loopback() || ip.is_unspecified() => HostClass::Loopback,
-        IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() || is_shared(ip) => HostClass::PrivateNetwork,
+        IpAddr::V4(ip) if ip.is_private() || ip.is_link_local() || is_shared(ip) => {
+            HostClass::PrivateNetwork
+        }
         IpAddr::V4(_) => HostClass::PublicAddress,
         IpAddr::V6(ip) => match ip.to_ipv4_mapped() {
             Some(mapped) => class_of(mapped.into()),

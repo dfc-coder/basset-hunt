@@ -3,41 +3,43 @@ mod audit;
 mod baseline;
 mod config;
 mod confine;
+#[path = "sources/confluence.rs"]
+mod confluence;
 mod deadline;
 mod decode;
 mod detect;
 mod evidence;
-mod git;
-mod hook;
 #[cfg(test)]
 mod fuzz_util;
-mod inputs;
-mod report;
-mod scan_pool;
-mod safelist;
-mod sarif;
-mod serve;
+mod git;
 #[path = "sources/git_url.rs"]
 mod git_url;
-#[path = "sources/image.rs"]
-mod image;
+mod hook;
 #[path = "sources/http.rs"]
 mod http;
-#[path = "sources/s3.rs"]
-mod s3;
-#[path = "sources/slack.rs"]
-mod slack;
+#[path = "sources/image.rs"]
+mod image;
+mod inputs;
 #[path = "sources/jira.rs"]
 mod jira;
-#[path = "sources/confluence.rs"]
-mod confluence;
+mod report;
+#[path = "sources/s3.rs"]
+mod s3;
+mod safelist;
+mod sarif;
+mod scan_pool;
+mod serve;
+#[path = "sources/slack.rs"]
+mod slack;
 mod verify;
 mod view;
 
 mod cli;
 pub(crate) mod scan;
 
-pub(crate) use scan::{Analysis, Audit, FindingMetadata, Location, WorkerContext, analyze_document};
+pub(crate) use scan::{
+    Analysis, Audit, FindingMetadata, Location, WorkerContext, analyze_document,
+};
 
 pub fn entry_point() -> std::process::ExitCode {
     cli::entry_point()

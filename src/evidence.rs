@@ -24,7 +24,9 @@ pub fn key() -> Result<Option<Key>> {
     };
     let bytes = hex::decode(value).context("BASSET_HMAC_KEY must be hexadecimal")?;
     ensure!(bytes.len() == 32, "BASSET_HMAC_KEY must encode 32 bytes");
-    Ok(Some(Key::new_from_slice(&bytes).map_err(|_| anyhow::anyhow!("invalid key"))?))
+    Ok(Some(
+        Key::new_from_slice(&bytes).map_err(|_| anyhow::anyhow!("invalid key"))?,
+    ))
 }
 
 pub fn fingerprint(key: &Key, bytes: &[u8]) -> String {
@@ -35,7 +37,11 @@ pub fn fingerprint(key: &Key, bytes: &[u8]) -> String {
 
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub enum State { Active, Inactive, Revoked }
+pub enum State {
+    Active,
+    Inactive,
+    Revoked,
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -55,21 +61,45 @@ pub struct Inventory(HashMap<String, Record>);
 impl Inventory {
     pub fn load(path: &Path) -> Result<Self> {
         let file = File::open(path).context("opening trusted inventory")?;
-        ensure!(file.metadata()?.len() <= 32 * 1024 * 1024, "inventory exceeds 32 MiB");
-        let rows: Vec<Record> = serde_json::from_reader(BufReader::new(file))
-            .map_err(|e| anyhow::anyhow!("invalid inventory at line {}, column {}", e.line(), e.column()))?;
+        ensure!(
+            file.metadata()?.len() <= 32 * 1024 * 1024,
+            "inventory exceeds 32 MiB"
+        );
+        let rows: Vec<Record> = serde_json::from_reader(BufReader::new(file)).map_err(|e| {
+            anyhow::anyhow!(
+                "invalid inventory at line {}, column {}",
+                e.line(),
+                e.column()
+            )
+        })?;
         let mut records = HashMap::new();
         for row in rows {
-            ensure!(row.fingerprint.len() == 64 && row.fingerprint.bytes().all(|b|
-                b.is_ascii_digit() || (b'a'..=b'f').contains(&b)), "invalid inventory fingerprint");
+            ensure!(
+                row.fingerprint.len() == 64
+                    && row
+                        .fingerprint
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                "invalid inventory fingerprint"
+            );
             ensure!(!row.owner.trim().is_empty(), "missing inventory owner");
-            ensure!(records.insert(row.fingerprint.clone(), row).is_none(), "duplicate inventory fingerprint");
+            ensure!(
+                records.insert(row.fingerprint.clone(), row).is_none(),
+                "duplicate inventory fingerprint"
+            );
         }
         Ok(Self(records))
     }
 
-    pub fn lookup(&self, digest: Option<&str>, now: u64, max_age: u64) -> (&'static str, Option<&Record>) {
-        let Some(row) = digest.and_then(|id| self.0.get(id)) else { return ("unknown", None) };
+    pub fn lookup(
+        &self,
+        digest: Option<&str>,
+        now: u64,
+        max_age: u64,
+    ) -> (&'static str, Option<&Record>) {
+        let Some(row) = digest.and_then(|id| self.0.get(id)) else {
+            return ("unknown", None);
+        };
         let state = match now.checked_sub(row.checked_at) {
             Some(age) if age <= max_age => match row.state {
                 State::Active => "verified",
@@ -94,10 +124,17 @@ mod tests {
     fn freshness_has_inclusive_boundaries() {
         let mut inventory = Inventory::default();
         let id = "a".repeat(64);
-        inventory.0.insert(id.clone(), Record {
-            fingerprint: id.clone(), state: State::Active, checked_at: 100, owner: "platform".into(),
-            permissions: Vec::new(), rotation_runbook: None,
-        });
+        inventory.0.insert(
+            id.clone(),
+            Record {
+                fingerprint: id.clone(),
+                state: State::Active,
+                checked_at: 100,
+                owner: "platform".into(),
+                permissions: Vec::new(),
+                rotation_runbook: None,
+            },
+        );
         assert_eq!(inventory.lookup(Some(&id), 99, 10).0, "stale");
         assert_eq!(inventory.lookup(Some(&id), 100, 10).0, "verified");
         assert_eq!(inventory.lookup(Some(&id), 110, 10).0, "verified");
@@ -107,9 +144,12 @@ mod tests {
 
     #[test]
     fn fingerprints_match_rfc4231_vector() -> Result<()> {
-        let key = Key::new_from_slice(&[0x0b; 20]).map_err(|_| anyhow::anyhow!("invalid test key"))?;
-        assert_eq!(fingerprint(&key, b"Hi There"),
-            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
+        let key =
+            Key::new_from_slice(&[0x0b; 20]).map_err(|_| anyhow::anyhow!("invalid test key"))?;
+        assert_eq!(
+            fingerprint(&key, b"Hi There"),
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
         Ok(())
     }
 }

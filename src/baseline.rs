@@ -103,7 +103,10 @@ impl Filter {
         let count = document.entries.len();
         let entries: BTreeSet<_> = document.entries.into_iter().collect();
         ensure!(entries.len() == count, "duplicate entry in baseline");
-        Ok(Self { entries, used: BTreeSet::new() })
+        Ok(Self {
+            entries,
+            used: BTreeSet::new(),
+        })
     }
 
     pub(crate) fn contains_any<'a>(
@@ -133,7 +136,10 @@ impl Filter {
     pub(crate) fn prune(self, path: &Path) -> Result<usize> {
         let removed = self.entries.len() - self.used.len();
         if removed > 0 {
-            let document = Document { version: 1, entries: self.used.into_iter().collect() };
+            let document = Document {
+                version: 1,
+                entries: self.used.into_iter().collect(),
+            };
             write_atomically(path, &serde_json::to_vec_pretty(&document)?)?;
         }
         Ok(removed)

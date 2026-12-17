@@ -17,7 +17,11 @@ pub(crate) enum Failure {
 
 /// Open `relative` under `root`. `expected` is the metadata taken when the file was classified; the
 /// opened file must be a regular file with the same identity (device and inode on Unix).
-pub(crate) fn open_file(root: &Path, relative: &Path, expected: &Metadata) -> Result<File, Failure> {
+pub(crate) fn open_file(
+    root: &Path,
+    relative: &Path,
+    expected: &Metadata,
+) -> Result<File, Failure> {
     let mut names = Vec::new();
     for component in relative.components() {
         match component {
@@ -54,23 +58,35 @@ fn open_components(root: &Path, names: &[&std::ffi::OsStr]) -> Result<File, Fail
 
     let (last, parents) = names.split_last().ok_or(Failure::Escaped)?;
     let mut dir = File::open(root).map_err(|_| Failure::Unreadable)?;
-    let open_at = |dir: &File, name: &std::ffi::OsStr, flags: libc::c_int| -> Result<OwnedFd, Failure> {
-        let name = CString::new(name.as_bytes()).map_err(|_| Failure::Escaped)?;
-        // SAFETY: `dir` is a live descriptor and `name` is a NUL-terminated string owned here.
-        let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags | libc::O_CLOEXEC | libc::O_NOFOLLOW) };
-        if fd >= 0 {
-            // SAFETY: `fd` was just returned by `openat` and nothing else owns it.
-            return Ok(unsafe { OwnedFd::from_raw_fd(fd) });
-        }
-        match std::io::Error::last_os_error().raw_os_error() {
-            Some(libc::ELOOP | libc::ENOTDIR) => Err(Failure::Escaped),
-            _ => Err(Failure::Unreadable),
-        }
-    };
+    let open_at =
+        |dir: &File, name: &std::ffi::OsStr, flags: libc::c_int| -> Result<OwnedFd, Failure> {
+            let name = CString::new(name.as_bytes()).map_err(|_| Failure::Escaped)?;
+            // SAFETY: `dir` is a live descriptor and `name` is a NUL-terminated string owned here.
+            let fd = unsafe {
+                libc::openat(
+                    dir.as_raw_fd(),
+                    name.as_ptr(),
+                    flags | libc::O_CLOEXEC | libc::O_NOFOLLOW,
+                )
+            };
+            if fd >= 0 {
+                // SAFETY: `fd` was just returned by `openat` and nothing else owns it.
+                return Ok(unsafe { OwnedFd::from_raw_fd(fd) });
+            }
+            match std::io::Error::last_os_error().raw_os_error() {
+                Some(libc::ELOOP | libc::ENOTDIR) => Err(Failure::Escaped),
+                _ => Err(Failure::Unreadable),
+            }
+        };
     for name in parents {
         dir = File::from(open_at(&dir, name, libc::O_RDONLY | libc::O_DIRECTORY)?);
     }
-    open_at(&dir, last, libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOCTTY).map(File::from)
+    open_at(
+        &dir,
+        last,
+        libc::O_RDONLY | libc::O_NONBLOCK | libc::O_NOCTTY,
+    )
+    .map(File::from)
 }
 
 #[cfg(not(unix))]
@@ -95,5 +111,9 @@ fn check_plain(path: &Path, directory: bool) -> Result<(), Failure> {
     let metadata = std::fs::symlink_metadata(path).map_err(|_| Failure::Unreadable)?;
     // `is_symlink` covers symbolic links and junctions, but not cloud placeholders, which are ordinary files.
     let link = metadata.file_type().is_symlink();
-    if link || (directory && !metadata.is_dir()) { Err(Failure::Escaped) } else { Ok(()) }
+    if link || (directory && !metadata.is_dir()) {
+        Err(Failure::Escaped)
+    } else {
+        Ok(())
+    }
 }

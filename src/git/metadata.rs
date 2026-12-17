@@ -18,7 +18,16 @@ pub(super) fn scan<W: Write>(
     selection: &[&str],
     audit: &mut Audit<W>,
 ) -> Result<()> {
-    let mut args = vec!["log", "-z", "--reverse", "--topo-order", "--no-show-signature", "--no-color", "--notes=*", FORMAT];
+    let mut args = vec![
+        "log",
+        "-z",
+        "--reverse",
+        "--topo-order",
+        "--no-show-signature",
+        "--no-color",
+        "--notes=*",
+        FORMAT,
+    ];
     args.extend(selection);
     args.push("--");
     let limit = usize::try_from(audit.limit).unwrap_or(usize::MAX);
@@ -34,7 +43,12 @@ pub(super) fn scan<W: Write>(
             let message = fields.next().unwrap_or_default();
             if oversized {
                 let path = format!("{oid}:metadata");
-                let loc = Location { source, path: &path, revision: Some(oid), blob: None };
+                let loc = Location {
+                    source,
+                    path: &path,
+                    revision: Some(oid),
+                    blob: None,
+                };
                 audit.skip(&loc, "commit metadata exceeds --max-bytes")?;
                 continue;
             }
@@ -58,7 +72,12 @@ fn document<W: Write>(
         return Ok(());
     }
     let path = format!("{oid}:{field}");
-    let loc = Location { source, path: &path, revision: Some(oid), blob: None };
+    let loc = Location {
+        source,
+        path: &path,
+        revision: Some(oid),
+        blob: None,
+    };
     audit.field = Some(field);
     let result = audit.document(loc, text);
     audit.field = None;
@@ -97,9 +116,18 @@ mod tests {
     #[test]
     fn records_are_nul_separated_and_bounded() {
         let mut input = Cursor::new(b"one\0two-is-long\0tail".to_vec());
-        assert_eq!(read_record(&mut input, 100).unwrap(), Some((b"one".to_vec(), false)));
-        assert_eq!(read_record(&mut input, 4).unwrap(), Some((b"two-".to_vec(), true)));
-        assert_eq!(read_record(&mut input, 100).unwrap(), Some((b"tail".to_vec(), false)));
+        assert_eq!(
+            read_record(&mut input, 100).unwrap(),
+            Some((b"one".to_vec(), false))
+        );
+        assert_eq!(
+            read_record(&mut input, 4).unwrap(),
+            Some((b"two-".to_vec(), true))
+        );
+        assert_eq!(
+            read_record(&mut input, 100).unwrap(),
+            Some((b"tail".to_vec(), false))
+        );
         assert_eq!(read_record(&mut input, 100).unwrap(), None);
     }
 
@@ -107,12 +135,17 @@ mod tests {
     fn fuzz_record_reader_respects_its_limit() {
         use std::time::Duration;
         let seeds = vec![b"a\0b\0\0c".to_vec(), vec![b'x'; 300], b"\0".to_vec()];
-        crate::fuzz_util::run("git::metadata records", 5, &seeds, Duration::from_secs(1), |input| {
-            let mut reader = std::io::Cursor::new(input);
-            while let Ok(Some((data, _))) = read_record(&mut reader, 64) {
-                assert!(data.len() <= 64);
-            }
-        });
+        crate::fuzz_util::run(
+            "git::metadata records",
+            5,
+            &seeds,
+            Duration::from_secs(1),
+            |input| {
+                let mut reader = std::io::Cursor::new(input);
+                while let Ok(Some((data, _))) = read_record(&mut reader, 64) {
+                    assert!(data.len() <= 64);
+                }
+            },
+        );
     }
 }
-

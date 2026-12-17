@@ -30,21 +30,34 @@ pub(crate) struct Report {
 }
 
 pub(crate) fn run(path: &Path) -> Result<()> {
-    ensure!(io_terminal(), "basset view requires an interactive terminal (stdin and stdout must be TTYs)");
+    ensure!(
+        io_terminal(),
+        "basset view requires an interactive terminal (stdin and stdout must be TTYs)"
+    );
     let jq = find_tool("jq")?;
     let gum = find_tool("gum")?;
     let report = read_report(path)?;
     let projection = project::project_with_jq(&report, &jq)?;
-    println!("Scan: {} — {} occurrence(s)", execution_label(projection.execution), projection.occurrences.len());
+    println!(
+        "Scan: {} — {} occurrence(s)",
+        execution_label(projection.execution),
+        projection.occurrences.len()
+    );
     if projection.occurrences.is_empty() {
         return Ok(());
     }
 
-    let rows: Vec<String> = projection.occurrences.iter().map(project::format_row).collect();
+    let rows: Vec<String> = projection
+        .occurrences
+        .iter()
+        .map(project::format_row)
+        .collect();
     loop {
         let selected = run_gum_filter(&gum, &rows)?;
         let Some(selected) = selected else { break };
-        let Some(occurrence) = rows.iter().position(|row| row == &selected)
+        let Some(occurrence) = rows
+            .iter()
+            .position(|row| row == &selected)
             .and_then(|index| projection.occurrences.get(index))
         else {
             bail!("gum filter returned an unknown selection");
@@ -68,7 +81,9 @@ fn io_terminal() -> bool {
 
 /// Find only an executable addressed by an absolute PATH entry outside the current checkout.
 fn find_tool(name: &str) -> Result<PathBuf> {
-    let cwd = std::env::current_dir().context("cannot determine current directory")?.canonicalize()?;
+    let cwd = std::env::current_dir()
+        .context("cannot determine current directory")?
+        .canonicalize()?;
     let checkout = cwd
         .ancestors()
         .find(|path| path.join(".git").exists())
@@ -80,14 +95,19 @@ fn find_tool(name: &str) -> Result<PathBuf> {
             continue;
         }
         for candidate_name in tool_names(name) {
-            let Ok(candidate) = entry.join(candidate_name).canonicalize() else { continue };
-            if candidate.starts_with(checkout) || !candidate.is_file() || !is_executable(&candidate) {
+            let Ok(candidate) = entry.join(candidate_name).canonicalize() else {
+                continue;
+            };
+            if candidate.starts_with(checkout) || !candidate.is_file() || !is_executable(&candidate)
+            {
                 continue;
             }
             return Ok(candidate);
         }
     }
-    bail!("{name} is required by basset view; install it and ensure it is on PATH outside the checkout")
+    bail!(
+        "{name} is required by basset view; install it and ensure it is on PATH outside the checkout"
+    )
 }
 
 #[cfg(windows)]
@@ -113,7 +133,11 @@ fn is_executable(path: &Path) -> bool {
 
 fn run_gum_filter(gum: &Path, rows: &[String]) -> Result<Option<String>> {
     let mut child = Command::new(gum)
-        .args(["filter", "--limit=1", "--placeholder=Search rules, locations, or verification state…"])
+        .args([
+            "filter",
+            "--limit=1",
+            "--placeholder=Search rules, locations, or verification state…",
+        ])
         .env_remove("GUM_FILTER_INPUT_DELIMITER")
         .env_remove("GUM_FILTER_OUTPUT_DELIMITER")
         .env_remove("GUM_FILTER_HEADER")
@@ -124,15 +148,21 @@ fn run_gum_filter(gum: &Path, rows: &[String]) -> Result<Option<String>> {
         .spawn()
         .context("cannot start gum filter")?;
     let input = rows.join("\n");
-    let mut stdin = child.stdin.take().context("gum filter stdin is unavailable")?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .context("gum filter stdin is unavailable")?;
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
-    let output = child.wait_with_output().context("cannot read gum filter output")?;
+    let output = child
+        .wait_with_output()
+        .context("cannot read gum filter output")?;
     let _ = writer.join();
     if output.status.code() == Some(130) {
         return Ok(None);
     }
     ensure!(output.status.success(), "gum filter failed");
-    let selected = String::from_utf8(output.stdout).context("gum filter returned non-text output")?;
+    let selected =
+        String::from_utf8(output.stdout).context("gum filter returned non-text output")?;
     let selected = selected.trim_end_matches(['\r', '\n']);
     Ok((!selected.is_empty()).then(|| selected.to_owned()))
 }
@@ -146,7 +176,10 @@ fn run_gum_pager(gum: &Path, detail: &str) -> Result<()> {
         .stderr(Stdio::inherit())
         .spawn()
         .context("cannot start gum pager")?;
-    let mut stdin = child.stdin.take().context("gum pager stdin is unavailable")?;
+    let mut stdin = child
+        .stdin
+        .take()
+        .context("gum pager stdin is unavailable")?;
     let input = detail.to_owned();
     // Keyboard input comes from the terminal, so the content can be written on a separate thread.
     let writer = std::thread::spawn(move || stdin.write_all(input.as_bytes()));
@@ -163,7 +196,10 @@ pub(crate) fn read_report(path: &Path) -> Result<Report> {
     file.take(MAX_ARTIFACT_BYTES + 1)
         .read_to_end(&mut bytes)
         .with_context(|| format!("cannot read {path:?}"))?;
-    ensure!(bytes.len() as u64 <= MAX_ARTIFACT_BYTES, "artifact exceeds the 16 MiB limit");
+    ensure!(
+        bytes.len() as u64 <= MAX_ARTIFACT_BYTES,
+        "artifact exceeds the 16 MiB limit"
+    );
     parse_report(&bytes)
 }
 
@@ -173,7 +209,9 @@ fn open_regular_file(path: &Path) -> Result<File> {
     let metadata = fs::metadata(path).with_context(|| format!("cannot read {path:?}"))?;
     ensure!(metadata.is_file(), "{path:?} is not a regular file");
     let file = open_without_blocking(path).with_context(|| format!("cannot read {path:?}"))?;
-    let handle = file.metadata().with_context(|| format!("cannot read {path:?}"))?;
+    let handle = file
+        .metadata()
+        .with_context(|| format!("cannot read {path:?}"))?;
     ensure!(handle.is_file(), "{path:?} is not a regular file");
     Ok(file)
 }
@@ -199,7 +237,10 @@ fn open_without_blocking(path: &Path) -> std::io::Result<File> {
 /// Rejects URLs and UNC-style paths (`\\`, `//`, mixed separators) before any filesystem access.
 fn reject_remote(path: &Path) -> Result<()> {
     let text = path.to_string_lossy();
-    ensure!(!is_remote(&text), "remote inputs are not supported; pass a local file");
+    ensure!(
+        !is_remote(&text),
+        "remote inputs are not supported; pass a local file"
+    );
     Ok(())
 }
 
@@ -224,16 +265,18 @@ fn has_drive_letter(text: &str) -> bool {
 fn is_scheme(text: &str) -> bool {
     let mut chars = text.chars();
     text.len() >= 2
-        && chars.next().is_some_and(|first| first.is_ascii_alphabetic())
+        && chars
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic())
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
 pub(crate) fn parse_report(bytes: &[u8]) -> Result<Report> {
     let mut deserializer = Deserializer::from_slice(bytes);
     let document = Value::deserialize(&mut deserializer).map_err(json_error)?;
-    deserializer
-        .end()
-        .map_err(|_| anyhow!("unexpected data after the JSON document; expected exactly one document"))?;
+    deserializer.end().map_err(|_| {
+        anyhow!("unexpected data after the JSON document; expected exactly one document")
+    })?;
     into_report(document)
 }
 
@@ -242,7 +285,11 @@ fn json_error(error: serde_json::Error) -> anyhow::Error {
     if error.is_eof() {
         anyhow!("truncated or empty JSON document")
     } else {
-        anyhow!("invalid JSON at line {} column {}", error.line(), error.column())
+        anyhow!(
+            "invalid JSON at line {} column {}",
+            error.line(),
+            error.column()
+        )
     }
 }
 
@@ -262,32 +309,55 @@ fn into_report(document: Value) -> Result<Report> {
     let Value::Object(mut run) = run else {
         bail!("SARIF run is not an object");
     };
-    let driver = run.get("tool").and_then(|tool| tool.pointer("/driver/name")).and_then(Value::as_str);
-    ensure!(driver == Some(DRIVER_NAME), "SARIF run was not produced by Basset");
+    let driver = run
+        .get("tool")
+        .and_then(|tool| tool.pointer("/driver/name"))
+        .and_then(Value::as_str);
+    ensure!(
+        driver == Some(DRIVER_NAME),
+        "SARIF run was not produced by Basset"
+    );
     let Some(Value::Array(results)) = run.remove("results") else {
         bail!("SARIF run has no results array");
     };
-    ensure!(results.len() <= MAX_RESULTS, "artifact has more than {MAX_RESULTS} results");
+    ensure!(
+        results.len() <= MAX_RESULTS,
+        "artifact has more than {MAX_RESULTS} results"
+    );
     for (index, result) in results.iter().enumerate() {
         validate_result(result)
             .with_context(|| format!("result {} is not a Basset occurrence", index + 1))?;
     }
-    Ok(Report { execution: execution_status(&run), results })
+    Ok(Report {
+        execution: execution_status(&run),
+        results,
+    })
 }
 
 /// Checks only the fields the viewer reads. Unknown properties are ignored, not shown.
 fn validate_result(result: &Value) -> Result<()> {
     let result = result.as_object().context("occurrence is not an object")?;
     let rule_id = result.get("ruleId").and_then(Value::as_str);
-    ensure!(rule_id.is_some_and(|id| !id.is_empty()), "ruleId must be a non-empty string");
-    let locations = result.get("locations").and_then(Value::as_array).context("locations must be an array")?;
+    ensure!(
+        rule_id.is_some_and(|id| !id.is_empty()),
+        "ruleId must be a non-empty string"
+    );
+    let locations = result
+        .get("locations")
+        .and_then(Value::as_array)
+        .context("locations must be an array")?;
     // One location per occurrence keeps every recorded location visible; a second one would be dropped.
     let [location] = locations.as_slice() else {
         bail!("expected exactly one location, found {}", locations.len());
     };
-    match (location.get("physicalLocation"), location.get("logicalLocations")) {
+    match (
+        location.get("physicalLocation"),
+        location.get("logicalLocations"),
+    ) {
         (Some(physical), None) => ensure!(
-            physical.pointer("/artifactLocation/uri").is_some_and(Value::is_string),
+            physical
+                .pointer("/artifactLocation/uri")
+                .is_some_and(Value::is_string),
             "physicalLocation needs artifactLocation.uri"
         ),
         (None, Some(logical)) => {
@@ -306,8 +376,15 @@ fn validate_result(result: &Value) -> Result<()> {
 }
 
 fn execution_status(run: &Map<String, Value>) -> ExecutionStatus {
-    match run.get("invocations").and_then(Value::as_array).map(Vec::as_slice) {
-        Some([invocation]) => match invocation.get("executionSuccessful").and_then(Value::as_bool) {
+    match run
+        .get("invocations")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+    {
+        Some([invocation]) => match invocation
+            .get("executionSuccessful")
+            .and_then(Value::as_bool)
+        {
             Some(true) => ExecutionStatus::Complete,
             Some(false) => ExecutionStatus::Incomplete,
             None => ExecutionStatus::Unknown,
@@ -338,10 +415,15 @@ mod tests {
 
     impl ScratchDir {
         fn new() -> Self {
-            let nanos = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
+            let nanos = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos();
             for attempt in 0..100u32 {
-                let path = std::env::temp_dir()
-                    .join(format!("basset-view-{}-{nanos}-{attempt}", std::process::id()));
+                let path = std::env::temp_dir().join(format!(
+                    "basset-view-{}-{nanos}-{attempt}",
+                    std::process::id()
+                ));
                 match new_private_dir(&path) {
                     Ok(()) => return Self(path),
                     // An existing name, even a symlink, is never reused: the create call does not follow it.
@@ -358,7 +440,10 @@ mod tests {
 
         fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
             let path = self.0.join(name);
-            create_new(&path).expect("create scratch file").write_all(bytes).expect("write scratch file");
+            create_new(&path)
+                .expect("create scratch file")
+                .write_all(bytes)
+                .expect("write scratch file");
             path
         }
 
@@ -367,7 +452,8 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
 
             let path = self.file(name, script.as_bytes());
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).expect("make script executable");
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700))
+                .expect("make script executable");
             path
         }
     }
@@ -434,7 +520,10 @@ mod tests {
     }
 
     fn rejection(document: &Value) -> String {
-        format!("{:#}", parse_report(&bytes_of(document)).expect_err("document must be rejected"))
+        format!(
+            "{:#}",
+            parse_report(&bytes_of(document)).expect_err("document must be rejected")
+        )
     }
 
     fn at<'a>(document: &'a mut Value, pointer: &str) -> &'a mut Value {
@@ -460,8 +549,14 @@ mod tests {
     #[test]
     fn zero_results_are_labelled_by_status_and_never_read_as_clean() {
         let statuses = [
-            (Some(json!([{ "executionSuccessful": true }])), ExecutionStatus::Complete),
-            (Some(json!([{ "executionSuccessful": false }])), ExecutionStatus::Incomplete),
+            (
+                Some(json!([{ "executionSuccessful": true }])),
+                ExecutionStatus::Complete,
+            ),
+            (
+                Some(json!([{ "executionSuccessful": false }])),
+                ExecutionStatus::Incomplete,
+            ),
             (None, ExecutionStatus::Unknown),
         ];
         for (invocations, expected) in statuses {
@@ -487,7 +582,8 @@ mod tests {
         for invocations in cases {
             let mut run = run(json!([result("aws-key", 1)]));
             run["invocations"] = invocations.clone();
-            let report = parse_report(&bytes_of(&sarif(json!([run])))).expect("report with unknown status");
+            let report =
+                parse_report(&bytes_of(&sarif(json!([run])))).expect("report with unknown status");
             assert_eq!(report.execution, ExecutionStatus::Unknown, "{invocations}");
             assert_eq!(report.results.len(), 1);
         }
@@ -505,7 +601,10 @@ mod tests {
             "0001 [Not verified] aws-key — config/a.env:1:1".to_owned(),
             "0002 [Not verified] aws-key — config/a.env:1:1".to_owned(),
         ];
-        assert_eq!(run_gum_filter(&filter, &rows).expect("filter selection"), Some(rows[1].clone()));
+        assert_eq!(
+            run_gum_filter(&filter, &rows).expect("filter selection"),
+            Some(rows[1].clone())
+        );
 
         let pager = scratch.executable(
             "gum-pager",
@@ -513,7 +612,8 @@ mod tests {
         );
         let detail = "Rule: aws-key\nLocation: message:7\nCommit: deadbeef";
         run_gum_pager(&pager, detail).expect("pager runs");
-        let received = fs::read_to_string(scratch.path().join("gum-pager.out")).expect("pager output");
+        let received =
+            fs::read_to_string(scratch.path().join("gum-pager.out")).expect("pager output");
         assert_eq!(received, detail, "detail must arrive on stdin, not argv");
     }
 
@@ -522,7 +622,10 @@ mod tests {
     fn gum_cancel_is_normal_and_child_failures_are_reported() {
         let scratch = ScratchDir::new();
         let cancel = scratch.executable("gum-cancel", "#!/bin/sh\nexit 130\n");
-        assert_eq!(run_gum_filter(&cancel, &["safe row".to_owned()]).expect("cancel"), None);
+        assert_eq!(
+            run_gum_filter(&cancel, &["safe row".to_owned()]).expect("cancel"),
+            None
+        );
 
         let fail = scratch.executable("gum-fail", "#!/bin/sh\nexit 9\n");
         assert!(run_gum_filter(&fail, &["safe row".to_owned()]).is_err());
@@ -532,7 +635,10 @@ mod tests {
     #[test]
     fn directories_are_rejected_without_reading_them() {
         let scratch = ScratchDir::new();
-        let error = format!("{:#}", read_report(scratch.path()).expect_err("directory must be rejected"));
+        let error = format!(
+            "{:#}",
+            read_report(scratch.path()).expect_err("directory must be rejected")
+        );
         assert!(error.contains("regular file"), "{error}");
     }
 
@@ -541,7 +647,10 @@ mod tests {
     fn fifo_is_rejected_without_waiting_for_a_writer() {
         let scratch = ScratchDir::new();
         let fifo = scratch.path().join("fifo");
-        let status = Command::new("mkfifo").arg(&fifo).status().expect("run mkfifo");
+        let status = Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .expect("run mkfifo");
         assert!(status.success());
 
         let (sender, receiver) = mpsc::channel();
@@ -568,7 +677,11 @@ mod tests {
         // SAFETY: the descriptor is owned by `file`, which stays alive for the whole call.
         let flags = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETFL) };
         assert!(flags >= 0, "F_GETFL failed");
-        assert_ne!(flags & libc::O_NONBLOCK, 0, "artifact descriptor must be O_NONBLOCK");
+        assert_ne!(
+            flags & libc::O_NONBLOCK,
+            0,
+            "artifact descriptor must be O_NONBLOCK"
+        );
         assert!(file.metadata().expect("handle metadata").is_file());
     }
 
@@ -588,7 +701,10 @@ mod tests {
             "ssh://host/basset.sarif",
         ];
         for input in inputs {
-            assert!(reject_remote(Path::new(input)).is_err(), "{input} was accepted");
+            assert!(
+                reject_remote(Path::new(input)).is_err(),
+                "{input} was accepted"
+            );
         }
     }
 
@@ -604,23 +720,38 @@ mod tests {
             "relative/basset.sarif",
         ];
         for input in inputs {
-            assert!(reject_remote(Path::new(input)).is_ok(), "{input} was rejected");
+            assert!(
+                reject_remote(Path::new(input)).is_ok(),
+                "{input} was rejected"
+            );
         }
     }
 
     #[test]
     fn remote_inputs_fail_before_any_filesystem_access() {
-        for input in ["//server/share/basset.sarif", "https://example.test/basset.sarif"] {
-            let error = format!("{:#}", read_report(Path::new(input)).expect_err("remote input must be rejected"));
+        for input in [
+            "//server/share/basset.sarif",
+            "https://example.test/basset.sarif",
+        ] {
+            let error = format!(
+                "{:#}",
+                read_report(Path::new(input)).expect_err("remote input must be rejected")
+            );
             assert!(error.contains("local file"), "{input}: {error}");
-            assert!(!error.contains("cannot read"), "{input} reached the filesystem: {error}");
+            assert!(
+                !error.contains("cannot read"),
+                "{input} reached the filesystem: {error}"
+            );
         }
     }
 
     #[test]
     fn missing_input_error_escapes_the_path_it_names() {
         let path = std::env::temp_dir().join("basset-view-missing\n\u{202e}.sarif");
-        let error = format!("{:#}", read_report(&path).expect_err("missing file must be rejected"));
+        let error = format!(
+            "{:#}",
+            read_report(&path).expect_err("missing file must be rejected")
+        );
         assert!(!error.contains('\n'), "{error:?}");
         assert!(!error.contains('\u{202e}'), "{error:?}");
         assert!(error.contains("\\n"), "{error:?}");
@@ -638,7 +769,10 @@ mod tests {
             // Privileged users read files whatever the mode bits say; there is nothing to refuse.
             return;
         }
-        let error = format!("{:#}", read_report(&file).expect_err("unreadable file must be rejected"));
+        let error = format!(
+            "{:#}",
+            read_report(&file).expect_err("unreadable file must be rejected")
+        );
         assert!(error.contains("cannot read"), "{error}");
     }
 
@@ -660,7 +794,10 @@ mod tests {
         let target = scratch.path().join("target.sarif");
         let link = scratch.path().join("link.sarif");
         std::os::unix::fs::symlink(&target, &link).expect("create symlink");
-        assert!(create_new(&link).is_err(), "fixture must not follow an existing symlink");
+        assert!(
+            create_new(&link).is_err(),
+            "fixture must not follow an existing symlink"
+        );
         assert!(!target.exists(), "symlink target must stay untouched");
     }
 
@@ -677,7 +814,10 @@ mod tests {
         let mut over = exact;
         over.push(b' ');
         let file = scratch.file("over-limit.sarif", &over);
-        let error = format!("{:#}", read_report(&file).expect_err("16 MiB + 1 byte must be rejected"));
+        let error = format!(
+            "{:#}",
+            read_report(&file).expect_err("16 MiB + 1 byte must be rejected")
+        );
         assert!(error.contains("16 MiB"), "{error}");
     }
 
@@ -690,7 +830,8 @@ mod tests {
         assert_eq!(MAX_RESULTS, 1_000);
         let mut run_1000 = run(json!(results_fixture(1_000)));
         run_1000["invocations"] = json!([{ "executionSuccessful": true }]);
-        let report = parse_report(&bytes_of(&sarif(json!([run_1000])))).expect("1000 results are within the limit");
+        let report = parse_report(&bytes_of(&sarif(json!([run_1000]))))
+            .expect("1000 results are within the limit");
         assert_eq!(report.results.len(), 1_000);
         assert_eq!(report.results.last(), Some(&result("aws-key", 1_000)));
 
@@ -722,7 +863,13 @@ mod tests {
     fn single_document_may_be_followed_by_whitespace() {
         let mut input = bytes_of(&valid_document());
         input.extend_from_slice(b"\n\r\n  ");
-        assert_eq!(parse_report(&input).expect("whitespace is allowed").results.len(), 1);
+        assert_eq!(
+            parse_report(&input)
+                .expect("whitespace is allowed")
+                .results
+                .len(),
+            1
+        );
     }
 
     #[test]
@@ -738,7 +885,10 @@ mod tests {
         assert!(rejection(&version).contains("2.1.0"));
 
         let mut missing_version = valid_document();
-        missing_version.as_object_mut().expect("object").remove("version");
+        missing_version
+            .as_object_mut()
+            .expect("object")
+            .remove("version");
         assert!(rejection(&missing_version).contains("2.1.0"));
 
         let mut other_driver = valid_document();
@@ -746,12 +896,18 @@ mod tests {
         assert!(rejection(&other_driver).contains("Basset"));
 
         let mut missing_driver = valid_document();
-        missing_driver["runs"][0]["tool"].as_object_mut().expect("tool").remove("driver");
+        missing_driver["runs"][0]["tool"]
+            .as_object_mut()
+            .expect("tool")
+            .remove("driver");
         assert!(rejection(&missing_driver).contains("Basset"));
 
         let mut two_runs = valid_document();
         let run_copy = two_runs["runs"][0].clone();
-        two_runs["runs"].as_array_mut().expect("runs").push(run_copy);
+        two_runs["runs"]
+            .as_array_mut()
+            .expect("runs")
+            .push(run_copy);
         assert!(rejection(&two_runs).contains("exactly one"));
 
         let mut no_runs = valid_document();
@@ -762,7 +918,10 @@ mod tests {
     #[test]
     fn missing_or_bad_results_are_rejected() {
         let mut missing = valid_document();
-        missing["runs"][0].as_object_mut().expect("run").remove("results");
+        missing["runs"][0]
+            .as_object_mut()
+            .expect("run")
+            .remove("results");
         assert!(rejection(&missing).contains("results"));
 
         let mut not_array = valid_document();
@@ -776,7 +935,10 @@ mod tests {
         assert!(rejection(&bad_last).contains("result 3"));
 
         let mut missing_rule = valid_document();
-        at(&mut missing_rule, "/runs/0/results/0").as_object_mut().expect("result").remove("ruleId");
+        at(&mut missing_rule, "/runs/0/results/0")
+            .as_object_mut()
+            .expect("result")
+            .remove("ruleId");
         assert!(rejection(&missing_rule).contains("result 1"));
 
         let mut empty_rule = valid_document();
@@ -793,7 +955,10 @@ mod tests {
 
         let mut two_locations = valid_document();
         let location = at(&mut two_locations, "/runs/0/results/0/locations/0").clone();
-        at(&mut two_locations, "/runs/0/results/0/locations").as_array_mut().expect("locations").push(location);
+        at(&mut two_locations, "/runs/0/results/0/locations")
+            .as_array_mut()
+            .expect("locations")
+            .push(location);
         assert!(rejection(&two_locations).contains("exactly one location"));
 
         let mut neither = valid_document();
@@ -806,8 +971,13 @@ mod tests {
         assert!(rejection(&both).contains("result 1"));
 
         let mut no_uri = valid_document();
-        at(&mut no_uri, "/runs/0/results/0/locations/0/physicalLocation/artifactLocation").as_object_mut()
-            .expect("artifact location").remove("uri");
+        at(
+            &mut no_uri,
+            "/runs/0/results/0/locations/0/physicalLocation/artifactLocation",
+        )
+        .as_object_mut()
+        .expect("artifact location")
+        .remove("uri");
         assert!(rejection(&no_uri).contains("result 1"));
 
         let mut bad_properties = valid_document();
@@ -833,14 +1003,27 @@ mod tests {
         const SENTINEL: &str = "BASSET-SENTINEL-7f3a";
         let inputs = [
             format!(r#"{{"version":"{SENTINEL}","runs":[]}}"#),
-            format!(r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"{SENTINEL}"}}}},"results":[]}}]}}"#),
-            format!(r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"Basset"}}}},"results":["{SENTINEL}" 1]}}]}}"#),
-            format!(r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"Basset"}}}},"results":{{"x":"{SENTINEL}"}}}}]}}"#),
-            format!(r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"Basset"}}}},"results":[{{"ruleId":5,"message":{{"text":"{SENTINEL}"}}}}]}}]}}"#),
-            format!(r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"Basset"}}}},"results":[]}}]}} {SENTINEL}"#),
+            format!(
+                r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"{SENTINEL}"}}}},"results":[]}}]}}"#
+            ),
+            format!(
+                r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"Basset"}}}},"results":["{SENTINEL}" 1]}}]}}"#
+            ),
+            format!(
+                r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"Basset"}}}},"results":{{"x":"{SENTINEL}"}}}}]}}"#
+            ),
+            format!(
+                r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"Basset"}}}},"results":[{{"ruleId":5,"message":{{"text":"{SENTINEL}"}}}}]}}]}}"#
+            ),
+            format!(
+                r#"{{"version":"2.1.0","runs":[{{"tool":{{"driver":{{"name":"Basset"}}}},"results":[]}}]}} {SENTINEL}"#
+            ),
         ];
         for input in inputs {
-            let error = format!("{:#}", parse_report(input.as_bytes()).expect_err("input must be rejected"));
+            let error = format!(
+                "{:#}",
+                parse_report(input.as_bytes()).expect_err("input must be rejected")
+            );
             assert!(!error.contains(SENTINEL), "{error}");
         }
     }
