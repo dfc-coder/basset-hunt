@@ -1,16 +1,13 @@
 use std::cell::Cell;
-use std::collections::BTreeMap;
 use std::fs::Metadata;
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc::{self, Receiver, SyncSender}};
-use std::thread;
 
 use anyhow::{Context, Result, ensure};
 use serde::Deserialize;
 use walkdir::{DirEntry, WalkDir};
 
-use crate::{Analysis, Audit, Location, WorkerContext, analyze_document, archive, confine, decode};
+use crate::{Analysis, Audit, Location, WorkerContext, analyze_document, archive, confine, decode, scan_pool::ScanPool};
 
 pub fn bounded(input: impl Read, limit: u64) -> Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
@@ -62,16 +59,15 @@ struct FileJob {
     size: u64,
 }
 
-struct JobResult {
-    sequence: usize,
-    job: FileJob,
-    output: FileOutput,
-}
-
 enum FileOutput {
     Skipped(&'static str),
     Archive(Vec<u8>),
     Analyzed { bytes: Option<Vec<u8>>, analysis: Analysis },
+}
+
+struct JobResult {
+    job: FileJob,
+    output: FileOutput,
 }
 
 fn walk_entries<'a>(root: &'a Path, counts: &'a WalkCounts) -> impl Iterator<Item = walkdir::Result<DirEntry>> + 'a {
@@ -187,22 +183,6 @@ fn worker_output(result: std::thread::Result<Result<FileOutput>>) -> FileOutput 
     }
 }
 
-fn worker_loop(
-    jobs: Arc<Mutex<Receiver<(usize, FileJob)>>>,
-    results: SyncSender<JobResult>,
-    context: &WorkerContext,
-) {
-    loop {
-        let received = jobs.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).recv();
-        let Ok((sequence, job)) = received else { return; };
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| analyze_file(&job, context)));
-        let output = worker_output(result);
-        if results.send(JobResult { sequence, job, output }).is_err() {
-            return;
-        }
-    }
-}
-
 fn emit_result<W: Write>(result: JobResult, audit: &mut Audit<W>) -> Result<()> {
     let loc = Location { source: "filesystem", path: &result.job.display, revision: None, blob: None };
     match result.output {
@@ -210,34 +190,6 @@ fn emit_result<W: Write>(result: JobResult, audit: &mut Audit<W>) -> Result<()> 
         FileOutput::Archive(bytes) => audit.document(loc, &bytes),
         FileOutput::Analyzed { bytes, analysis } => audit.emit_worker_analysis(&loc, bytes.as_deref(), analysis),
     }
-}
-
-fn take_next<T>(pending: &mut BTreeMap<usize, T>, next: &mut usize) -> Option<T> {
-    let result = pending.remove(next)?;
-    *next += 1;
-    Some(result)
-}
-
-fn receive_and_emit<W: Write>(
-    results: &Receiver<JobResult>,
-    pending: &mut BTreeMap<usize, JobResult>,
-    sizes: &mut BTreeMap<usize, u64>,
-    next_to_emit: &mut usize,
-    received: &mut usize,
-    pending_bytes: &mut u64,
-    audit: &mut Audit<W>,
-) -> Result<()> {
-    let result = results.recv().context("filesystem worker results closed unexpectedly")?;
-    *received += 1;
-    pending.insert(result.sequence, result);
-    while let Some(result) = take_next(pending, next_to_emit) {
-        let size = sizes.remove(&(*next_to_emit - 1))
-            .context("missing in-flight size for worker result")?;
-        *pending_bytes = (*pending_bytes).checked_sub(size)
-            .context("invalid in-flight byte count")?;
-        emit_result(result, audit)?;
-    }
-    Ok(())
 }
 
 fn process_parallel<I, W>(
@@ -251,103 +203,41 @@ where
     I: Iterator<Item = walkdir::Result<DirEntry>>,
     W: Write,
 {
+    let Some(pool) = ScanPool::new(threads) else {
+        return process_sequential(walker, root, counts, audit);
+    };
     let context = audit.worker_context();
-    let window = 4 * threads;
-    thread::scope(|scope| -> Result<()> {
-        let (jobs_tx, jobs_rx) = mpsc::sync_channel::<(usize, FileJob)>(window);
-        let (results_tx, results_rx) = mpsc::sync_channel::<JobResult>(window);
-        let jobs_rx = Arc::new(Mutex::new(jobs_rx));
-        let mut workers = 0;
-        for index in 0..threads {
-            let jobs_rx = Arc::clone(&jobs_rx);
-            let results_tx = results_tx.clone();
-            let context = &context;
-            if thread::Builder::new().name(format!("basset-fs-{index}")).spawn_scoped(scope, move || {
-                worker_loop(jobs_rx, results_tx, context);
-            }).is_ok() {
-                workers += 1;
-            }
-        }
-        drop(results_tx);
-        if workers == 0 {
-            drop(jobs_tx);
-            return process_sequential(walker, root, counts, audit);
-        }
-
-        let mut jobs_tx = Some(jobs_tx);
-        let mut pending = BTreeMap::new();
-        let mut sizes = BTreeMap::new();
-        let mut pending_bytes = 0u64;
-        let mut next_to_emit = 0usize;
-        let mut sent = 0usize;
-        let mut received = 0usize;
-        let mut failure = None;
-        let mut walk_error = None;
-        let mut exhausted = false;
-
-        'dispatch: loop {
-            let job = if exhausted || walk_error.is_some() {
-                None
-            } else {
-                match next_file(walker, root, counts) {
-                    Ok(Some(job)) => Some(job),
-                    Ok(None) => { exhausted = true; None }
-                    Err(error) => { walk_error = Some(error); None }
+    let mut exhausted = false;
+    pool.run_ordered(
+        4 * threads,
+        MAX_IN_FLIGHT_BYTES,
+        || {
+            if exhausted { return Ok(None); }
+            match next_file(walker, root, counts)? {
+                Some(job) => {
+                    let reservation = if job.size > context.max_bytes {
+                        0
+                    } else {
+                        job.size.saturating_add(if context.max_decode_depth > 0 {
+                            decode::MAX_DECODED_BYTES as u64
+                        } else { 0 })
+                    };
+                    Ok(Some((job, reservation)))
                 }
-            };
-            let Some(job) = job else { break; };
-            let size = if job.size > context.max_bytes {
-                0
-            } else {
-                job.size.saturating_add(if context.max_decode_depth > 0 {
-                    decode::MAX_DECODED_BYTES as u64
-                } else {
-                    0
-                })
-            };
-            while sent - next_to_emit >= window
-                || (pending_bytes > 0 && pending_bytes.saturating_add(size) > MAX_IN_FLIGHT_BYTES)
-            {
-                if let Err(error) = receive_and_emit(&results_rx, &mut pending, &mut sizes,
-                    &mut next_to_emit, &mut received, &mut pending_bytes, audit) {
-                    failure = Some(error);
-                    break;
-                }
+                None => { exhausted = true; Ok(None) }
             }
-            if failure.is_some() { break 'dispatch; }
-            let sequence = sent;
-            let Some(sender) = jobs_tx.as_ref() else {
-                failure = Some(anyhow::anyhow!("filesystem worker input channel closed unexpectedly"));
-                break;
-            };
-            if sender.send((sequence, job)).is_err() {
-                failure = Some(anyhow::anyhow!("filesystem worker input channel closed unexpectedly"));
-                break;
-            }
-            sizes.insert(sequence, size);
-            pending_bytes = pending_bytes.saturating_add(size);
-            sent += 1;
-        }
-
-        drop(jobs_tx.take());
-        while received < sent && failure.is_none() {
-            if let Err(error) = receive_and_emit(&results_rx, &mut pending, &mut sizes,
-                &mut next_to_emit, &mut received, &mut pending_bytes, audit) {
-                failure = Some(error);
-            }
-        }
-        if let Some(error) = failure {
-            while received < sent {
-                match results_rx.recv() {
-                    Ok(_) => received += 1,
-                    Err(_) => break,
-                }
-            }
-            return Err(error);
-        }
-        if let Some(error) = walk_error { return Err(error); }
-        Ok(())
-    })
+        },
+        |job| {
+            let output = worker_output(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                analyze_file(&job, &context)
+            })));
+            (job, output)
+        },
+        |result| match result {
+            Ok((job, output)) => emit_result(JobResult { job, output }, audit),
+            Err(_) => anyhow::bail!("filesystem worker panicked"),
+        },
+    )
 }
 
 #[derive(Deserialize)]

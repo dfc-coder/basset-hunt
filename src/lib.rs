@@ -13,6 +13,7 @@ mod hook;
 mod fuzz_util;
 mod inputs;
 mod report;
+mod scan_pool;
 mod safelist;
 mod sarif;
 mod serve;
