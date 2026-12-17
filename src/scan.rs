@@ -4,9 +4,9 @@ use std::ops::RangeInclusive;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
-use crate::{archive, baseline, decode, deadline, evidence, report, safelist, sarif, verify};
 use crate::detect::Detector;
+use crate::{archive, baseline, deadline, decode, evidence, report, safelist, sarif, verify};
+use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_json::json;
 
@@ -95,21 +95,24 @@ fn detect_candidates(
         if segments.is_some() && hit.secret_start_offset == hit.secret_end_offset {
             continue;
         }
-        let raw = bytes.get(hit.secret_start_offset..hit.secret_end_offset)
+        let raw = bytes
+            .get(hit.secret_start_offset..hit.secret_end_offset)
             .context("invalid detector offsets")?;
-        let segment = segments.and_then(|segments| segments.iter().position(|segment| {
-            hit.secret_start_offset >= segment.decoded_range.start
-                && hit.secret_end_offset <= segment.decoded_range.end
-        }));
+        let segment = segments.and_then(|segments| {
+            segments.iter().position(|segment| {
+                hit.secret_start_offset >= segment.decoded_range.start
+                    && hit.secret_end_offset <= segment.decoded_range.end
+            })
+        });
         if segments.is_some() && segment.is_none() {
             unmapped_decoded_hit = true;
             continue;
         }
         if let Some(added) = added {
             let included = if let Some(segment) = segment.and_then(|index| segments?.get(index)) {
-                added.iter().any(|range| {
-                    *range.start() <= segment.line && *range.end() >= segment.line
-                })
+                added
+                    .iter()
+                    .any(|range| *range.start() <= segment.line && *range.end() >= segment.line)
             } else {
                 overlaps_added_lines(bytes, hit.secret_start_offset, raw, added)
             };
@@ -151,12 +154,25 @@ pub(crate) fn analyze_document(
     for document in decode::expand(bytes, max_decode_depth, decode_bytes_left) {
         truncated |= document.truncated;
         let (hits, unmapped_decoded_hit) = detect_candidates(
-            engine, path, &document.bytes, added, Some(&document.segments), safelist_rule_ids,
+            engine,
+            path,
+            &document.bytes,
+            added,
+            Some(&document.segments),
+            safelist_rule_ids,
         )?;
         let document = (!hits.is_empty()).then_some(document);
-        layers.push(LayerAnalysis { document, hits, unmapped_decoded_hit });
+        layers.push(LayerAnalysis {
+            document,
+            hits,
+            unmapped_decoded_hit,
+        });
     }
-    Ok(Analysis { hits, layers, truncated })
+    Ok(Analysis {
+        hits,
+        layers,
+        truncated,
+    })
 }
 
 impl Analysis {
@@ -217,23 +233,35 @@ fn overlaps_added_lines(
     secret: &[u8],
     added: &[RangeInclusive<usize>],
 ) -> bool {
-    let first_line = 1 + bytes[..secret_start_offset].iter().filter(|&&byte| byte == b'\n').count();
+    let first_line = 1 + bytes[..secret_start_offset]
+        .iter()
+        .filter(|&&byte| byte == b'\n')
+        .count();
     let covered_lines = secret.iter().filter(|&&byte| byte == b'\n').count();
     let trailing_newline = usize::from(secret.last() == Some(&b'\n'));
     let last_line = first_line + covered_lines.saturating_sub(trailing_newline);
-    added.iter().any(|range| *range.start() <= last_line && *range.end() >= first_line)
+    added
+        .iter()
+        .any(|range| *range.start() <= last_line && *range.end() >= first_line)
 }
 
 impl<W: Write> Audit<W> {
     pub(crate) fn set_sarif_root(&mut self, path: &str) {
-        if let Some(sarif) = &mut self.sarif { sarif.set_source_root(path); }
+        if let Some(sarif) = &mut self.sarif {
+            sarif.set_source_root(path);
+        }
     }
 
     pub(crate) fn document(&mut self, loc: Location<'_>, bytes: &[u8]) -> Result<()> {
         self.document_with_budget(loc, bytes, &mut archive::Budget::new())
     }
 
-    pub(crate) fn document_with_budget(&mut self, loc: Location<'_>, bytes: &[u8], budget: &mut archive::Budget) -> Result<()> {
+    pub(crate) fn document_with_budget(
+        &mut self,
+        loc: Location<'_>,
+        bytes: &[u8],
+        budget: &mut archive::Budget,
+    ) -> Result<()> {
         deadline::check()?;
         self.documents += 1;
         self.decode_bytes_left = decode::MAX_DECODED_BYTES;
@@ -243,7 +271,12 @@ impl<W: Write> Audit<W> {
         self.scan_content(&loc, bytes, None)
     }
 
-    pub(crate) fn document_added_lines(&mut self, loc: Location<'_>, bytes: &[u8], added: &[RangeInclusive<usize>]) -> Result<()> {
+    pub(crate) fn document_added_lines(
+        &mut self,
+        loc: Location<'_>,
+        bytes: &[u8],
+        added: &[RangeInclusive<usize>],
+    ) -> Result<()> {
         deadline::check()?;
         self.documents += 1;
         self.decode_bytes_left = decode::MAX_DECODED_BYTES;
@@ -271,14 +304,26 @@ impl<W: Write> Audit<W> {
             };
             if archive::detect(&data).is_some() {
                 if depth + 1 < self.max_archive_depth {
-                    let nested = if name.is_none() && prefix.is_empty() { "" } else { &entry };
+                    let nested = if name.is_none() && prefix.is_empty() {
+                        ""
+                    } else {
+                        &entry
+                    };
                     return self.scan_archive(loc, &data, nested, depth + 1, budget);
                 }
                 // Not opened, so a secret inside it would go unseen: never report that as clean.
-                self.skip_detail(loc, "archive nesting limit", &format!("archive nesting limit at {entry}"))?;
+                self.skip_detail(
+                    loc,
+                    "archive nesting limit",
+                    &format!("archive nesting limit at {entry}"),
+                )?;
             }
             if data.len() as u64 > limit {
-                return self.skip_detail(loc, "archive entry exceeds --max-bytes", &format!("archive entry {entry} exceeds --max-bytes"));
+                return self.skip_detail(
+                    loc,
+                    "archive entry exceeds --max-bytes",
+                    &format!("archive entry {entry} exceeds --max-bytes"),
+                );
             }
             self.documents += 1;
             self.entry = Some(entry);
@@ -287,7 +332,14 @@ impl<W: Write> Audit<W> {
             result
         })?;
         if let Some(reason) = stop {
-            self.skip_detail(loc, reason, &format!("{reason} in {}", if prefix.is_empty() { loc.path } else { prefix }))?;
+            self.skip_detail(
+                loc,
+                reason,
+                &format!(
+                    "{reason} in {}",
+                    if prefix.is_empty() { loc.path } else { prefix }
+                ),
+            )?;
         }
         Ok(())
     }
@@ -312,15 +364,30 @@ impl<W: Write> Audit<W> {
         self.emit_analysis(loc, bytes.unwrap_or_default(), analysis)
     }
 
-    pub(crate) fn scan_content(&mut self, loc: &Location<'_>, bytes: &[u8], added: Option<&[RangeInclusive<usize>]>) -> Result<()> {
+    pub(crate) fn scan_content(
+        &mut self,
+        loc: &Location<'_>,
+        bytes: &[u8],
+        added: Option<&[RangeInclusive<usize>]>,
+    ) -> Result<()> {
         let analysis = analyze_document(
-            &self.engine, loc.path, bytes, added, self.max_decode_depth,
-            &mut self.decode_bytes_left, &self.safelist_rule_ids,
+            &self.engine,
+            loc.path,
+            bytes,
+            added,
+            self.max_decode_depth,
+            &mut self.decode_bytes_left,
+            &self.safelist_rule_ids,
         )?;
         self.emit_analysis(loc, bytes, analysis)
     }
 
-    pub(crate) fn emit_analysis(&mut self, loc: &Location<'_>, bytes: &[u8], analysis: Analysis) -> Result<()> {
+    pub(crate) fn emit_analysis(
+        &mut self,
+        loc: &Location<'_>,
+        bytes: &[u8],
+        analysis: Analysis,
+    ) -> Result<()> {
         self.emit_hits(loc, bytes, &analysis.hits, None)?;
         for layer in &analysis.layers {
             if let Some(document) = &layer.document {
@@ -345,7 +412,8 @@ impl<W: Write> Audit<W> {
     ) -> Result<()> {
         for hit in hits {
             let segment = hit.segment.and_then(|index| segments?.get(index));
-            let raw = bytes.get(hit.secret_start_offset..hit.secret_end_offset)
+            let raw = bytes
+                .get(hit.secret_start_offset..hit.secret_end_offset)
                 .context("invalid detector offsets")?;
             let (line, column, column_utf16, encoding) = match segment {
                 Some(segment) => (
@@ -363,37 +431,60 @@ impl<W: Write> Audit<W> {
                 continue;
             }
             if let Some(baseline) = &mut self.baseline_filter {
-                let ids = std::iter::once(hit.rule_id.as_str()).chain(hit.replaces.iter().map(String::as_str));
+                let ids = std::iter::once(hit.rule_id.as_str())
+                    .chain(hit.replaces.iter().map(String::as_str));
                 if baseline.contains_any(ids, loc.path, entry, line, column)? {
                     self.baselined += 1;
                     continue;
                 }
             }
-            let digest = self.key.as_ref().filter(|_| !raw.is_empty())
+            let digest = self
+                .key
+                .as_ref()
+                .filter(|_| !raw.is_empty())
                 .map(|key| evidence::fingerprint(key, raw));
-            let (status, record) = self.inventory.lookup(digest.as_deref(), self.now, self.max_age);
+            let (status, record) = self
+                .inventory
+                .lookup(digest.as_deref(), self.now, self.max_age);
             let mut radius = None;
             let (status, verification) = match &mut self.verifier {
-                Some(_) if status == "verified" => {
-                    (status, Some(verify::Verification { status: "active", source: "inventory" }))
-                }
+                Some(_) if status == "verified" => (
+                    status,
+                    Some(verify::Verification {
+                        status: "active",
+                        source: "inventory",
+                    }),
+                ),
                 Some(engine) if !raw.is_empty() => {
-                    let candidate = verify::Candidate { secret: raw, document: bytes };
+                    let candidate = verify::Candidate {
+                        secret: raw,
+                        document: bytes,
+                    };
                     let live = engine.check(&hit.rule_id, &candidate);
                     if self.blast_radius {
                         radius = engine.radius(&hit.rule_id, &candidate);
                     }
-                    (verify::effective_status(status, live),
-                     Some(verify::Verification { status: live.as_str(), source: "live" }))
+                    (
+                        verify::effective_status(status, live),
+                        Some(verify::Verification {
+                            status: live.as_str(),
+                            source: "live",
+                        }),
+                    )
                 }
                 _ => (status, None),
             };
-            if self.verified_only && status != "verified" { continue; }
-            let outcome = verification.as_ref().map(|found| (found.status, found.source)).or(match status {
-                "verified" => Some(("active", "inventory")),
-                "inactive" | "revoked" => Some(("inactive", "inventory")),
-                _ => None,
-            });
+            if self.verified_only && status != "verified" {
+                continue;
+            }
+            let outcome = verification
+                .as_ref()
+                .map(|found| (found.status, found.source))
+                .or(match status {
+                    "verified" => Some(("active", "inventory")),
+                    "inactive" | "revoked" => Some(("inactive", "inventory")),
+                    _ => None,
+                });
             let metadata = FindingMetadata {
                 encoding: encoding.map(str::to_owned),
                 archive_entry: self.entry.clone(),
@@ -401,20 +492,23 @@ impl<W: Write> Audit<W> {
                 verification,
             };
             if let Some(collector) = &mut self.report {
-                collector.add(raw, &report::Occurrence {
-                    rule_id: &hit.rule_id,
-                    description: &hit.rule_description,
-                    path: loc.path,
-                    scope: self.scope,
-                    entry: self.entry.as_deref(),
-                    line,
-                    revision: loc.revision,
-                    blob: loc.blob,
-                    encoding,
-                    verification: outcome,
-                    field: self.field,
-                    radius: radius.as_ref(),
-                });
+                collector.add(
+                    raw,
+                    &report::Occurrence {
+                        rule_id: &hit.rule_id,
+                        description: &hit.rule_description,
+                        path: loc.path,
+                        scope: self.scope,
+                        entry: self.entry.as_deref(),
+                        line,
+                        revision: loc.revision,
+                        blob: loc.blob,
+                        encoding,
+                        verification: outcome,
+                        field: self.field,
+                        radius: radius.as_ref(),
+                    },
+                );
                 self.emitted += 1;
             } else if let Some(sarif) = &mut self.sarif {
                 let was_truncated = sarif.is_truncated();
@@ -429,7 +523,9 @@ impl<W: Write> Audit<W> {
                     },
                     &metadata,
                 )?;
-                if !accepted && !was_truncated { self.incomplete += 1; }
+                if !accepted && !was_truncated {
+                    self.incomplete += 1;
+                }
                 self.emitted += u64::from(accepted);
             } else {
                 let report = serde_json::to_value(FindingReport {
@@ -464,11 +560,23 @@ impl<W: Write> Audit<W> {
 
     /// `detail` may name scanned content, so it goes only to stderr; counts use `reason`.
     /// The text report names up to three inputs in its header instead, so its stderr stays quiet.
-    pub(crate) fn skip_detail(&mut self, loc: &Location<'_>, reason: &'static str, detail: &str) -> Result<()> {
+    pub(crate) fn skip_detail(
+        &mut self,
+        loc: &Location<'_>,
+        reason: &'static str,
+        detail: &str,
+    ) -> Result<()> {
         self.incomplete += 1;
-        self.skipped.entry(reason).or_default().record(|| example(loc));
+        self.skipped
+            .entry(reason)
+            .or_default()
+            .record(|| example(loc));
         if self.report.is_none() {
-            writeln!(io::stderr().lock(), "{}", json!({"skipped": loc, "reason": detail}))?;
+            writeln!(
+                io::stderr().lock(),
+                "{}",
+                json!({"skipped": loc, "reason": detail})
+            )?;
         }
         Ok(())
     }
@@ -477,11 +585,14 @@ impl<W: Write> Audit<W> {
 /// How a skipped input is named in the text header: its path, and its commit when it has one.
 fn example(loc: &Location<'_>) -> String {
     match loc.revision {
-        Some(revision) => format!("{}  ({})", loc.path, revision.chars().take(7).collect::<String>()),
+        Some(revision) => format!(
+            "{}  ({})",
+            loc.path,
+            revision.chars().take(7).collect::<String>()
+        ),
         None => loc.path.to_owned(),
     }
 }
-
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -494,14 +605,38 @@ pub(crate) mod tests {
 
         let (engine, _) = Detector::from_bundled(None, Confidence::Medium).unwrap();
         Audit {
-            engine: Arc::new(engine), key: None, inventory: Default::default(), verified_only: false,
-            safelist_rule_ids: HashSet::new(), verifier: None, blast_radius: false,
-            now: 0, max_age: 0, limit, max_decode_depth: 5, max_archive_depth: 0,
-            decode_bytes_left: 0, entry: None, field: None, out: Vec::new(), sarif: None,
-            report: None, baseline_writer: None, baseline_filter: None, baselined: 0,
-            documents: 0, candidates: 0, emitted: 0, incomplete: 0,
-            skipped: BTreeMap::new(), not_read: BTreeMap::new(), scope_details: Vec::new(), scope: None,
-            disk_incomplete: false, staged_incomplete: false, history_incomplete: false,
+            engine: Arc::new(engine),
+            key: None,
+            inventory: Default::default(),
+            verified_only: false,
+            safelist_rule_ids: HashSet::new(),
+            verifier: None,
+            blast_radius: false,
+            now: 0,
+            max_age: 0,
+            limit,
+            max_decode_depth: 5,
+            max_archive_depth: 0,
+            decode_bytes_left: 0,
+            entry: None,
+            field: None,
+            out: Vec::new(),
+            sarif: None,
+            report: None,
+            baseline_writer: None,
+            baseline_filter: None,
+            baselined: 0,
+            documents: 0,
+            candidates: 0,
+            emitted: 0,
+            incomplete: 0,
+            skipped: BTreeMap::new(),
+            not_read: BTreeMap::new(),
+            scope_details: Vec::new(),
+            scope: None,
+            disk_incomplete: false,
+            staged_incomplete: false,
+            history_incomplete: false,
         }
     }
 
@@ -509,14 +644,27 @@ pub(crate) mod tests {
     fn range_filter_uses_secret_capture_start_line() {
         let bytes = b"match-prefix\nsecret\n";
         let secret_start = bytes.iter().position(|&byte| byte == b's').unwrap();
-        assert!(overlaps_added_lines(bytes, secret_start, b"secret", &[2..=2]));
-        assert!(!overlaps_added_lines(bytes, secret_start, b"secret", &[1..=1]));
+        assert!(overlaps_added_lines(
+            bytes,
+            secret_start,
+            b"secret",
+            &[2..=2]
+        ));
+        assert!(!overlaps_added_lines(
+            bytes,
+            secret_start,
+            b"secret",
+            &[1..=1]
+        ));
     }
 
     #[test]
     fn s3_reports_incomplete_coverage() {
-        use crate::s3::{Credentials, scan_with};
-        use crate::verify::{Http, testing::{Reply, Server}};
+        use crate::s3::{Credentials, S3Client, scan_with};
+        use crate::verify::{
+            Http,
+            testing::{Reply, Server},
+        };
         use std::time::Duration;
 
         let listing = "<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>app/a</Key><Size>1</Size></Contents><Contents><Key>app/b</Key><Size>1</Size></Contents><Contents><Key>app/c</Key><Size>1</Size></Contents></ListBucketResult>";
@@ -533,8 +681,9 @@ pub(crate) mod tests {
             secret_key: "secret-is-signing-only",
             session_token: None,
         };
+        let client = S3Client::new(&http, &server.base, "us-east-1", &creds);
         let mut audit = test_audit(1024);
-        scan_with(&mut audit, &http, &server.base, "bucket", "app/", "us-east-1", &creds, 2).unwrap();
+        scan_with(&mut audit, &client, "bucket", "app/", 2).unwrap();
         assert_eq!(audit.documents, 2);
         assert_eq!(audit.incomplete, 1);
         assert_eq!(audit.skipped.get("--max-objects reached").unwrap().count, 1);
@@ -543,20 +692,46 @@ pub(crate) mod tests {
         assert_eq!(requests.len(), 3, "third object must not be fetched");
         assert_eq!(requests[1].request_line, "GET /app/a HTTP/1.1");
         assert_eq!(requests[2].request_line, "GET /app/b HTTP/1.1");
-        assert!(String::from_utf8(audit.out).unwrap().contains("s3://bucket/app/a"));
+        assert!(
+            String::from_utf8(audit.out)
+                .unwrap()
+                .contains("s3://bucket/app/a")
+        );
     }
 
     #[test]
     fn jsonl_report_omits_absent_metadata_and_emits_present_metadata() {
-        let location = Location { source: "stdin", path: "input", revision: None, blob: None };
+        let location = Location {
+            source: "stdin",
+            path: "input",
+            revision: None,
+            blob: None,
+        };
         let absent = FindingMetadata::default();
         let value = serde_json::to_value(FindingReport {
-            location: &location, line: 1, column: 1, detector: "rule", classification: "Rule",
-            status: "unknown", fingerprint: None, inventory: None, metadata: &absent,
-        }).expect("serialize report");
+            location: &location,
+            line: 1,
+            column: 1,
+            detector: "rule",
+            classification: "Rule",
+            status: "unknown",
+            fingerprint: None,
+            inventory: None,
+            metadata: &absent,
+        })
+        .expect("serialize report");
         assert!(value.get("encoding").is_none());
         assert!(value.get("archive_entry").is_none());
-        for field in ["location", "line", "column", "detector", "classification", "status", "fingerprint", "inventory"] {
+        for field in [
+            "location",
+            "line",
+            "column",
+            "detector",
+            "classification",
+            "status",
+            "fingerprint",
+            "inventory",
+        ] {
             assert!(value.get(field).is_some());
         }
         assert_eq!(value.as_object().map(|object| object.len()), Some(8));
@@ -567,9 +742,17 @@ pub(crate) mod tests {
             ..Default::default()
         };
         let value = serde_json::to_value(FindingReport {
-            location: &location, line: 1, column: 1, detector: "rule", classification: "Rule",
-            status: "unknown", fingerprint: None, inventory: None, metadata: &present,
-        }).expect("serialize report");
+            location: &location,
+            line: 1,
+            column: 1,
+            detector: "rule",
+            classification: "Rule",
+            status: "unknown",
+            fingerprint: None,
+            inventory: None,
+            metadata: &present,
+        })
+        .expect("serialize report");
         assert_eq!(value["encoding"], "base64");
         assert_eq!(value["archive_entry"], "archive.zip:entry.txt");
     }

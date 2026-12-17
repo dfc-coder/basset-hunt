@@ -64,8 +64,10 @@ impl Detector {
             .iter()
             .filter(|rule| rule.enabled && rule.confidence >= Confidence::Medium)
             .count();
-        ensure!(count >= 100 && default_count >= 100,
-            "bundled catalog below minimum: {count} catalog rules, {default_count} at default confidence (100 each required)");
+        ensure!(
+            count >= 100 && default_count >= 100,
+            "bundled catalog below minimum: {count} catalog rules, {default_count} at default confidence (100 each required)"
+        );
         Ok((detector, count))
     }
 
@@ -179,7 +181,8 @@ impl Detector {
     }
 
     pub(crate) fn with_user_allowlist(mut self, text: &str) -> Result<Self> {
-        self.user_allowlists.extend(rules::load_user(text).context("invalid allowlist")?);
+        self.user_allowlists
+            .extend(rules::load_user(text).context("invalid allowlist")?);
         Ok(self)
     }
 
@@ -247,13 +250,22 @@ impl Detector {
                 .chain(&self.allowlists[rule.origin as usize])
                 .map(|list| (list, None))
                 .collect();
-            let mut user: Vec<_> = self.user_allowlists.iter().map(|list| (list, None)).collect();
+            let mut user: Vec<_> = self
+                .user_allowlists
+                .iter()
+                .map(|list| (list, None))
+                .collect();
             // The marker verdict is per line, so reuse it for every hit on the same line.
             let mut marker_line: Option<(RangeInclusive<usize>, bool)> = None;
             let mut allowed = |whole, secret, start| {
+                let candidate = MatchCandidate {
+                    whole,
+                    secret,
+                    start,
+                };
                 let hides = |lists: &mut Vec<(&Allowlist, _)>| {
                     lists.iter_mut().any(|(list, line_cache)| {
-                        list.allows(path, bytes, &rule.id, whole, secret, start, line_cache)
+                        list.allows(path, bytes, &rule.id, candidate, line_cache)
                     })
                 };
                 if hides(&mut allowlists) {
@@ -263,7 +275,8 @@ impl Detector {
                     self.allowlisted.fetch_add(1, Ordering::Relaxed);
                     return true;
                 }
-                let marked = self.inline_ignore && has_ignore_marker(bytes, start, &mut marker_line);
+                let marked =
+                    self.inline_ignore && has_ignore_marker(bytes, start, &mut marker_line);
                 if marked {
                     self.inline_ignored.fetch_add(1, Ordering::Relaxed);
                 }
@@ -296,27 +309,29 @@ impl Detector {
         );
         Ok(hits
             .into_iter()
-            .zip(locations.chunks_exact(2))
-            .map(|((rule, _, secret), location)| {
-                let [start, end] = location else {
-                    unreachable!()
-                };
-                Finding {
-                    rule_id: &rule.id,
-                    rule_description: &rule.description,
-                    replaces: &rule.replaces,
-                    secret_start_offset: secret.start,
-                    secret_end_offset: secret.end,
-                    line: start.line,
-                    col: start.col,
-                    col_utf16: start.col_utf16,
-                    end_line: end.line,
-                    end_col: end.col,
-                    end_col_utf16: end.col_utf16,
-                }
+            .zip(locations.as_chunks::<2>().0)
+            .map(|((rule, _, secret), [start, end])| Finding {
+                rule_id: &rule.id,
+                rule_description: &rule.description,
+                replaces: &rule.replaces,
+                secret_start_offset: secret.start,
+                secret_end_offset: secret.end,
+                line: start.line,
+                col: start.col,
+                col_utf16: start.col_utf16,
+                end_line: end.line,
+                end_col: end.col,
+                end_col_utf16: end.col_utf16,
             })
             .collect())
     }
+}
+
+#[derive(Clone, Copy)]
+struct MatchCandidate<'a> {
+    whole: &'a [u8],
+    secret: &'a [u8],
+    start: usize,
 }
 
 impl Allowlist {
@@ -325,9 +340,7 @@ impl Allowlist {
         path: &[u8],
         input: &[u8],
         rule: &str,
-        whole: &[u8],
-        secret: &[u8],
-        start: usize,
+        candidate: MatchCandidate<'_>,
         line_cache: &mut Option<(RangeInclusive<usize>, bool)>,
     ) -> bool {
         if !self.rules.is_empty() && !self.rules.iter().any(|id| id == rule) {
@@ -338,15 +351,15 @@ impl Allowlist {
             (!self.regexes.is_empty()).then(|| {
                 let matches = |target| self.regexes.iter().any(|regex| regex.is_match(target));
                 match self.target {
-                    Target::Secret => matches(secret),
-                    Target::Match => matches(whole),
+                    Target::Secret => matches(candidate.secret),
+                    Target::Match => matches(candidate.whole),
                     Target::Line => {
-                        if let Some((range, result)) = line_cache.as_ref() {
-                            if range.contains(&start) {
-                                return *result;
-                            }
+                        if let Some((range, result)) = line_cache.as_ref()
+                            && range.contains(&candidate.start)
+                        {
+                            return *result;
                         }
-                        let line = line_at(input, start);
+                        let line = line_at(input, candidate.start);
                         let result = matches(&input[*line.start()..*line.end()]);
                         *line_cache = Some((line, result));
                         result
@@ -356,7 +369,8 @@ impl Allowlist {
             (!self.stopwords.is_empty()).then(|| {
                 self.stopwords.iter().any(|word| {
                     !word.is_empty()
-                        && secret
+                        && candidate
+                            .secret
                             .windows(word.len())
                             .any(|span| span.eq_ignore_ascii_case(word.as_bytes()))
                 })
@@ -375,11 +389,15 @@ impl Allowlist {
 const IGNORE_MARKER: &[u8] = b"basset:ignore";
 
 /// The marker may sit on the finding's line, or start the comment on the line directly above it.
-fn has_ignore_marker(input: &[u8], offset: usize, cache: &mut Option<(RangeInclusive<usize>, bool)>) -> bool {
-    if let Some((range, marked)) = cache.as_ref() {
-        if range.contains(&offset) {
-            return *marked;
-        }
+fn has_ignore_marker(
+    input: &[u8],
+    offset: usize,
+    cache: &mut Option<(RangeInclusive<usize>, bool)>,
+) -> bool {
+    if let Some((range, marked)) = cache.as_ref()
+        && range.contains(&offset)
+    {
+        return *marked;
     }
     let line = line_at(input, offset);
     let marked = marker_on_or_above(input, &line);
@@ -388,7 +406,11 @@ fn has_ignore_marker(input: &[u8], offset: usize, cache: &mut Option<(RangeInclu
 }
 
 fn marker_on_or_above(input: &[u8], line: &RangeInclusive<usize>) -> bool {
-    let contains = |range: &[u8]| range.windows(IGNORE_MARKER.len()).any(|window| window == IGNORE_MARKER);
+    let contains = |range: &[u8]| {
+        range
+            .windows(IGNORE_MARKER.len())
+            .any(|window| window == IGNORE_MARKER)
+    };
     if contains(&input[*line.start()..*line.end()]) {
         return true;
     }
@@ -396,8 +418,14 @@ fn marker_on_or_above(input: &[u8], line: &RangeInclusive<usize>) -> bool {
     // so a code line that ends in a marker (`#define X ... // basset:ignore`) or follows a closed
     // block comment (`/* basset:ignore */ x = 1;`) cannot hide the line below it.
     const COMMENTS: [(&[u8], &[u8]); 8] = [
-        (b"//", b""), (b"#", b""), (b"--", b""), (b";", b""), (b"%", b""),
-        (b"/*", b"*/"), (b"*", b"*/"), (b"<!--", b"-->"),
+        (b"//", b""),
+        (b"#", b""),
+        (b"--", b""),
+        (b";", b""),
+        (b"%", b""),
+        (b"/*", b"*/"),
+        (b"*", b"*/"),
+        (b"<!--", b"-->"),
     ];
     *line.start() > 0 && {
         let above = &input[*line_at(input, line.start() - 1).start()..line.start() - 1];
@@ -406,10 +434,14 @@ fn marker_on_or_above(input: &[u8], line: &RangeInclusive<usize>) -> bool {
             text.strip_prefix(open).is_some_and(|rest| {
                 let rest = rest.trim_ascii_start();
                 let rest = rest.strip_prefix(b"/").unwrap_or(rest).trim_ascii_start();
-                let Some(rest) = rest.strip_prefix(IGNORE_MARKER) else { return false };
+                let Some(rest) = rest.strip_prefix(IGNORE_MARKER) else {
+                    return false;
+                };
                 // A closed block comment must end the line; an unclosed one continues below.
                 close.is_empty()
-                    || rest.windows(close.len()).position(|w| w == close)
+                    || rest
+                        .windows(close.len())
+                        .position(|w| w == close)
                         .is_none_or(|at| rest[at + close.len()..].trim_ascii().is_empty())
             })
         })

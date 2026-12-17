@@ -35,7 +35,11 @@ fn load(path: &Path) -> Result<Vec<u8>> {
     let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     let mut bytes = Vec::new();
     file.take(MAX_REPORT_BYTES + 1).read_to_end(&mut bytes)?;
-    ensure!(bytes.len() as u64 <= MAX_REPORT_BYTES, "{} exceeds 64 MiB", path.display());
+    ensure!(
+        bytes.len() as u64 <= MAX_REPORT_BYTES,
+        "{} exceeds 64 MiB",
+        path.display()
+    );
     let is_report = std::str::from_utf8(&bytes).is_ok_and(|text| text.contains(GENERATOR));
     ensure!(is_report, "{} is not a basset HTML report", path.display());
     Ok(bytes)
@@ -44,25 +48,27 @@ fn load(path: &Path) -> Result<Vec<u8>> {
 fn bind(port: Option<u16>) -> Result<TcpListener> {
     let port = port.unwrap_or(0);
     TcpListener::bind(("127.0.0.1", port)).map_err(|error| match error.kind() {
-        ErrorKind::AddrInUse => anyhow::anyhow!("port {port} is already in use; choose another with --port"),
+        ErrorKind::AddrInUse => {
+            anyhow::anyhow!("port {port} is already in use; choose another with --port")
+        }
         _ => anyhow::Error::new(error).context("binding 127.0.0.1"),
     })
 }
 
 fn serve(listener: &TcpListener, report: &[u8]) -> Result<()> {
     let port = listener.local_addr()?.port();
-    for stream in listener.incoming() {
+    for mut stream in listener.incoming().flatten() {
         // A connection that fails only ends itself; the next client is served as usual.
-        if let Ok(mut stream) = stream {
-            let _ = handle(&mut stream, port, report);
-        }
+        let _ = handle(&mut stream, port, report);
     }
     Ok(())
 }
 
 fn handle(stream: &mut TcpStream, port: u16, report: &[u8]) -> io::Result<()> {
     // An incomplete head gets no reply at all: the connection just closes.
-    let Some(head) = read_head(stream)? else { return Ok(()) };
+    let Some(head) = read_head(stream)? else {
+        return Ok(());
+    };
     let head = String::from_utf8_lossy(&head);
     if !host_allowed(&head, port) {
         return respond(stream, "421 Misdirected Request", &[]);
@@ -166,17 +172,35 @@ mod tests {
 
         let reply = get(port, &format!("127.0.0.1:{port}"), "/");
         assert!(reply.starts_with("HTTP/1.1 200 OK\r\n"), "{reply}");
-        assert!(reply.contains("Content-Type: text/html; charset=utf-8\r\n"), "{reply}");
-        assert!(reply.contains("Content-Security-Policy: default-src 'none'"), "{reply}");
-        assert!(reply.contains("X-Content-Type-Options: nosniff\r\n"), "{reply}");
+        assert!(
+            reply.contains("Content-Type: text/html; charset=utf-8\r\n"),
+            "{reply}"
+        );
+        assert!(
+            reply.contains("Content-Security-Policy: default-src 'none'"),
+            "{reply}"
+        );
+        assert!(
+            reply.contains("X-Content-Type-Options: nosniff\r\n"),
+            "{reply}"
+        );
         assert!(reply.contains("Cache-Control: no-store\r\n"), "{reply}");
-        assert!(reply.ends_with(&format!("<html>{GENERATOR}</html>")), "{reply}");
+        assert!(
+            reply.ends_with(&format!("<html>{GENERATOR}</html>")),
+            "{reply}"
+        );
 
         let traversal = get(port, &format!("127.0.0.1:{port}"), "/../../etc/passwd");
-        assert!(traversal.starts_with("HTTP/1.1 404 Not Found\r\n"), "{traversal}");
+        assert!(
+            traversal.starts_with("HTTP/1.1 404 Not Found\r\n"),
+            "{traversal}"
+        );
 
         let foreign = get(port, &format!("attacker.example:{port}"), "/");
-        assert!(foreign.starts_with("HTTP/1.1 421 Misdirected Request\r\n"), "{foreign}");
+        assert!(
+            foreign.starts_with("HTTP/1.1 421 Misdirected Request\r\n"),
+            "{foreign}"
+        );
         assert!(!foreign.contains(GENERATOR), "{foreign}");
     }
 }
