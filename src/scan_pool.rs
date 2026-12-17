@@ -1,9 +1,14 @@
 use std::collections::VecDeque;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{self, Receiver};
 
 use anyhow::{Context, Result};
 use rayon::{ThreadPool, ThreadPoolBuilder};
+
+pub(crate) enum PendingResults {
+    Emit,
+    Discard,
+}
 
 pub(crate) struct ScanPool {
     pool: ThreadPool,
@@ -24,6 +29,7 @@ impl ScanPool {
         mut next: N,
         process: P,
         mut consume: C,
+        pending_results: PendingResults,
     ) -> Result<()>
     where
         J: Send,
@@ -78,7 +84,10 @@ impl ScanPool {
             }
 
             while !pending.is_empty() {
-                if failure.is_some() {
+                if failure.is_some()
+                    || (admission_error.is_some()
+                        && matches!(pending_results, PendingResults::Discard))
+                {
                     let (receiver, reservation) = pending.pop_front().expect("pending item exists");
                     let _ = receiver.recv();
                     pending_bytes = pending_bytes.saturating_sub(reservation);
