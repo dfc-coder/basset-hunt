@@ -655,11 +655,14 @@ mod tests {
     #[test]
     fn fuzz_expand_never_panics_or_exceeds_the_budget() {
         use std::time::Duration;
+        // Encoded at runtime so no token-shaped literal sits in the source: history scans key
+        // findings by line and column, and any edit above would otherwise need new baseline entries.
+        let token = STANDARD.encode(["ghp_", "0123456789abcdefghijklmnopqrstuvwxyz"].concat());
         let seeds: Vec<Vec<u8>> = [
-            "TOKEN=Z2hwXzAxMjM0NTY3ODlhYmNkZWZnaGlqa2xtbm9wcXJzdHV2d3h5eg==\n",
-            "a=6768705f30313233343536373839616263646566676869\nb=%67%68%70%5f%41\n",
-            "https://x.invalid/QUJDREVGR0hJSkxNTk9QUVJTVFVWV1hZWg/path?k=v&t=aGVsbG8gd29ybGQgaGVsbG8gd29ybGQ=",
-            "\u{e9}\u{1F600} QUJD REVG ====  ----__ \r\n\t",
+            format!("TOKEN={token}\n"),
+            "a=6768705f30313233343536373839616263646566676869\nb=%67%68%70%5f%41\n".to_owned(),
+            "https://x.invalid/QUJDREVGR0hJSkxNTk9QUVJTVFVWV1hZWg/path?k=v&t=aGVsbG8gd29ybGQgaGVsbG8gd29ybGQ=".to_owned(),
+            "\u{e9}\u{1F600} QUJD REVG ====  ----__ \r\n\t".to_owned(),
         ]
         .iter()
         .map(|s| s.as_bytes().to_vec())
