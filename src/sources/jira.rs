@@ -289,10 +289,13 @@ mod tests {
     use std::time::Duration;
     #[test]
     fn finds_secret_in_thirtieth_paginated_comment() {
+        // Joined at runtime so no token-shaped literal sits in the source: history scans key findings
+        // by line and column, and any edit above would otherwise need new baseline entries.
+        let token = ["ghp_", "0123456789abcdefghijklmnopqrstuvwxyz"].concat();
         let mut comments = Vec::new();
         for i in 1..=45 {
             let body = if i == 30 {
-                "ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+                token.as_str()
             } else {
                 "ordinary text"
             };

@@ -183,9 +183,13 @@ mod tests {
 
     #[test]
     fn scans_query_messages_and_reports_permalink() {
+        // Joined at runtime so no token-shaped literal sits in the source: history scans key findings
+        // by line and column, and any edit above would otherwise need new baseline entries.
+        let token = ["ghp_", "0123456789abcdefghijklmnopqrstuvwxyz"].concat();
         let server = Server::start(vec![Reply::new(
             200,
-            r#"{"ok":true,"messages":{"matches":[{"text":"ghp_0123456789abcdefghijklmnopqrstuvwxyz","permalink":"https://slack.com/archives/C1/p1"}],"paging":{"page":1,"pages":1,"total":1}}}"#,
+            &r#"{"ok":true,"messages":{"matches":[{"text":"TOKEN","permalink":"https://slack.com/archives/C1/p1"}],"paging":{"page":1,"pages":1,"total":1}}}"#
+            .replace("TOKEN", &token),
         )]);
         let http = Http::with_limits(Duration::from_secs(3), 1000.0, 1000.0);
         let mut audit = test_audit(8192);
