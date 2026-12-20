@@ -142,8 +142,7 @@ fn apply_config(cli: &mut Cli, matches: &clap::ArgMatches) -> Result<Option<Stri
     config.inline_allowlist()
 }
 
-pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
-    let config_allowlist = apply_config(&mut cli, matches)?;
+fn check_scan_options(cli: &Cli, config_allowlist: &Option<String>) -> Result<()> {
     // Checked after the config is applied, because `baseline` may come from it.
     ensure!(
         !cli.prune_baseline || (cli.baseline.is_some() && cli.write_baseline.is_none()),
@@ -184,52 +183,105 @@ pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
                 )),
         "--scan-timeout is available for fs, audit, staged, git, git-range, git-url and image, and not with --verify"
     );
+    Ok(())
+}
+
+fn run_tool_command(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
+    const SCAN_OPTIONS: [&str; 19] = [
+        "allowlist",
+        "scan_timeout",
+        "config",
+        "inline_ignore",
+        "write_baseline",
+        "baseline",
+        "inventory",
+        "max_age_seconds",
+        "results",
+        "only_verified",
+        "verify",
+        "blast_radius",
+        "max_bytes",
+        "max_decode_depth",
+        "max_archive_depth",
+        "rules",
+        "confidence",
+        "format",
+        "output",
+    ];
+    let name = match cli.command {
+        Source::View { .. } => "view",
+        Source::Serve { .. } => "serve",
+        _ => "install-hook",
+    };
+    ensure!(
+        !SCAN_OPTIONS
+            .iter()
+            .any(|id| matches.value_source(id) == Some(ValueSource::CommandLine)),
+        "scan-only options cannot be used with basset {name}"
+    );
+    match &cli.command {
+        Source::View { file } => view::run(file)?,
+        Source::Serve { file, port } => serve::run(file, *port)?,
+        Source::InstallHook { repo } => println!(
+            "installed the pre-commit hook at {}",
+            hook::install(repo)?.display()
+        ),
+        _ => unreachable!("only these commands reach here"),
+    }
+    Ok(())
+}
+
+fn run_fingerprint(cli: &Cli) -> Result<()> {
+    let key = evidence::key()?.context("set BASSET_HMAC_KEY to fingerprint a value")?;
+    let bytes =
+        inputs::bounded(io::stdin().lock(), cli.max_bytes)?.context("input exceeds --max-bytes")?;
+    ensure!(!bytes.is_empty(), "empty fingerprint input");
+    println!("{}", evidence::fingerprint(&key, &bytes));
+    Ok(())
+}
+
+fn run_rules_command(
+    list: bool,
+    engine: &Detector,
+    catalog_rules: usize,
+    count: usize,
+) -> Result<()> {
+    if list {
+        let mut out = BufWriter::new(io::stdout().lock());
+        for rule in engine.rules() {
+            writeln!(
+                out,
+                "{}",
+                json!({
+                    "id": rule.id,
+                    "description": rule.description,
+                    "confidence": rule.confidence.as_str()
+                })
+            )?;
+        }
+        out.flush()?;
+        return Ok(());
+    }
+    println!(
+        "{}",
+        json!({
+            "catalog_rules": catalog_rules,
+            "compiled_rules": count,
+            "engine": concat!("basset/", env!("CARGO_PKG_VERSION"))
+        })
+    );
+    Ok(())
+}
+
+pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
+    let config_allowlist = apply_config(&mut cli, matches)?;
+    check_scan_options(&cli, &config_allowlist)?;
     check_audit_options(&cli)?;
     if matches!(
         cli.command,
         Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }
     ) {
-        const SCAN_OPTIONS: [&str; 19] = [
-            "allowlist",
-            "scan_timeout",
-            "config",
-            "inline_ignore",
-            "write_baseline",
-            "baseline",
-            "inventory",
-            "max_age_seconds",
-            "results",
-            "only_verified",
-            "verify",
-            "blast_radius",
-            "max_bytes",
-            "max_decode_depth",
-            "max_archive_depth",
-            "rules",
-            "confidence",
-            "format",
-            "output",
-        ];
-        let name = match cli.command {
-            Source::View { .. } => "view",
-            Source::Serve { .. } => "serve",
-            _ => "install-hook",
-        };
-        ensure!(
-            !SCAN_OPTIONS
-                .iter()
-                .any(|id| matches.value_source(id) == Some(ValueSource::CommandLine)),
-            "scan-only options cannot be used with basset {name}"
-        );
-        match &cli.command {
-            Source::View { file } => view::run(file)?,
-            Source::Serve { file, port } => serve::run(file, *port)?,
-            Source::InstallHook { repo } => println!(
-                "installed the pre-commit hook at {}",
-                hook::install(repo)?.display()
-            ),
-            _ => unreachable!("only these commands reach here"),
-        }
+        run_tool_command(&cli, matches)?;
         return Ok(0);
     }
     check_format(&cli, matches)?;
@@ -278,11 +330,7 @@ pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
         );
     }
     if matches!(cli.command, Source::Fingerprint) {
-        let key = evidence::key()?.context("set BASSET_HMAC_KEY to fingerprint a value")?;
-        let bytes = inputs::bounded(io::stdin().lock(), cli.max_bytes)?
-            .context("input exceeds --max-bytes")?;
-        ensure!(!bytes.is_empty(), "empty fingerprint input");
-        println!("{}", evidence::fingerprint(&key, &bytes));
+        run_fingerprint(&cli)?;
         return Ok(0);
     }
     let baseline_filter = match cli
@@ -329,30 +377,7 @@ pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
     };
     let count = engine.rule_count();
     if let Source::Rules { list } = &cli.command {
-        if *list {
-            let mut out = BufWriter::new(io::stdout().lock());
-            for rule in engine.rules() {
-                writeln!(
-                    out,
-                    "{}",
-                    json!({
-                        "id": rule.id,
-                        "description": rule.description,
-                        "confidence": rule.confidence.as_str()
-                    })
-                )?;
-            }
-            out.flush()?;
-            return Ok(0);
-        }
-        println!(
-            "{}",
-            json!({
-                "catalog_rules": catalog_rules,
-                "compiled_rules": count,
-                "engine": concat!("basset/", env!("CARGO_PKG_VERSION"))
-            })
-        );
+        run_rules_command(*list, &engine, catalog_rules, count)?;
         return Ok(0);
     }
     let baseline_path = cli.write_baseline.clone();
