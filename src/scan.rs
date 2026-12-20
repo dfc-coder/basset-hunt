@@ -266,6 +266,38 @@ fn overlaps_added_lines(
 }
 
 impl<W: Write> Audit<W> {
+    pub(crate) fn incomplete(&self) -> u64 {
+        self.state.incomplete
+    }
+
+    pub(crate) fn emitted(&self) -> u64 {
+        self.state.emitted
+    }
+
+    pub(crate) fn documents(&self) -> u64 {
+        self.state.documents
+    }
+
+    pub(crate) fn has_whole_blob_safety(&self, whole_blobs: bool) -> bool {
+        whole_blobs && self.state.incomplete == 0 && self.state.baselined == 0
+    }
+
+    pub(crate) fn mark_incomplete(&mut self, reason: &'static str) {
+        self.state.incomplete += 1;
+        self.state.skipped.entry(reason).or_default().count += 1;
+    }
+
+    pub(crate) fn with_field<T>(
+        &mut self,
+        field: &'static str,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        self.state.field = Some(field);
+        let result = f(self);
+        self.state.field = None;
+        result
+    }
+
     pub(crate) fn set_sarif_root(&mut self, path: &str) {
         if let Some(sarif) = &mut self.state.sarif {
             sarif.set_source_root(path);

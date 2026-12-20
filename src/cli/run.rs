@@ -519,13 +519,7 @@ fn finish_report(
     result: &Result<()>,
 ) -> Result<()> {
     if result.is_err() {
-        audit.state.incomplete += 1;
-        audit
-            .state
-            .skipped
-            .entry("scan stopped early")
-            .or_default()
-            .count += 1;
+        audit.mark_incomplete("scan stopped early");
     }
     if let Some(collector) = audit.state.report.as_mut().filter(|_| options.git_history) {
         collector.leave_presence_unknown();
@@ -535,13 +529,7 @@ fn finish_report(
     }
     if let Some(collector) = audit.state.report.take() {
         if collector.truncated() {
-            audit.state.incomplete += 1;
-            audit
-                .state
-                .skipped
-                .entry("report truncated")
-                .or_default()
-                .count += 1;
+            audit.mark_incomplete("report truncated");
         }
         let scope = report::Scope {
             not_read: std::mem::take(&mut audit.state.not_read),
@@ -668,8 +656,8 @@ fn print_summary(
         result?;
     }
     if !options.grouped_output {
-        let mut summary = json!({"documents":audit.state.documents, "candidates":audit.state.candidates,
-            "baselined":audit.state.baselined,"reported":audit.state.emitted,"incomplete":audit.state.incomplete});
+        let mut summary = json!({"documents":audit.documents(), "candidates":audit.state.candidates,
+            "baselined":audit.state.baselined,"reported":audit.emitted(),"incomplete":audit.incomplete()});
         if options.allowlist || options.config_allowlist.is_some() {
             summary["allowlisted"] = json!(audit.config.engine.allowlisted());
         }
@@ -684,16 +672,16 @@ fn print_summary(
     if options.query_limited {
         eprintln!(
             "{}",
-            json!({"scope":"query-limited","documents":audit.state.documents,"incomplete":audit.state.incomplete})
+            json!({"scope":"query-limited","documents":audit.documents(),"incomplete":audit.incomplete()})
         );
     }
     Ok(())
 }
 
 fn exit_code<W: Write>(audit: &Audit<W>) -> u8 {
-    if audit.state.incomplete > 0 {
+    if audit.incomplete() > 0 {
         2
-    } else if audit.state.emitted > 0 {
+    } else if audit.emitted() > 0 {
         1
     } else {
         0

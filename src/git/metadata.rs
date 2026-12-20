@@ -78,10 +78,7 @@ fn document<W: Write>(
         revision: Some(oid),
         blob: None,
     };
-    audit.state.field = Some(field);
-    let result = audit.document(loc, text);
-    audit.state.field = None;
-    result
+    audit.with_field(field, |audit| audit.document(loc, text))
 }
 
 /// Reads up to the next NUL, keeping at most `max` bytes; the flag reports truncation.

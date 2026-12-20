@@ -86,7 +86,7 @@ pub(super) fn scan<W: Write>(
     }
     let status = child.wait().context("waiting for local image export")?;
     if let Err(error) = result {
-        if !status.success() && audit.state.documents == 0 {
+        if !status.success() && audit.documents() == 0 {
             return Err(error.context("local image export failed"));
         }
         return Err(error);
@@ -126,15 +126,11 @@ fn scan_tar<W: Write>(
                 Ok(())
             }
             Item::NotRead(kind) => {
-                *audit.state.not_read.entry(kind).or_default() += 1;
+                audit.note_not_read(kind, 1);
                 Ok(())
             }
             Item::TooLarge => {
-                *audit
-                    .state
-                    .not_read
-                    .entry("oversized image file")
-                    .or_default() += 1;
+                audit.note_not_read("oversized image file", 1);
                 audit.skip(&loc, "image file exceeds --max-bytes")
             }
             Item::Incomplete(reason) => audit.skip(&loc, reason),

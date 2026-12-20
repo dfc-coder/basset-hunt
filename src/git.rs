@@ -444,7 +444,7 @@ fn annotate_report<W: Write>(
     whole_blobs: bool,
     audit: &mut Audit<W>,
 ) {
-    let whole_blobs = whole_blobs && audit.state.incomplete == 0 && audit.state.baselined == 0;
+    let whole_blobs = audit.has_whole_blob_safety(whole_blobs);
     mark_presence(repo, rev, whole_blobs, audit);
     let Some(collector) = audit.state.report.as_mut() else {
         return;
