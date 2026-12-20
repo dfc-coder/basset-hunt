@@ -500,6 +500,206 @@ fn scan_source<W: Write>(command: Source, audit: &mut Audit<W>) -> Result<()> {
     }
 }
 
+struct ReportOptions<'a> {
+    custom_rules: bool,
+    confidence: ConfidenceLevel,
+    verify: bool,
+    inventory: bool,
+    output: Option<&'a Path>,
+    blast_radius: bool,
+    count: usize,
+    catalog_rules: usize,
+    source_scope: Option<&'a str>,
+    git_history: bool,
+}
+
+fn finish_report(
+    options: ReportOptions<'_>,
+    audit: &mut Audit<BufWriter<io::StdoutLock<'static>>>,
+    result: &Result<()>,
+) -> Result<()> {
+    if result.is_err() {
+        audit.state.incomplete += 1;
+        audit
+            .state
+            .skipped
+            .entry("scan stopped early")
+            .or_default()
+            .count += 1;
+    }
+    if let Some(collector) = audit.state.report.as_mut().filter(|_| options.git_history) {
+        collector.leave_presence_unknown();
+    }
+    if let Some(sarif) = audit.state.sarif.take() {
+        sarif.write(&mut audit.state.out, audit.state.incomplete == 0)?;
+    }
+    if let Some(collector) = audit.state.report.take() {
+        if collector.truncated() {
+            audit.state.incomplete += 1;
+            audit
+                .state
+                .skipped
+                .entry("report truncated")
+                .or_default()
+                .count += 1;
+        }
+        let scope = report::Scope {
+            not_read: std::mem::take(&mut audit.state.not_read),
+            rules_run: options.count,
+            catalog_rules: options.catalog_rules,
+            custom_rules: options.custom_rules,
+            allowlisted: audit.config.engine.allowlisted(),
+            inline_ignored: audit.config.engine.inline_ignored(),
+            confidence: match options.confidence {
+                ConfidenceLevel::Low => None,
+                ConfidenceLevel::Medium => Some("medium"),
+                ConfidenceLevel::High => Some("high"),
+            },
+            verification_requested: options.verify || options.inventory,
+            source_scope: options.source_scope.map(str::to_owned),
+            scope_details: std::mem::take(&mut audit.state.scope_details),
+        };
+        if audit.state.baseline_writer.is_some() {
+            // A baseline run lists nothing, so say what it recorded instead of "No credentials found."
+            let complete = result.is_ok() && audit.state.incomplete == 0;
+            let written = match audit.state.baseline_writer.take() {
+                Some((path, baseline)) if complete => {
+                    baseline.write(&path)?;
+                    Some((path.to_string_lossy().into_owned(), audit.state.candidates))
+                }
+                // Left in place: the incomplete-scan check below refuses it with exit 2.
+                other => {
+                    audit.state.baseline_writer = other;
+                    None
+                }
+            };
+            let written = written
+                .as_ref()
+                .map(|(path, count)| (path.as_str(), *count));
+            let header = report::baseline_header(
+                audit.state.documents,
+                &audit.state.skipped,
+                &scope,
+                written,
+            );
+            writeln!(audit.state.out, "{header}")?;
+        } else {
+            let header = report::header(
+                audit.state.documents,
+                &audit.state.skipped,
+                &scope,
+                audit.state.baselined,
+                &collector,
+            );
+            match options.output {
+                Some(path) => report::html::write(
+                    path,
+                    &report::html::document(&header, &collector.ordered(), options.blast_radius),
+                )?,
+                None => {
+                    let entries: Vec<String> = collector
+                        .ordered()
+                        .into_iter()
+                        .enumerate()
+                        .map(|(index, entry)| report::render_entry(index + 1, entry))
+                        .collect();
+                    writeln!(audit.state.out, "{header}")?;
+                    if !entries.is_empty() {
+                        writeln!(audit.state.out, "\n{}", entries.join("\n\n"))?;
+                    }
+                }
+            }
+        }
+    }
+    audit.state.out.flush()?;
+    Ok(())
+}
+
+fn finish_baseline(
+    prune_baseline: bool,
+    baseline_path: Option<&Path>,
+    audit: &mut Audit<BufWriter<io::StdoutLock<'static>>>,
+    result: &Result<()>,
+    grouped_output: bool,
+) -> Result<Option<usize>> {
+    if result.is_ok()
+        && let Some((path, baseline)) = audit.state.baseline_writer.take()
+    {
+        ensure!(
+            audit.state.incomplete == 0,
+            "cannot write a baseline from an incomplete scan"
+        );
+        baseline.write(&path)?;
+    }
+    // Only a complete scan knows which entries are stale; an incomplete one exits 2 below and leaves the file alone.
+    let pruned = match audit.state.baseline_filter.take() {
+        Some(filter) if prune_baseline && result.is_ok() && audit.state.incomplete == 0 => {
+            let path = baseline_path.expect("--prune-baseline requires --baseline");
+            Some(filter.prune(path)?)
+        }
+        _ => None,
+    };
+    if let Some(removed) = pruned.filter(|_| grouped_output) {
+        eprintln!("basset: removed {removed} stale baseline entries");
+    }
+    Ok(pruned)
+}
+
+struct SummaryOptions<'a> {
+    allowlist: bool,
+    inline_ignore: bool,
+    pruned: Option<usize>,
+    grouped_output: bool,
+    show_partial_summary: bool,
+    query_limited: bool,
+    config_allowlist: &'a Option<String>,
+}
+
+fn print_summary(
+    options: SummaryOptions<'_>,
+    audit: &Audit<BufWriter<io::StdoutLock<'static>>>,
+    result: Result<()>,
+) -> Result<()> {
+    if options.show_partial_summary && !options.grouped_output {
+        if let Err(error) = result {
+            eprintln!("basset: {error:#}");
+        }
+    } else {
+        result?;
+    }
+    if !options.grouped_output {
+        let mut summary = json!({"documents":audit.state.documents, "candidates":audit.state.candidates,
+            "baselined":audit.state.baselined,"reported":audit.state.emitted,"incomplete":audit.state.incomplete});
+        if options.allowlist || options.config_allowlist.is_some() {
+            summary["allowlisted"] = json!(audit.config.engine.allowlisted());
+        }
+        if let Some(removed) = options.pruned {
+            summary["pruned"] = json!(removed);
+        }
+        if options.inline_ignore {
+            summary["inline_ignored"] = json!(audit.config.engine.inline_ignored());
+        }
+        eprintln!("{summary}");
+    }
+    if options.query_limited {
+        eprintln!(
+            "{}",
+            json!({"scope":"query-limited","documents":audit.state.documents,"incomplete":audit.state.incomplete})
+        );
+    }
+    Ok(())
+}
+
+fn exit_code<W: Write>(audit: &Audit<W>) -> u8 {
+    if audit.state.incomplete > 0 {
+        2
+    } else if audit.state.emitted > 0 {
+        1
+    } else {
+        0
+    }
+}
+
 pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
     let config_allowlist = apply_config(&mut cli, matches)?;
     check_scan_options(&cli, &config_allowlist)?;
@@ -600,155 +800,41 @@ pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
         None => None,
     };
     let result = scan_source(cli.command, &mut audit);
-    if result.is_err() {
-        audit.state.incomplete += 1;
-        audit
-            .state
-            .skipped
-            .entry("scan stopped early")
-            .or_default()
-            .count += 1;
-    }
-    if let Some(collector) = audit.state.report.as_mut().filter(|_| git_history) {
-        collector.leave_presence_unknown();
-    }
-    if let Some(sarif) = audit.state.sarif.take() {
-        sarif.write(&mut audit.state.out, audit.state.incomplete == 0)?;
-    }
-    if let Some(collector) = audit.state.report.take() {
-        if collector.truncated() {
-            audit.state.incomplete += 1;
-            audit
-                .state
-                .skipped
-                .entry("report truncated")
-                .or_default()
-                .count += 1;
-        }
-        let scope = report::Scope {
-            not_read: std::mem::take(&mut audit.state.not_read),
-            rules_run: count,
-            catalog_rules,
+    finish_report(
+        ReportOptions {
             custom_rules: cli.rules.is_some(),
-            allowlisted: audit.config.engine.allowlisted(),
-            inline_ignored: audit.config.engine.inline_ignored(),
-            confidence: match cli.confidence {
-                ConfidenceLevel::Low => None,
-                ConfidenceLevel::Medium => Some("medium"),
-                ConfidenceLevel::High => Some("high"),
-            },
-            verification_requested: cli.verify || cli.inventory.is_some(),
-            source_scope: source_scope.clone(),
-            scope_details: std::mem::take(&mut audit.state.scope_details),
-        };
-        if audit.state.baseline_writer.is_some() {
-            // A baseline run lists nothing, so say what it recorded instead of "No credentials found."
-            let complete = result.is_ok() && audit.state.incomplete == 0;
-            let written = match audit.state.baseline_writer.take() {
-                Some((path, baseline)) if complete => {
-                    baseline.write(&path)?;
-                    Some((path.to_string_lossy().into_owned(), audit.state.candidates))
-                }
-                // Left in place: the incomplete-scan check below refuses it with exit 2.
-                other => {
-                    audit.state.baseline_writer = other;
-                    None
-                }
-            };
-            let written = written
-                .as_ref()
-                .map(|(path, count)| (path.as_str(), *count));
-            let header = report::baseline_header(
-                audit.state.documents,
-                &audit.state.skipped,
-                &scope,
-                written,
-            );
-            writeln!(audit.state.out, "{header}")?;
-        } else {
-            let header = report::header(
-                audit.state.documents,
-                &audit.state.skipped,
-                &scope,
-                audit.state.baselined,
-                &collector,
-            );
-            match cli.output.as_deref() {
-                Some(path) => report::html::write(
-                    path,
-                    &report::html::document(&header, &collector.ordered(), cli.blast_radius),
-                )?,
-                None => {
-                    let entries: Vec<String> = collector
-                        .ordered()
-                        .into_iter()
-                        .enumerate()
-                        .map(|(index, entry)| report::render_entry(index + 1, entry))
-                        .collect();
-                    writeln!(audit.state.out, "{header}")?;
-                    if !entries.is_empty() {
-                        writeln!(audit.state.out, "\n{}", entries.join("\n\n"))?;
-                    }
-                }
-            }
-        }
-    }
-    audit.state.out.flush()?;
-    if result.is_ok()
-        && let Some((path, baseline)) = audit.state.baseline_writer.take()
-    {
-        ensure!(
-            audit.state.incomplete == 0,
-            "cannot write a baseline from an incomplete scan"
-        );
-        baseline.write(&path)?;
-    }
-    // Only a complete scan knows which entries are stale; an incomplete one exits 2 below and leaves the file alone.
-    let pruned = match audit.state.baseline_filter.take() {
-        Some(filter) if cli.prune_baseline && result.is_ok() && audit.state.incomplete == 0 => {
-            let path = cli
-                .baseline
-                .as_deref()
-                .expect("--prune-baseline requires --baseline");
-            Some(filter.prune(path)?)
-        }
-        _ => None,
-    };
-    if let Some(removed) = pruned.filter(|_| grouped_output) {
-        eprintln!("basset: removed {removed} stale baseline entries");
-    }
-    if show_partial_summary && !grouped_output {
-        if let Err(error) = result {
-            eprintln!("basset: {error:#}");
-        }
-    } else {
-        result?;
-    }
-    if !grouped_output {
-        let mut summary = json!({"documents":audit.state.documents, "candidates":audit.state.candidates,
-            "baselined":audit.state.baselined,"reported":audit.state.emitted,"incomplete":audit.state.incomplete});
-        if cli.allowlist.is_some() || config_allowlist.is_some() {
-            summary["allowlisted"] = json!(audit.config.engine.allowlisted());
-        }
-        if let Some(removed) = pruned {
-            summary["pruned"] = json!(removed);
-        }
-        if cli.inline_ignore {
-            summary["inline_ignored"] = json!(audit.config.engine.inline_ignored());
-        }
-        eprintln!("{summary}");
-    }
-    if query_limited {
-        eprintln!(
-            "{}",
-            json!({"scope":"query-limited","documents":audit.state.documents,"incomplete":audit.state.incomplete})
-        );
-    }
-    Ok(if audit.state.incomplete > 0 {
-        2
-    } else if audit.state.emitted > 0 {
-        1
-    } else {
-        0
-    })
+            confidence: cli.confidence,
+            verify: cli.verify,
+            inventory: cli.inventory.is_some(),
+            output: cli.output.as_deref(),
+            blast_radius: cli.blast_radius,
+            count,
+            catalog_rules,
+            source_scope: source_scope.as_deref(),
+            git_history,
+        },
+        &mut audit,
+        &result,
+    )?;
+    let pruned = finish_baseline(
+        cli.prune_baseline,
+        cli.baseline.as_deref(),
+        &mut audit,
+        &result,
+        grouped_output,
+    )?;
+    print_summary(
+        SummaryOptions {
+            allowlist: cli.allowlist.is_some(),
+            inline_ignore: cli.inline_ignore,
+            pruned,
+            grouped_output,
+            show_partial_summary,
+            query_limited,
+            config_allowlist: &config_allowlist,
+        },
+        &audit,
+        result,
+    )?;
+    Ok(exit_code(&audit))
 }
