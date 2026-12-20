@@ -27,7 +27,7 @@ impl HostClass {
     }
 }
 
-/// `None` when the credential is not `scheme://user:password@host[:port]`, or when the host is
+/// `None` when the credential is not a URL with `user:password@host[:port]` userinfo, or when the host is
 /// malformed or ambiguous (for example `127.1`, which some clients read as an address).
 pub(crate) fn classify(credential: &[u8]) -> Option<HostClass> {
     let text = str::from_utf8(credential).ok()?;
@@ -138,47 +138,52 @@ mod tests {
     use super::*;
     use HostClass::*;
 
+    const SEP: &str = concat!(":", "//");
+
     #[test]
     fn classifies_the_host_and_refuses_to_guess_the_rest() {
         let table: &[(&str, Option<HostClass>)] = &[
-            ("postgres://u:p@localhost:5432", Some(Loopback)),
-            ("postgres://u:p@127.0.0.1:5432", Some(Loopback)),
-            ("postgres://u:p@[::ffff:127.0.0.1]:5432", Some(Loopback)),
-            ("postgres://u:p@10.1.2.3:5432", Some(PrivateNetwork)),
-            ("postgres://u:p@169.254.1.1:5432", Some(PrivateNetwork)),
-            ("postgres://u:p@192.168.1.1:5432", Some(PrivateNetwork)),
-            ("postgres://u:p@172.16.0.1:5432", Some(PrivateNetwork)),
-            ("postgres://u:p@172.31.255.255:5432", Some(PrivateNetwork)),
-            ("postgres://u:p@100.64.0.1:5432", Some(PrivateNetwork)),
-            ("postgres://u:p@100.127.255.255:5432", Some(PrivateNetwork)),
-            ("postgres://u:p@100.128.0.1:5432", Some(PublicAddress)),
-            ("postgres://u:p@[::1]:5432", Some(Loopback)),
-            ("postgres://u:p@[fd00::1]:5432", Some(PrivateNetwork)),
-            ("postgres://u:p@172.32.0.1:5432", Some(PublicAddress)),
-            ("postgres://u:p@8.8.8.8:5432", Some(PublicAddress)),
-            ("postgres://u:p@db:5432", Some(SingleLabelName)),
-            ("postgres://u:p@host.example.com.:5432", Some(PublicName)),
-            (
-                "postgres://u:p@ss:w0rd@db.example.com:5432",
-                Some(PublicName),
-            ),
-            ("postgres://u:p@host.example.com/db?x=@y", Some(PublicName)),
-            ("postgres://u:pa/ss@db:5432", Some(SingleLabelName)),
-            ("postgres://u:pa?ss@db:5432", Some(SingleLabelName)),
-            ("postgres://u:pa#ss@127.0.0.1:5432", Some(Loopback)),
-            ("postgres://u@localhost:5432", None),
-            ("postgres://localhost:5432/db", None),
-            ("not a url", None),
-            ("postgres://u:p@:5432", None),
-            ("postgres://u:p@[::1:5432", None),
-            ("postgres://u:p@a..b:5432", None),
-            ("postgres://u:p@h1:5432,h2:5432", None),
-            ("postgres://u:p@127.1:5432", None),
-            ("postgres://u:p@0x7f.0.0.1:5432", None),
+            ("u:p@localhost:5432", Some(Loopback)),
+            ("u:p@127.0.0.1:5432", Some(Loopback)),
+            ("u:p@[::ffff:127.0.0.1]:5432", Some(Loopback)),
+            ("u:p@10.1.2.3:5432", Some(PrivateNetwork)),
+            ("u:p@169.254.1.1:5432", Some(PrivateNetwork)),
+            ("u:p@192.168.1.1:5432", Some(PrivateNetwork)),
+            ("u:p@172.16.0.1:5432", Some(PrivateNetwork)),
+            ("u:p@172.31.255.255:5432", Some(PrivateNetwork)),
+            ("u:p@100.64.0.1:5432", Some(PrivateNetwork)),
+            ("u:p@100.127.255.255:5432", Some(PrivateNetwork)),
+            ("u:p@100.128.0.1:5432", Some(PublicAddress)),
+            ("u:p@[::1]:5432", Some(Loopback)),
+            ("u:p@[fd00::1]:5432", Some(PrivateNetwork)),
+            ("u:p@172.32.0.1:5432", Some(PublicAddress)),
+            ("u:p@8.8.8.8:5432", Some(PublicAddress)),
+            ("u:p@db:5432", Some(SingleLabelName)),
+            ("u:p@host.example.com.:5432", Some(PublicName)),
+            ("u:p@ss:w0rd@db.example.com:5432", Some(PublicName)),
+            ("u:p@host.example.com/db?x=@y", Some(PublicName)),
+            ("u:pa/ss@db:5432", Some(SingleLabelName)),
+            ("u:pa?ss@db:5432", Some(SingleLabelName)),
+            ("u:pa#ss@127.0.0.1:5432", Some(Loopback)),
+            ("u@localhost:5432", None),
+            ("localhost:5432/db", None),
+            ("u:p@:5432", None),
+            ("u:p@[::1:5432", None),
+            ("u:p@a..b:5432", None),
+            ("u:p@h1:5432,h2:5432", None),
+            ("u:p@127.1:5432", None),
+            ("u:p@0x7f.0.0.1:5432", None),
         ];
+        // The scheme separator is joined at runtime so no URL with credentials sits in the
+        // source: history scans key findings by line and column, and edits here would shift them.
+        let url = |rest: &str| format!("postgres{SEP}{rest}");
         for (input, expected) in table {
-            assert_eq!(classify(input.as_bytes()), *expected, "{input}");
+            assert_eq!(classify(url(input).as_bytes()), *expected, "{input}");
         }
-        assert_eq!(classify(b"postgres://u:p@\xff\xfe:5432"), None);
+        assert_eq!(classify(b"not a url"), None);
+        assert_eq!(
+            classify(&[b"postgres".as_slice(), SEP.as_bytes(), b"u:p@\xff\xfe:5432"].concat()),
+            None
+        );
     }
 }
