@@ -2,7 +2,7 @@ use std::fs::{self, OpenOptions};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
 use crate::detect::{Confidence, Detector};
@@ -16,12 +16,15 @@ fn screened(detector: &Detector, text: &str) -> Result<()> {
     Ok(())
 }
 
-fn database(path: &Path) -> Result<Connection> {
+fn database(path: &Path, create: bool) -> Result<Connection> {
     match fs::symlink_metadata(path) {
         Ok(metadata) => ensure!(
             metadata.file_type().is_file(),
             "database must be a regular file"
         ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound && !create => {
+            return Err(error).with_context(|| format!("database {path:?} does not exist"));
+        }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             let mut options = OpenOptions::new();
             options.write(true).create_new(true);
@@ -104,7 +107,7 @@ fn location(result: &Value) -> String {
 pub(crate) fn import(path: &Path, report_path: &Path) -> Result<()> {
     let report = view::read_report(report_path)?;
     let (detector, _) = Detector::from_bundled(None, Confidence::Medium)?;
-    let mut connection = database(path)?;
+    let mut connection = database(path, true)?;
     let transaction = connection.transaction()?;
     let now = i64::try_from(evidence::now()?).context("timestamp exceeds SQLite integer range")?;
     let mut created = 0;
@@ -172,5 +175,117 @@ pub(crate) fn import(path: &Path, report_path: &Path) -> Result<()> {
     }
     transaction.commit()?;
     println!("created {created}, known {known}, skipped {skipped}");
+    Ok(())
+}
+
+pub(crate) fn list(path: &Path, status: Option<String>) -> Result<()> {
+    if let Some(status) = &status {
+        ensure!(
+            matches!(status.as_str(), "open" | "in_progress" | "resolved"),
+            "invalid incident status"
+        );
+    }
+    let connection = database(path, false)?;
+    let mut statement = connection.prepare(
+        "SELECT id, status, owner, rule, location, line FROM incidents
+         WHERE (?1 IS NULL OR status = ?1) ORDER BY id",
+    )?;
+    let rows = statement.query_map([status.as_deref()], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, String>(4)?,
+            row.get::<_, Option<i64>>(5)?,
+        ))
+    })?;
+    for row in rows {
+        let (id, status, owner, rule, location, line) = row?;
+        let owner = owner
+            .as_deref()
+            .map(crate::report::escape)
+            .unwrap_or_else(|| "-".to_owned());
+        let location = crate::report::escape(&location);
+        let location = line.map_or(location.clone(), |line| format!("{location}:{line}"));
+        println!(
+            "{id}  {}  {owner}  {}  {location}",
+            crate::report::escape(&status),
+            crate::report::escape(&rule)
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn show(path: &Path, id: i64) -> Result<()> {
+    let connection = database(path, false)?;
+    let incident = connection
+        .query_row(
+            "SELECT status, owner, rule, location, line, column, commit_oid, field,
+                    first_seen, last_seen, notes FROM incidents WHERE id = ?1",
+            [id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, Option<i64>>(4)?,
+                    row.get::<_, Option<i64>>(5)?,
+                    row.get::<_, Option<String>>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                    row.get::<_, i64>(8)?,
+                    row.get::<_, i64>(9)?,
+                    row.get::<_, Option<String>>(10)?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or_else(|| anyhow::anyhow!("incident {id} not found"))?;
+    let text = |value: Option<&str>| {
+        value
+            .map(crate::report::escape)
+            .unwrap_or_else(|| "-".to_owned())
+    };
+    println!("id: {id}");
+    println!("status: {}", crate::report::escape(&incident.0));
+    println!("owner: {}", text(incident.1.as_deref()));
+    println!("rule: {}", crate::report::escape(&incident.2));
+    println!("location: {}", crate::report::escape(&incident.3));
+    println!(
+        "line: {}",
+        incident.4.map_or_else(|| "-".to_owned(), |v| v.to_string())
+    );
+    println!(
+        "column: {}",
+        incident.5.map_or_else(|| "-".to_owned(), |v| v.to_string())
+    );
+    println!("commit: {}", text(incident.6.as_deref()));
+    println!("field: {}", text(incident.7.as_deref()));
+    println!("first_seen: {}", incident.8);
+    println!("last_seen: {}", incident.9);
+    println!("notes: {}", text(incident.10.as_deref()));
+    let mut statement = connection
+        .prepare("SELECT at, field, old, new FROM history WHERE incident_id = ?1 ORDER BY id")?;
+    let rows = statement.query_map([id], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, Option<String>>(3)?,
+        ))
+    })?;
+    for row in rows {
+        let (at, field, old, new) = row?;
+        let old = old
+            .as_deref()
+            .map(crate::report::escape)
+            .unwrap_or_default();
+        let new = new
+            .as_deref()
+            .map(crate::report::escape)
+            .unwrap_or_default();
+        println!("{at} {} {old} -> {new}", crate::report::escape(&field));
+    }
     Ok(())
 }

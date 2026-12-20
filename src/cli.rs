@@ -87,7 +87,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum IncidentAction {
-    Import { report: PathBuf },
+    Import {
+        report: PathBuf,
+    },
+    List {
+        #[arg(long)]
+        status: Option<String>,
+    },
+    Show {
+        id: i64,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]

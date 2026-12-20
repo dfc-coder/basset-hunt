@@ -230,6 +230,8 @@ fn run_tool_command(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
         ),
         Source::Incident { db, action } => match action {
             super::IncidentAction::Import { report } => incident::import(db, report)?,
+            super::IncidentAction::List { status } => incident::list(db, status.clone())?,
+            super::IncidentAction::Show { id } => incident::show(db, *id)?,
         },
         _ => unreachable!("only these commands reach here"),
     }
