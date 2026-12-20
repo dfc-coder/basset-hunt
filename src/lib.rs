@@ -19,6 +19,7 @@ mod hook;
 mod http;
 #[path = "sources/image.rs"]
 mod image;
+mod incident;
 mod inputs;
 #[path = "sources/jira.rs"]
 mod jira;

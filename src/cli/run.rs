@@ -6,8 +6,8 @@ use std::sync::Arc;
 use crate::detect::{Confidence, Detector};
 use crate::scan::{self, Audit, Location};
 use crate::{
-    audit, baseline, config, deadline, decode, evidence, git, hook, inputs, report, sarif, serve,
-    verify, view,
+    audit, baseline, config, deadline, decode, evidence, git, hook, incident, inputs, report,
+    sarif, serve, verify, view,
 };
 use crate::{confluence, git_url, image, jira, s3, slack};
 use anyhow::{Context, Result, ensure};
@@ -113,6 +113,7 @@ fn apply_config(cli: &mut Cli, matches: &clap::ArgMatches) -> Result<Option<Stri
                 | Source::View { .. }
                 | Source::Serve { .. }
                 | Source::InstallHook { .. }
+                | Source::Incident { .. }
         ),
         "--config requires a scan command"
     );
@@ -211,6 +212,7 @@ fn run_tool_command(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
     let name = match cli.command {
         Source::View { .. } => "view",
         Source::Serve { .. } => "serve",
+        Source::Incident { .. } => "incident",
         _ => "install-hook",
     };
     ensure!(
@@ -226,6 +228,9 @@ fn run_tool_command(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
             "installed the pre-commit hook at {}",
             hook::install(repo)?.display()
         ),
+        Source::Incident { db, action } => match action {
+            super::IncidentAction::Import { report } => incident::import(db, report)?,
+        },
         _ => unreachable!("only these commands reach here"),
     }
     Ok(())
@@ -694,7 +699,10 @@ pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
     check_audit_options(&cli)?;
     if matches!(
         cli.command,
-        Source::View { .. } | Source::Serve { .. } | Source::InstallHook { .. }
+        Source::View { .. }
+            | Source::Serve { .. }
+            | Source::InstallHook { .. }
+            | Source::Incident { .. }
     ) {
         run_tool_command(&cli, matches)?;
         return Ok(0);

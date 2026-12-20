@@ -85,6 +85,11 @@ struct Cli {
     output: Option<PathBuf>,
 }
 
+#[derive(Subcommand)]
+enum IncidentAction {
+    Import { report: PathBuf },
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
 enum Filter {
     All,
@@ -239,6 +244,13 @@ enum Source {
     InstallHook {
         #[arg(default_value = ".")]
         repo: PathBuf,
+    },
+    /// Import findings from a Basset SARIF report.
+    Incident {
+        #[arg(long, value_name = "FILE")]
+        db: PathBuf,
+        #[command(subcommand)]
+        action: IncidentAction,
     },
     /// HMAC the exact bytes of an owner-managed value received on stdin.
     Fingerprint,
