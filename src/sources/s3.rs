@@ -266,16 +266,16 @@ fn scan_from<W: Write>(
             audit.skip(&loc, "S3 object is in an archival storage class")?;
             continue;
         }
-        if object.size > audit.limit {
+        if object.size > audit.config.limit {
             audit.skip(&loc, "S3 object exceeds --max-bytes")?;
             continue;
         }
-        let response = retry_429(|| signed_get(client, &object.key, audit.limit));
+        let response = retry_429(|| signed_get(client, &object.key, audit.config.limit));
         let Some(response) = response.filter(|response| response.status == 200) else {
             audit.skip(&loc, "S3 object could not be read")?;
             continue;
         };
-        if response.body.len() as u64 > audit.limit {
+        if response.body.len() as u64 > audit.config.limit {
             audit.skip(&loc, "S3 object exceeds --max-bytes")?;
         } else {
             audit.document(loc, &response.body)?;
@@ -580,10 +580,10 @@ mod tests {
         let client = S3Client::new(&http, &server.base, "us-east-1", &creds);
         let mut audit = test_audit(1024);
         scan_from(&mut audit, &client, "bucket", "app/", 100).unwrap();
-        assert_eq!(audit.documents, 1);
-        assert_eq!(audit.incomplete, 0);
+        assert_eq!(audit.state.documents, 1);
+        assert_eq!(audit.state.incomplete, 0);
         assert!(
-            String::from_utf8(audit.out)
+            String::from_utf8(audit.state.out)
                 .unwrap()
                 .contains("s3://bucket/app/x")
         );

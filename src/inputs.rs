@@ -19,7 +19,7 @@ pub fn bounded(input: impl Read, limit: u64) -> Result<Option<Vec<u8>>> {
 }
 
 pub fn stream<W: Write>(input: impl Read, loc: Location<'_>, audit: &mut Audit<W>) -> Result<()> {
-    match bounded(input, audit.limit)? {
+    match bounded(input, audit.config.limit)? {
         Some(bytes) => audit.document(loc, &bytes),
         None => audit.skip(&loc, "document exceeds --max-bytes"),
     }
@@ -188,7 +188,7 @@ fn process_file_sequential<W: Write>(job: FileJob, audit: &mut Audit<W>) -> Resu
         revision: None,
         blob: None,
     };
-    if job.size > audit.limit {
+    if job.size > audit.config.limit {
         return audit.skip(&loc, "file exceeds --max-bytes");
     }
     let file = match confine::open_file(&job.base, &job.relative, &job.metadata) {
@@ -196,7 +196,7 @@ fn process_file_sequential<W: Write>(job: FileJob, audit: &mut Audit<W>) -> Resu
         Err(confine::Failure::Escaped) => return audit.skip(&loc, confine::ESCAPED),
         Err(confine::Failure::Unreadable) => return audit.skip(&loc, UNREADABLE),
     };
-    match bounded(file, audit.limit) {
+    match bounded(file, audit.config.limit) {
         Ok(Some(bytes)) => audit.document(loc, &bytes),
         Ok(None) => audit.skip(&loc, "document exceeds --max-bytes"),
         Err(_) => audit.skip(&loc, UNREADABLE),
@@ -364,7 +364,7 @@ pub(crate) fn is_generated_path(path: &Path) -> bool {
 pub fn records<W: Write>(mut input: impl BufRead, audit: &mut Audit<W>) -> Result<()> {
     let mut number = 0u64;
     // A JSON escape can represent one content byte with six wire bytes.
-    let wire_limit = 6 * audit.limit + 65536;
+    let wire_limit = 6 * audit.config.limit + 65536;
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -392,7 +392,7 @@ pub fn records<W: Write>(mut input: impl BufRead, audit: &mut Audit<W>) -> Resul
             revision: doc.revision.as_deref(),
             blob: None,
         };
-        if doc.content.len() as u64 > audit.limit {
+        if doc.content.len() as u64 > audit.config.limit {
             audit.skip(&loc, "record exceeds --max-bytes")?;
         } else {
             audit.document(loc, doc.content.as_bytes())?;

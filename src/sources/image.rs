@@ -86,7 +86,7 @@ pub(super) fn scan<W: Write>(
     }
     let status = child.wait().context("waiting for local image export")?;
     if let Err(error) = result {
-        if !status.success() && audit.documents == 0 {
+        if !status.success() && audit.state.documents == 0 {
             return Err(error.context("local image export failed"));
         }
         return Err(error);
@@ -105,7 +105,7 @@ fn scan_tar<W: Write>(
         bytes: Cell::new(max_bytes),
         entries: Cell::new(MAX_ENTRIES),
     };
-    walk(reader, audit.limit, &budget, |path, item| {
+    walk(reader, audit.config.limit, &budget, |path, item| {
         let loc = Location {
             source: name,
             path,
@@ -126,11 +126,15 @@ fn scan_tar<W: Write>(
                 Ok(())
             }
             Item::NotRead(kind) => {
-                *audit.not_read.entry(kind).or_default() += 1;
+                *audit.state.not_read.entry(kind).or_default() += 1;
                 Ok(())
             }
             Item::TooLarge => {
-                *audit.not_read.entry("oversized image file").or_default() += 1;
+                *audit
+                    .state
+                    .not_read
+                    .entry("oversized image file")
+                    .or_default() += 1;
                 audit.skip(&loc, "image file exceeds --max-bytes")
             }
             Item::Incomplete(reason) => audit.skip(&loc, reason),
@@ -371,38 +375,42 @@ mod tests {
             append(&mut packed, config_name, config.as_bytes());
             let (engine, _) = Detector::from_bundled(None, Confidence::Medium).unwrap();
             let mut audit = Audit {
-                engine: std::sync::Arc::new(engine),
-                key: None,
-                inventory: Default::default(),
-                verified_only: false,
-                safelist_rule_ids: Default::default(),
-                verifier: None,
-                blast_radius: false,
-                now: 0,
-                max_age: 0,
-                limit: 8192,
-                max_decode_depth: 0,
-                max_archive_depth: 3,
-                decode_bytes_left: 0,
-                entry: None,
-                field: None,
-                out: Vec::new(),
-                sarif: None,
-                report: None,
-                baseline_writer: None,
-                baseline_filter: None,
-                baselined: 0,
-                documents: 0,
-                candidates: 0,
-                emitted: 0,
-                incomplete: 0,
-                skipped: Default::default(),
-                not_read: Default::default(),
-                scope_details: Vec::new(),
-                scope: None,
-                disk_incomplete: false,
-                staged_incomplete: false,
-                history_incomplete: false,
+                config: crate::scan::ScanConfig {
+                    engine: std::sync::Arc::new(engine),
+                    key: None,
+                    inventory: Default::default(),
+                    verified_only: false,
+                    safelist_rule_ids: Default::default(),
+                    blast_radius: false,
+                    now: 0,
+                    max_age: 0,
+                    limit: 8192,
+                    max_decode_depth: 0,
+                    max_archive_depth: 3,
+                },
+                state: crate::scan::ScanState {
+                    verifier: None,
+                    decode_bytes_left: 0,
+                    entry: None,
+                    field: None,
+                    out: Vec::new(),
+                    sarif: None,
+                    report: None,
+                    baseline_writer: None,
+                    baseline_filter: None,
+                    baselined: 0,
+                    documents: 0,
+                    candidates: 0,
+                    emitted: 0,
+                    incomplete: 0,
+                    skipped: Default::default(),
+                    not_read: Default::default(),
+                    scope_details: Vec::new(),
+                    scope: None,
+                    disk_incomplete: false,
+                    staged_incomplete: false,
+                    history_incomplete: false,
+                },
             };
             scan_tar(
                 &packed.into_inner().unwrap()[..],
@@ -411,8 +419,8 @@ mod tests {
                 &mut audit,
             )
             .unwrap();
-            assert_eq!((audit.emitted, audit.incomplete), (2, 0));
-            let output = String::from_utf8(audit.out).unwrap();
+            assert_eq!((audit.state.emitted, audit.state.incomplete), (2, 0));
+            let output = String::from_utf8(audit.state.out).unwrap();
             assert!(!output.contains(&token));
             let paths: Vec<_> = output
                 .lines()

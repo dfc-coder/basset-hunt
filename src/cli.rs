@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use crate::detect::{Confidence, Detector};
-use crate::scan::{Audit, Location};
+use crate::scan::{self, Audit, Location};
 use crate::{
     audit, baseline, config, deadline, decode, evidence, git, hook, inputs, report, sarif, serve,
     verify, view,
@@ -648,38 +648,42 @@ fn run() -> Result<u8> {
         .map(|rule| rule.id.clone())
         .collect();
     let mut audit = Audit {
-        engine,
-        key,
-        inventory,
-        verified_only,
-        safelist_rule_ids,
-        verifier: cli.verify.then(|| verify::Engine::new(cli.blast_radius)),
-        blast_radius: cli.blast_radius,
-        now,
-        max_age: cli.max_age_seconds,
-        limit: cli.max_bytes,
-        max_decode_depth: cli.max_decode_depth,
-        max_archive_depth: cli.max_archive_depth,
-        decode_bytes_left: decode::MAX_DECODED_BYTES,
-        entry: None,
-        field: None,
-        out: BufWriter::new(io::stdout().lock()),
-        sarif: sarif_output.then(sarif::Writer::default),
-        report: grouped_output.then(report::Collector::new),
-        baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
-        baseline_filter,
-        baselined: 0,
-        documents: 0,
-        candidates: 0,
-        emitted: 0,
-        incomplete: 0,
-        skipped: BTreeMap::new(),
-        not_read: BTreeMap::new(),
-        scope_details: Vec::new(),
-        scope: None,
-        disk_incomplete: false,
-        staged_incomplete: false,
-        history_incomplete: false,
+        config: scan::ScanConfig {
+            engine,
+            key,
+            inventory,
+            verified_only,
+            safelist_rule_ids,
+            blast_radius: cli.blast_radius,
+            now,
+            max_age: cli.max_age_seconds,
+            limit: cli.max_bytes,
+            max_decode_depth: cli.max_decode_depth,
+            max_archive_depth: cli.max_archive_depth,
+        },
+        state: scan::ScanState {
+            verifier: cli.verify.then(|| verify::Engine::new(cli.blast_radius)),
+            decode_bytes_left: decode::MAX_DECODED_BYTES,
+            entry: None,
+            field: None,
+            out: BufWriter::new(io::stdout().lock()),
+            sarif: sarif_output.then(sarif::Writer::default),
+            report: grouped_output.then(report::Collector::new),
+            baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
+            baseline_filter,
+            baselined: 0,
+            documents: 0,
+            candidates: 0,
+            emitted: 0,
+            incomplete: 0,
+            skipped: BTreeMap::new(),
+            not_read: BTreeMap::new(),
+            scope_details: Vec::new(),
+            scope: None,
+            disk_incomplete: false,
+            staged_incomplete: false,
+            history_incomplete: false,
+        },
     };
     let source_scope = match &cli.command {
         Source::Audit { .. } => Some("Git-aware working tree".to_owned()),
@@ -796,27 +800,37 @@ fn run() -> Result<u8> {
         _ => unreachable!("handled before scanning"),
     };
     if result.is_err() {
-        audit.incomplete += 1;
-        audit.skipped.entry("scan stopped early").or_default().count += 1;
+        audit.state.incomplete += 1;
+        audit
+            .state
+            .skipped
+            .entry("scan stopped early")
+            .or_default()
+            .count += 1;
     }
-    if let Some(collector) = audit.report.as_mut().filter(|_| git_history) {
+    if let Some(collector) = audit.state.report.as_mut().filter(|_| git_history) {
         collector.leave_presence_unknown();
     }
-    if let Some(sarif) = audit.sarif.take() {
-        sarif.write(&mut audit.out, audit.incomplete == 0)?;
+    if let Some(sarif) = audit.state.sarif.take() {
+        sarif.write(&mut audit.state.out, audit.state.incomplete == 0)?;
     }
-    if let Some(collector) = audit.report.take() {
+    if let Some(collector) = audit.state.report.take() {
         if collector.truncated() {
-            audit.incomplete += 1;
-            audit.skipped.entry("report truncated").or_default().count += 1;
+            audit.state.incomplete += 1;
+            audit
+                .state
+                .skipped
+                .entry("report truncated")
+                .or_default()
+                .count += 1;
         }
         let scope = report::Scope {
-            not_read: std::mem::take(&mut audit.not_read),
+            not_read: std::mem::take(&mut audit.state.not_read),
             rules_run: count,
             catalog_rules,
             custom_rules: cli.rules.is_some(),
-            allowlisted: audit.engine.allowlisted(),
-            inline_ignored: audit.engine.inline_ignored(),
+            allowlisted: audit.config.engine.allowlisted(),
+            inline_ignored: audit.config.engine.inline_ignored(),
             confidence: match cli.confidence {
                 ConfidenceLevel::Low => None,
                 ConfidenceLevel::Medium => Some("medium"),
@@ -824,33 +838,38 @@ fn run() -> Result<u8> {
             },
             verification_requested: cli.verify || cli.inventory.is_some(),
             source_scope: source_scope.clone(),
-            scope_details: std::mem::take(&mut audit.scope_details),
+            scope_details: std::mem::take(&mut audit.state.scope_details),
         };
-        if audit.baseline_writer.is_some() {
+        if audit.state.baseline_writer.is_some() {
             // A baseline run lists nothing, so say what it recorded instead of "No credentials found."
-            let complete = result.is_ok() && audit.incomplete == 0;
-            let written = match audit.baseline_writer.take() {
+            let complete = result.is_ok() && audit.state.incomplete == 0;
+            let written = match audit.state.baseline_writer.take() {
                 Some((path, baseline)) if complete => {
                     baseline.write(&path)?;
-                    Some((path.to_string_lossy().into_owned(), audit.candidates))
+                    Some((path.to_string_lossy().into_owned(), audit.state.candidates))
                 }
                 // Left in place: the incomplete-scan check below refuses it with exit 2.
                 other => {
-                    audit.baseline_writer = other;
+                    audit.state.baseline_writer = other;
                     None
                 }
             };
             let written = written
                 .as_ref()
                 .map(|(path, count)| (path.as_str(), *count));
-            let header = report::baseline_header(audit.documents, &audit.skipped, &scope, written);
-            writeln!(audit.out, "{header}")?;
+            let header = report::baseline_header(
+                audit.state.documents,
+                &audit.state.skipped,
+                &scope,
+                written,
+            );
+            writeln!(audit.state.out, "{header}")?;
         } else {
             let header = report::header(
-                audit.documents,
-                &audit.skipped,
+                audit.state.documents,
+                &audit.state.skipped,
                 &scope,
-                audit.baselined,
+                audit.state.baselined,
                 &collector,
             );
             match cli.output.as_deref() {
@@ -865,27 +884,27 @@ fn run() -> Result<u8> {
                         .enumerate()
                         .map(|(index, entry)| report::render_entry(index + 1, entry))
                         .collect();
-                    writeln!(audit.out, "{header}")?;
+                    writeln!(audit.state.out, "{header}")?;
                     if !entries.is_empty() {
-                        writeln!(audit.out, "\n{}", entries.join("\n\n"))?;
+                        writeln!(audit.state.out, "\n{}", entries.join("\n\n"))?;
                     }
                 }
             }
         }
     }
-    audit.out.flush()?;
+    audit.state.out.flush()?;
     if result.is_ok()
-        && let Some((path, baseline)) = audit.baseline_writer.take()
+        && let Some((path, baseline)) = audit.state.baseline_writer.take()
     {
         ensure!(
-            audit.incomplete == 0,
+            audit.state.incomplete == 0,
             "cannot write a baseline from an incomplete scan"
         );
         baseline.write(&path)?;
     }
     // Only a complete scan knows which entries are stale; an incomplete one exits 2 below and leaves the file alone.
-    let pruned = match audit.baseline_filter.take() {
-        Some(filter) if cli.prune_baseline && result.is_ok() && audit.incomplete == 0 => {
+    let pruned = match audit.state.baseline_filter.take() {
+        Some(filter) if cli.prune_baseline && result.is_ok() && audit.state.incomplete == 0 => {
             let path = cli
                 .baseline
                 .as_deref()
@@ -905,28 +924,28 @@ fn run() -> Result<u8> {
         result?;
     }
     if !grouped_output {
-        let mut summary = json!({"documents":audit.documents, "candidates":audit.candidates,
-            "baselined":audit.baselined,"reported":audit.emitted,"incomplete":audit.incomplete});
+        let mut summary = json!({"documents":audit.state.documents, "candidates":audit.state.candidates,
+            "baselined":audit.state.baselined,"reported":audit.state.emitted,"incomplete":audit.state.incomplete});
         if cli.allowlist.is_some() || config_allowlist.is_some() {
-            summary["allowlisted"] = json!(audit.engine.allowlisted());
+            summary["allowlisted"] = json!(audit.config.engine.allowlisted());
         }
         if let Some(removed) = pruned {
             summary["pruned"] = json!(removed);
         }
         if cli.inline_ignore {
-            summary["inline_ignored"] = json!(audit.engine.inline_ignored());
+            summary["inline_ignored"] = json!(audit.config.engine.inline_ignored());
         }
         eprintln!("{summary}");
     }
     if query_limited {
         eprintln!(
             "{}",
-            json!({"scope":"query-limited","documents":audit.documents,"incomplete":audit.incomplete})
+            json!({"scope":"query-limited","documents":audit.state.documents,"incomplete":audit.state.incomplete})
         );
     }
-    Ok(if audit.incomplete > 0 {
+    Ok(if audit.state.incomplete > 0 {
         2
-    } else if audit.emitted > 0 {
+    } else if audit.state.emitted > 0 {
         1
     } else {
         0

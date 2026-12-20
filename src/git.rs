@@ -146,7 +146,7 @@ impl Objects {
     }
 
     fn scan<W: Write>(&mut self, oid: &str, loc: Location<'_>, audit: &mut Audit<W>) -> Result<()> {
-        match self.read(oid, audit.limit)? {
+        match self.read(oid, audit.config.limit)? {
             Some(bytes) => audit.document(loc, &bytes),
             None => audit.skip(&loc, "Git blob exceeds --max-bytes"),
         }
@@ -160,7 +160,7 @@ impl Objects {
         audit: &mut Audit<W>,
     ) -> Result<()> {
         let size = self.query("info", oid)?;
-        if size > audit.limit {
+        if size > audit.config.limit {
             return audit.skip(&loc, "Git blob exceeds --max-bytes");
         }
         ensure!(
@@ -444,9 +444,9 @@ fn annotate_report<W: Write>(
     whole_blobs: bool,
     audit: &mut Audit<W>,
 ) {
-    let whole_blobs = whole_blobs && audit.incomplete == 0 && audit.baselined == 0;
+    let whole_blobs = whole_blobs && audit.state.incomplete == 0 && audit.state.baselined == 0;
     mark_presence(repo, rev, whole_blobs, audit);
-    let Some(collector) = audit.report.as_mut() else {
+    let Some(collector) = audit.state.report.as_mut() else {
         return;
     };
     let commits = collector.dated_commits();
@@ -497,7 +497,7 @@ fn mark_presence<W: Write>(
     whole_blobs: bool,
     audit: &mut Audit<W>,
 ) {
-    let Some(collector) = audit.report.as_mut() else {
+    let Some(collector) = audit.state.report.as_mut() else {
         return;
     };
     collector.index_versions();

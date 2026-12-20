@@ -189,20 +189,35 @@ pub(crate) struct WorkerContext {
     pub(crate) max_archive_depth: u32,
 }
 
-pub(crate) struct Audit<W> {
+impl WorkerContext {
+    pub(crate) fn from_config(config: &ScanConfig) -> Self {
+        Self {
+            engine: Arc::clone(&config.engine),
+            safelist_rule_ids: config.safelist_rule_ids.clone(),
+            max_bytes: config.limit,
+            max_decode_depth: config.max_decode_depth,
+            max_archive_depth: config.max_archive_depth,
+        }
+    }
+}
+
+pub(crate) struct ScanConfig {
     pub(crate) engine: Arc<Detector>,
     pub(crate) key: Option<evidence::Key>,
     pub(crate) inventory: evidence::Inventory,
     pub(crate) verified_only: bool,
     /// Rules below `high` whose candidates the placeholder safe-list may discard.
     pub(crate) safelist_rule_ids: HashSet<String>,
-    pub(crate) verifier: Option<verify::Engine>,
     pub(crate) blast_radius: bool,
     pub(crate) now: u64,
     pub(crate) max_age: u64,
     pub(crate) limit: u64,
     pub(crate) max_decode_depth: u32,
     pub(crate) max_archive_depth: u32,
+}
+
+pub(crate) struct ScanState<W> {
+    pub(crate) verifier: Option<verify::Engine>,
     pub(crate) decode_bytes_left: usize,
     pub(crate) entry: Option<String>,
     pub(crate) field: Option<&'static str>,
@@ -227,6 +242,11 @@ pub(crate) struct Audit<W> {
     pub(crate) history_incomplete: bool,
 }
 
+pub(crate) struct Audit<W> {
+    pub(crate) config: ScanConfig,
+    pub(crate) state: ScanState<W>,
+}
+
 fn overlaps_added_lines(
     bytes: &[u8],
     secret_start_offset: usize,
@@ -247,7 +267,7 @@ fn overlaps_added_lines(
 
 impl<W: Write> Audit<W> {
     pub(crate) fn set_sarif_root(&mut self, path: &str) {
-        if let Some(sarif) = &mut self.sarif {
+        if let Some(sarif) = &mut self.state.sarif {
             sarif.set_source_root(path);
         }
     }
@@ -263,9 +283,9 @@ impl<W: Write> Audit<W> {
         budget: &mut archive::Budget,
     ) -> Result<()> {
         deadline::check()?;
-        self.documents += 1;
-        self.decode_bytes_left = decode::MAX_DECODED_BYTES;
-        if self.max_archive_depth > 0 && archive::detect(bytes).is_some() {
+        self.state.documents += 1;
+        self.state.decode_bytes_left = decode::MAX_DECODED_BYTES;
+        if self.config.max_archive_depth > 0 && archive::detect(bytes).is_some() {
             return self.scan_archive(&loc, bytes, "", 0, budget);
         }
         self.scan_content(&loc, bytes, None)
@@ -278,8 +298,8 @@ impl<W: Write> Audit<W> {
         added: &[RangeInclusive<usize>],
     ) -> Result<()> {
         deadline::check()?;
-        self.documents += 1;
-        self.decode_bytes_left = decode::MAX_DECODED_BYTES;
+        self.state.documents += 1;
+        self.state.decode_bytes_left = decode::MAX_DECODED_BYTES;
         self.scan_content(&loc, bytes, Some(added))
     }
 
@@ -291,10 +311,11 @@ impl<W: Write> Audit<W> {
         depth: u32,
         budget: &mut archive::Budget,
     ) -> Result<()> {
-        let Some(kind) = archive::detect(bytes).filter(|_| depth < self.max_archive_depth) else {
+        let Some(kind) = archive::detect(bytes).filter(|_| depth < self.config.max_archive_depth)
+        else {
             return Ok(());
         };
-        let limit = self.limit;
+        let limit = self.config.limit;
         let stop = archive::for_each(kind, bytes, budget, &mut |name, data, budget| {
             let entry = match (name, prefix) {
                 (Some(name), "") => name.to_owned(),
@@ -303,7 +324,7 @@ impl<W: Write> Audit<W> {
                 (None, prefix) => prefix.to_owned(),
             };
             if archive::detect(&data).is_some() {
-                if depth + 1 < self.max_archive_depth {
+                if depth + 1 < self.config.max_archive_depth {
                     let nested = if name.is_none() && prefix.is_empty() {
                         ""
                     } else {
@@ -325,10 +346,10 @@ impl<W: Write> Audit<W> {
                     &format!("archive entry {entry} exceeds --max-bytes"),
                 );
             }
-            self.documents += 1;
-            self.entry = Some(entry);
+            self.state.documents += 1;
+            self.state.entry = Some(entry);
             let result = self.scan_content(loc, &data, None);
-            self.entry = None;
+            self.state.entry = None;
             result
         })?;
         if let Some(reason) = stop {
@@ -345,13 +366,7 @@ impl<W: Write> Audit<W> {
     }
 
     pub(crate) fn worker_context(&self) -> WorkerContext {
-        WorkerContext {
-            engine: Arc::clone(&self.engine),
-            safelist_rule_ids: self.safelist_rule_ids.clone(),
-            max_bytes: self.limit,
-            max_decode_depth: self.max_decode_depth,
-            max_archive_depth: self.max_archive_depth,
-        }
+        WorkerContext::from_config(&self.config)
     }
 
     pub(crate) fn emit_worker_analysis(
@@ -360,7 +375,7 @@ impl<W: Write> Audit<W> {
         bytes: Option<&[u8]>,
         analysis: Analysis,
     ) -> Result<()> {
-        self.documents += 1;
+        self.state.documents += 1;
         self.emit_analysis(loc, bytes.unwrap_or_default(), analysis)
     }
 
@@ -371,13 +386,13 @@ impl<W: Write> Audit<W> {
         added: Option<&[RangeInclusive<usize>]>,
     ) -> Result<()> {
         let analysis = analyze_document(
-            &self.engine,
+            &self.config.engine,
             loc.path,
             bytes,
             added,
-            self.max_decode_depth,
-            &mut self.decode_bytes_left,
-            &self.safelist_rule_ids,
+            self.config.max_decode_depth,
+            &mut self.state.decode_bytes_left,
+            &self.config.safelist_rule_ids,
         )?;
         self.emit_analysis(loc, bytes, analysis)
     }
@@ -424,30 +439,33 @@ impl<W: Write> Audit<W> {
                 ),
                 None => (hit.line, hit.col, hit.col_utf16, None),
             };
-            self.candidates += 1;
-            let entry = self.entry.as_deref();
-            if let Some((_, baseline)) = &mut self.baseline_writer {
+            self.state.candidates += 1;
+            let entry = self.state.entry.as_deref();
+            if let Some((_, baseline)) = &mut self.state.baseline_writer {
                 baseline.add(&hit.rule_id, loc.path, entry, line, column)?;
                 continue;
             }
-            if let Some(baseline) = &mut self.baseline_filter {
+            if let Some(baseline) = &mut self.state.baseline_filter {
                 let ids = std::iter::once(hit.rule_id.as_str())
                     .chain(hit.replaces.iter().map(String::as_str));
                 if baseline.contains_any(ids, loc.path, entry, line, column)? {
-                    self.baselined += 1;
+                    self.state.baselined += 1;
                     continue;
                 }
             }
             let digest = self
+                .config
                 .key
                 .as_ref()
                 .filter(|_| !raw.is_empty())
                 .map(|key| evidence::fingerprint(key, raw));
-            let (status, record) = self
-                .inventory
-                .lookup(digest.as_deref(), self.now, self.max_age);
+            let (status, record) = self.config.inventory.lookup(
+                digest.as_deref(),
+                self.config.now,
+                self.config.max_age,
+            );
             let mut radius = None;
-            let (status, verification) = match &mut self.verifier {
+            let (status, verification) = match &mut self.state.verifier {
                 Some(_) if status == "verified" => (
                     status,
                     Some(verify::Verification {
@@ -461,7 +479,7 @@ impl<W: Write> Audit<W> {
                         document: bytes,
                     };
                     let live = engine.check(&hit.rule_id, &candidate);
-                    if self.blast_radius {
+                    if self.config.blast_radius {
                         radius = engine.radius(&hit.rule_id, &candidate);
                     }
                     (
@@ -474,7 +492,7 @@ impl<W: Write> Audit<W> {
                 }
                 _ => (status, None),
             };
-            if self.verified_only && status != "verified" {
+            if self.config.verified_only && status != "verified" {
                 continue;
             }
             let outcome = verification
@@ -487,30 +505,30 @@ impl<W: Write> Audit<W> {
                 });
             let metadata = FindingMetadata {
                 encoding: encoding.map(str::to_owned),
-                archive_entry: self.entry.clone(),
-                field: self.field.map(str::to_owned),
+                archive_entry: self.state.entry.clone(),
+                field: self.state.field.map(str::to_owned),
                 verification,
             };
-            if let Some(collector) = &mut self.report {
+            if let Some(collector) = &mut self.state.report {
                 collector.add(
                     raw,
                     &report::Occurrence {
                         rule_id: &hit.rule_id,
                         description: &hit.rule_description,
                         path: loc.path,
-                        scope: self.scope,
-                        entry: self.entry.as_deref(),
+                        scope: self.state.scope,
+                        entry: self.state.entry.as_deref(),
                         line,
                         revision: loc.revision,
                         blob: loc.blob,
                         encoding,
                         verification: outcome,
-                        field: self.field,
+                        field: self.state.field,
                         radius: radius.as_ref(),
                     },
                 );
-                self.emitted += 1;
-            } else if let Some(sarif) = &mut self.sarif {
+                self.state.emitted += 1;
+            } else if let Some(sarif) = &mut self.state.sarif {
                 let was_truncated = sarif.is_truncated();
                 let accepted = sarif.add(
                     &hit.rule_id,
@@ -524,9 +542,9 @@ impl<W: Write> Audit<W> {
                     &metadata,
                 )?;
                 if !accepted && !was_truncated {
-                    self.incomplete += 1;
+                    self.state.incomplete += 1;
                 }
-                self.emitted += u64::from(accepted);
+                self.state.emitted += u64::from(accepted);
             } else {
                 let report = serde_json::to_value(FindingReport {
                     location: loc,
@@ -539,9 +557,9 @@ impl<W: Write> Audit<W> {
                     inventory: record,
                     metadata: &metadata,
                 })?;
-                serde_json::to_writer(&mut self.out, &report)?;
-                writeln!(self.out)?;
-                self.emitted += 1;
+                serde_json::to_writer(&mut self.state.out, &report)?;
+                writeln!(self.state.out)?;
+                self.state.emitted += 1;
             }
         }
         Ok(())
@@ -550,7 +568,7 @@ impl<W: Write> Audit<W> {
     /// Records inputs left unopened on purpose. Unlike `skip`, this does not make the scan incomplete.
     pub(crate) fn note_not_read(&mut self, what: &'static str, count: u64) {
         if count > 0 {
-            *self.not_read.entry(what).or_default() += count;
+            *self.state.not_read.entry(what).or_default() += count;
         }
     }
 
@@ -566,12 +584,13 @@ impl<W: Write> Audit<W> {
         reason: &'static str,
         detail: &str,
     ) -> Result<()> {
-        self.incomplete += 1;
-        self.skipped
+        self.state.incomplete += 1;
+        self.state
+            .skipped
             .entry(reason)
             .or_default()
             .record(|| example(loc));
-        if self.report.is_none() {
+        if self.state.report.is_none() {
             writeln!(
                 io::stderr().lock(),
                 "{}",
@@ -597,6 +616,7 @@ fn example(loc: &Location<'_>) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::{Audit, FindingMetadata, FindingReport, Location, overlaps_added_lines};
+
     use std::sync::Arc;
 
     pub(crate) fn test_audit(limit: u64) -> Audit<Vec<u8>> {
@@ -605,38 +625,42 @@ pub(crate) mod tests {
 
         let (engine, _) = Detector::from_bundled(None, Confidence::Medium).unwrap();
         Audit {
-            engine: Arc::new(engine),
-            key: None,
-            inventory: Default::default(),
-            verified_only: false,
-            safelist_rule_ids: HashSet::new(),
-            verifier: None,
-            blast_radius: false,
-            now: 0,
-            max_age: 0,
-            limit,
-            max_decode_depth: 5,
-            max_archive_depth: 0,
-            decode_bytes_left: 0,
-            entry: None,
-            field: None,
-            out: Vec::new(),
-            sarif: None,
-            report: None,
-            baseline_writer: None,
-            baseline_filter: None,
-            baselined: 0,
-            documents: 0,
-            candidates: 0,
-            emitted: 0,
-            incomplete: 0,
-            skipped: BTreeMap::new(),
-            not_read: BTreeMap::new(),
-            scope_details: Vec::new(),
-            scope: None,
-            disk_incomplete: false,
-            staged_incomplete: false,
-            history_incomplete: false,
+            config: super::ScanConfig {
+                engine: Arc::new(engine),
+                key: None,
+                inventory: Default::default(),
+                verified_only: false,
+                safelist_rule_ids: HashSet::new(),
+                blast_radius: false,
+                now: 0,
+                max_age: 0,
+                limit,
+                max_decode_depth: 5,
+                max_archive_depth: 0,
+            },
+            state: super::ScanState {
+                verifier: None,
+                decode_bytes_left: 0,
+                entry: None,
+                field: None,
+                out: Vec::new(),
+                sarif: None,
+                report: None,
+                baseline_writer: None,
+                baseline_filter: None,
+                baselined: 0,
+                documents: 0,
+                candidates: 0,
+                emitted: 0,
+                incomplete: 0,
+                skipped: BTreeMap::new(),
+                not_read: BTreeMap::new(),
+                scope_details: Vec::new(),
+                scope: None,
+                disk_incomplete: false,
+                staged_incomplete: false,
+                history_incomplete: false,
+            },
         }
     }
 
@@ -684,16 +708,24 @@ pub(crate) mod tests {
         let client = S3Client::new(&http, &server.base, "us-east-1", &creds);
         let mut audit = test_audit(1024);
         scan_with(&mut audit, &client, "bucket", "app/", 2).unwrap();
-        assert_eq!(audit.documents, 2);
-        assert_eq!(audit.incomplete, 1);
-        assert_eq!(audit.skipped.get("--max-objects reached").unwrap().count, 1);
-        assert!(audit.not_read.is_empty());
+        assert_eq!(audit.state.documents, 2);
+        assert_eq!(audit.state.incomplete, 1);
+        assert_eq!(
+            audit
+                .state
+                .skipped
+                .get("--max-objects reached")
+                .unwrap()
+                .count,
+            1
+        );
+        assert!(audit.state.not_read.is_empty());
         let requests = server.requests();
         assert_eq!(requests.len(), 3, "third object must not be fetched");
         assert_eq!(requests[1].request_line, "GET /app/a HTTP/1.1");
         assert_eq!(requests[2].request_line, "GET /app/b HTTP/1.1");
         assert!(
-            String::from_utf8(audit.out)
+            String::from_utf8(audit.state.out)
                 .unwrap()
                 .contains("s3://bucket/app/a")
         );

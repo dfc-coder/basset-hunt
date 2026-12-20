@@ -30,7 +30,7 @@ pub(super) fn scan<W: Write>(
     ];
     args.extend(selection);
     args.push("--");
-    let limit = usize::try_from(audit.limit).unwrap_or(usize::MAX);
+    let limit = usize::try_from(audit.config.limit).unwrap_or(usize::MAX);
     metadata(repo, &args, |mut reader| {
         while let Some((record, oversized)) = read_record(&mut reader, limit)? {
             let record = record.strip_prefix(&[COMMIT_MARK]).unwrap_or(&record);
@@ -78,9 +78,9 @@ fn document<W: Write>(
         revision: Some(oid),
         blob: None,
     };
-    audit.field = Some(field);
+    audit.state.field = Some(field);
     let result = audit.document(loc, text);
-    audit.field = None;
+    audit.state.field = None;
     result
 }
 

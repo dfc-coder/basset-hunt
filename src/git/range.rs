@@ -507,13 +507,13 @@ pub(crate) fn scan<W: std::io::Write>(
             if new_size == 0 {
                 continue;
             }
-            if new_size > audit.limit {
+            if new_size > audit.config.limit {
                 audit.skip(&loc, "Git blob exceeds --max-bytes")?;
                 continue;
             }
             if matches!(change.old_mode.as_str(), "100644" | "100755") && is_oid(&change.old_oid) {
                 match objects.query("info", &change.old_oid) {
-                    Ok(size) if size <= audit.limit => {}
+                    Ok(size) if size <= audit.config.limit => {}
                     Ok(_) => {
                         audit.skip(&loc, "parent Git blob exceeds --max-bytes")?;
                         continue;
@@ -540,9 +540,9 @@ pub(crate) fn scan<W: std::io::Write>(
                 continue;
             }
             let mapped = if merge {
-                combined_line_ranges(&repo, &commit, parents.len(), path, audit.limit)
+                combined_line_ranges(&repo, &commit, parents.len(), path, audit.config.limit)
             } else {
-                line_ranges(&repo, parent, &commit, path, audit.limit)
+                line_ranges(&repo, parent, &commit, path, audit.config.limit)
             };
             let ranges = match mapped {
                 Ok(ranges) if ranges.is_empty() => continue,

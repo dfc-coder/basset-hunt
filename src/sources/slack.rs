@@ -109,7 +109,7 @@ fn scan_with<W: Write>(
                 revision: None,
                 blob: None,
             };
-            if message.text.len() as u64 > audit.limit {
+            if message.text.len() as u64 > audit.config.limit {
                 audit.skip(&loc, "Slack message exceeds --max-bytes")?;
             } else {
                 audit.document(loc, message.text.as_bytes())?;
@@ -202,9 +202,9 @@ mod tests {
             1000,
         )
         .unwrap();
-        assert_eq!(audit.documents, 1);
+        assert_eq!(audit.state.documents, 1);
         assert!(
-            String::from_utf8(audit.out)
+            String::from_utf8(audit.state.out)
                 .unwrap()
                 .contains("https://slack.com/archives/C1/p1")
         );
@@ -224,8 +224,8 @@ mod tests {
             1000,
         )
         .unwrap();
-        assert_eq!(empty_audit.documents, 0);
-        assert_eq!(empty_audit.incomplete, 0);
+        assert_eq!(empty_audit.state.documents, 0);
+        assert_eq!(empty_audit.state.incomplete, 0);
         assert_eq!(empty.requests().len(), 1);
     }
 }

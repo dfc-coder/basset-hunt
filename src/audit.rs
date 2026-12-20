@@ -22,8 +22,8 @@ pub(crate) fn scan<W: std::io::Write>(
     ensure!(root.is_dir(), "audit requires a local Git worktree");
 
     if scan_worktree_scopes(&root, audit, threads).is_err() {
-        audit.disk_incomplete = true;
-        audit.staged_incomplete = true;
+        audit.state.disk_incomplete = true;
+        audit.state.staged_incomplete = true;
         let location = Location {
             source: "worktree",
             path: "Git worktree",
@@ -32,17 +32,17 @@ pub(crate) fn scan<W: std::io::Write>(
         };
         audit.skip(&location, "Git worktree scope failed")?;
     }
-    audit.scope_details.push(format!(
+    audit.state.scope_details.push(format!(
         "Disk scope: {}",
-        if audit.disk_incomplete {
+        if audit.state.disk_incomplete {
             "INCOMPLETE"
         } else {
             "COMPLETE"
         }
     ));
-    audit.scope_details.push(format!(
+    audit.state.scope_details.push(format!(
         "Staged scope: {} (changes relative to HEAD, not the entire index)",
-        if audit.staged_incomplete {
+        if audit.state.staged_incomplete {
             "INCOMPLETE"
         } else {
             "COMPLETE"
@@ -57,7 +57,7 @@ pub(crate) fn scan<W: std::io::Write>(
         }
     };
     if shallow {
-        audit.history_incomplete = true;
+        audit.state.history_incomplete = true;
         let location = Location {
             source: "history",
             path: ".env",
@@ -77,21 +77,24 @@ pub(crate) fn scan<W: std::io::Write>(
         history_unavailable(audit, "Git .env path query failed")?;
     }
     if evidence.count == 0 {
-        audit.scope_details.push(if audit.history_incomplete {
-            "History path evidence: INCOMPLETE (absence is not established)".to_owned()
-        } else {
-            "History path evidence: no .env paths in reachable local commits".to_owned()
-        });
+        audit
+            .state
+            .scope_details
+            .push(if audit.state.history_incomplete {
+                "History path evidence: INCOMPLETE (absence is not established)".to_owned()
+            } else {
+                "History path evidence: no .env paths in reachable local commits".to_owned()
+            });
     } else {
-        audit.scope_details.push(format!(
+        audit.state.scope_details.push(format!(
             "History path evidence: {} commit/path records{}",
             evidence.count,
             examples(&evidence)
         ));
     }
-    audit.scope_details.push(format!(
+    audit.state.scope_details.push(format!(
         "History scope: {}",
-        if audit.history_incomplete {
+        if audit.state.history_incomplete {
             "INCOMPLETE"
         } else {
             "COMPLETE"
@@ -179,12 +182,12 @@ fn scan_worktree_scopes<W: std::io::Write>(
         staged.insert(path, file.oid);
     }
 
-    audit.scope_details.push(format!(
+    audit.state.scope_details.push(format!(
         "Git-ignored untracked paths omitted: {}{}",
         ignored.count,
         examples(&ignored)
     ));
-    audit.scope_details.push(format!(
+    audit.state.scope_details.push(format!(
         "Tracked paths matching .gitignore (still scanned): {}{}",
         tracked_ignored.count,
         examples(&tracked_ignored)
@@ -489,7 +492,7 @@ fn scan_inputs_sequential<W: std::io::Write>(
     for (path, tracked) in candidates {
         crate::deadline::check()?;
         let disk = if tracked || !inputs::is_generated_path(Path::new(&path)) {
-            Some(read_disk(root, &path, tracked, audit.limit))
+            Some(read_disk(root, &path, tracked, audit.config.limit))
         } else {
             audit.note_not_read("generated item", 1);
             None
@@ -499,7 +502,7 @@ fn scan_inputs_sequential<W: std::io::Write>(
             staged_reader
                 .as_mut()
                 .context("staged reader unavailable")?
-                .read(oid, audit.limit)
+                .read(oid, audit.config.limit)
                 .map(|bytes| {
                     bytes.map_or(StagedContent::TooLarge, |bytes| {
                         StagedContent::Bytes(ScannedBytes {
@@ -560,13 +563,13 @@ fn scan_pair<W: std::io::Write>(
             )?;
         }
     }
-    audit.scope = None;
+    audit.state.scope = None;
     if let Some(error) = disk_error {
-        audit.disk_incomplete = true;
+        audit.state.disk_incomplete = true;
         return Err(error);
     }
     if let Some(error) = staged_error {
-        audit.staged_incomplete = true;
+        audit.state.staged_incomplete = true;
         return Err(error);
     }
     Ok(())
@@ -586,11 +589,11 @@ fn scan_disk_content<W: std::io::Write>(
     match content {
         DiskContent::Bytes(mut bytes) => scan_bytes(location, &mut bytes, "disk", audit),
         DiskContent::TooLarge => {
-            audit.disk_incomplete = true;
+            audit.state.disk_incomplete = true;
             audit.skip(&location, "file exceeds --max-bytes")
         }
         DiskContent::Unverifiable => {
-            audit.disk_incomplete = true;
+            audit.state.disk_incomplete = true;
             audit.skip(&location, confine::ESCAPED)
         }
         DiskContent::Skipped(reason) => {
@@ -615,7 +618,7 @@ fn scan_staged_content<W: std::io::Write>(
     match content {
         StagedContent::Bytes(mut bytes) => scan_bytes(location, &mut bytes, "staged", audit),
         StagedContent::TooLarge => {
-            audit.staged_incomplete = true;
+            audit.state.staged_incomplete = true;
             audit.skip(&location, "Git blob exceeds --max-bytes")
         }
     }
@@ -627,21 +630,21 @@ fn scan_bytes<W: std::io::Write>(
     scope: &'static str,
     audit: &mut Audit<W>,
 ) -> Result<()> {
-    audit.scope = Some(scope);
-    let incomplete = audit.incomplete;
+    audit.state.scope = Some(scope);
+    let incomplete = audit.state.incomplete;
     let result = match content.analysis.take() {
         Some(analysis) => audit.emit_worker_analysis(&location, Some(&content.bytes), analysis),
         None => audit.document(location, &content.bytes),
     };
-    if audit.incomplete > incomplete {
+    if audit.state.incomplete > incomplete {
         if scope.contains("disk") {
-            audit.disk_incomplete = true;
+            audit.state.disk_incomplete = true;
         }
         if scope.contains("staged") {
-            audit.staged_incomplete = true;
+            audit.state.staged_incomplete = true;
         }
     }
-    audit.scope = None;
+    audit.state.scope = None;
     result
 }
 
@@ -762,7 +765,7 @@ fn history_unavailable<W: std::io::Write>(
     audit: &mut Audit<W>,
     reason: &'static str,
 ) -> Result<()> {
-    audit.history_incomplete = true;
+    audit.state.history_incomplete = true;
     let location = Location {
         source: "history",
         path: ".env",
@@ -773,7 +776,7 @@ fn history_unavailable<W: std::io::Write>(
 }
 
 fn staged_unavailable<W: std::io::Write>(audit: &mut Audit<W>) -> Result<()> {
-    audit.staged_incomplete = true;
+    audit.state.staged_incomplete = true;
     let location = Location {
         source: "staged",
         path: "Git index",

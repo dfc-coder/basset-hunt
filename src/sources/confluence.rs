@@ -148,7 +148,7 @@ fn scan_with<W: Write>(
                 items += 1;
                 continue;
             };
-            if body.len() as u64 > a.limit {
+            if body.len() as u64 > a.config.limit {
                 a.skip(&loc, "Confluence document exceeds --max-bytes")?;
             } else {
                 a.document(loc, body.as_bytes())?;
@@ -225,11 +225,11 @@ mod tests {
             1000,
         )
         .unwrap();
-        let output = String::from_utf8(audit.out).unwrap();
+        let output = String::from_utf8(audit.state.out).unwrap();
         assert!(output.contains("OPS/parent/comment:13"));
-        assert_eq!(audit.documents, 2);
+        assert_eq!(audit.state.documents, 2);
         assert_eq!(
-            audit.incomplete, 1,
+            audit.state.incomplete, 1,
             "only the item without a content type was unreadable"
         );
         assert_eq!(server.requests().len(), 2);
