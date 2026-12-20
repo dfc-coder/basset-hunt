@@ -178,6 +178,92 @@ pub(crate) fn import(path: &Path, report_path: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn update(
+    path: &Path,
+    id: i64,
+    status: Option<String>,
+    owner: Option<String>,
+    notes: Option<String>,
+) -> Result<()> {
+    ensure!(
+        status.is_some() || owner.is_some() || notes.is_some(),
+        "at least one incident field must be given"
+    );
+    if let Some(status) = &status {
+        ensure!(
+            matches!(status.as_str(), "open" | "in_progress" | "resolved"),
+            "invalid incident status"
+        );
+    }
+    if let Some(owner) = &owner {
+        ensure!(
+            owner.chars().count() <= 100,
+            "incident owner exceeds 100 characters"
+        );
+        ensure!(
+            !owner.chars().any(char::is_control),
+            "incident owner contains a control character"
+        );
+    }
+    if let Some(notes) = &notes {
+        ensure!(notes.len() <= 2000, "incident notes exceed 2000 bytes");
+        ensure!(
+            !notes.chars().any(|ch| ch.is_control() && ch != '\n'),
+            "incident notes contain a control character"
+        );
+    }
+    let (detector, _) = Detector::from_bundled(None, Confidence::Medium)?;
+    for text in owner.iter().chain(notes.iter()) {
+        screened(&detector, text)?;
+    }
+    let owner = owner.map(|value| (!value.is_empty()).then_some(value));
+    let notes = notes.map(|value| (!value.is_empty()).then_some(value));
+    let mut connection = database(path, false)?;
+    let transaction = connection.transaction()?;
+    let current = transaction
+        .query_row(
+            "SELECT status, owner, notes FROM incidents WHERE id = ?1",
+            [id],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .optional()?
+        .ok_or_else(|| anyhow::anyhow!("incident {id} not found"))?;
+    let now = i64::try_from(evidence::now()?).context("timestamp exceeds SQLite integer range")?;
+    let mut changed = false;
+    for (field, old, new) in [
+        ("status", Some(current.0), status.map(Some)),
+        ("owner", current.1, owner),
+        ("notes", current.2, notes),
+    ] {
+        let Some(new) = new else { continue };
+        if old == new {
+            continue;
+        }
+        transaction.execute(
+            match field {
+                "status" => "UPDATE incidents SET status = ?1 WHERE id = ?2",
+                "owner" => "UPDATE incidents SET owner = ?1 WHERE id = ?2",
+                _ => "UPDATE incidents SET notes = ?1 WHERE id = ?2",
+            },
+            params![new, id],
+        )?;
+        transaction.execute(
+            "INSERT INTO history (incident_id, at, field, old, new) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, now, field, old, new],
+        )?;
+        changed = true;
+    }
+    transaction.commit()?;
+    println!("{}", if changed { "updated" } else { "no changes" });
+    Ok(())
+}
+
 pub(crate) fn list(path: &Path, status: Option<String>) -> Result<()> {
     if let Some(status) = &status {
         ensure!(

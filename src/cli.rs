@@ -97,6 +97,15 @@ enum IncidentAction {
     Show {
         id: i64,
     },
+    Update {
+        id: i64,
+        #[arg(long)]
+        status: Option<String>,
+        #[arg(long)]
+        owner: Option<String>,
+        #[arg(long)]
+        notes: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
