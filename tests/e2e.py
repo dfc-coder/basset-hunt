@@ -1026,6 +1026,48 @@ def git_presence_and_dates() -> None:
         assert not any(label in plain for label in ("In HEAD", "First seen", "Latest copy")), plain
 
 
+def incident_lifecycle() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        repo = root / "repo"
+        repo.mkdir()
+        init_repo(repo)
+        base = commit_file(repo, "base.txt", "base")
+        (repo / "f.env").write_text(f"TOKEN={TOKEN}\n")
+        git(repo, "add", "--", "f.env")
+        git(repo, "commit", "-qm", "add f")
+        head = git(repo, "rev-parse", "HEAD")
+        report = root / "report.sarif"
+        sarif = subprocess.run([BIN, "git-range", str(repo), "--base", base, "--head", head, "--format", "sarif"],
+                               text=True, capture_output=True, env=ENV)
+        assert sarif.returncode == 1, sarif.stderr
+        report.write_text(sarif.stdout)
+        db = root / "incidents.db"
+
+        def incident(*args: str, code: int = 0) -> str:
+            run = subprocess.run([BIN, "incident", "--db", str(db), *args], text=True, capture_output=True, env=ENV)
+            assert run.returncode == code, (args, run.returncode, run.stderr)
+            assert TOKEN not in run.stdout + run.stderr, args
+            return run.stdout
+
+        assert incident("import", str(report)) == "created 1, known 0, skipped 0\n"
+        assert incident("import", str(report)) == "created 0, known 1, skipped 0\n"
+        assert incident("list").count("\n") == 1 and "  open  -  " in incident("list")
+        assert incident("update", "1", "--status", "in_progress", "--owner", "alice") == "updated\n"
+        assert incident("update", "1", "--status", "in_progress") == "no changes\n"
+        shown = incident("show", "1")
+        assert "status: in_progress" in shown and "owner: alice" in shown, shown
+        assert shown.count("status") == 3 and shown.count("owner") == 2, shown
+        incident("update", "1", "--notes", f"rotate {TOKEN}", code=2)
+        incident("update", "1", "--status", "bogus", code=2)
+        incident("show", "99", code=2)
+        assert incident("list", "--status", "resolved") == ""
+        assert TOKEN.encode() not in db.read_bytes()
+        scan_only = subprocess.run([BIN, "incident", "--db", str(db), "--baseline", "x", "list"],
+                                   text=True, capture_output=True, env=ENV)
+        assert scan_only.returncode == 2 and "scan-only options" in scan_only.stderr, scan_only.stderr
+
+
 def git_range_presence() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp)
@@ -1676,6 +1718,7 @@ def main() -> None:
     report_locations()
     git_presence_and_dates()
     git_range_presence()
+    incident_lifecycle()
     git_abort_presence()
     git_skipped_presence()
     verification_in_text()
