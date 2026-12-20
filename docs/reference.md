@@ -574,6 +574,20 @@ basset view basset.sarif
 
 The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 results. Its `Complete`, `Incomplete` or `Unknown` label describes the scan status recorded in the report; the viewer exits 0 when you close it, which does not mean the scan was clean. `Not verified` means no credential check was recorded, not that a credential is inactive. A push without a base/head range produces JSONL instead and does not create this artifact.
 
+### Track findings as incidents
+
+`basset incident --db FILE` keeps a local SQLite list of findings with a status, an owner, notes and a change history. `--db` is required and never searched for; the file is created owner-readable only on Unix. It makes no network request and runs no scan.
+
+```bash
+basset git-range . --base "$BASE" --head "$HEAD" --format sarif > basset.sarif
+basset incident --db incidents.db import basset.sarif          # created N, known M, skipped K
+basset incident --db incidents.db list [--status open|in_progress|resolved]
+basset incident --db incidents.db show 1
+basset incident --db incidents.db update 1 --status in_progress --owner alice --notes "rotating"
+```
+
+`import` takes the same SARIF report as `basset view` (today only `git-range` writes one) and identifies each result by its location fingerprint, so importing a report again never duplicates an incident or changes its status, owner or notes. Results without a fingerprint are skipped and counted. An empty `--owner` or `--notes` clears the field. No credential value is stored: the report has none, and owner, notes and imported text are rejected if Basset's detector finds a credential in them. That check covers the bundled rules only, so do not paste secrets into notes.
+
 ## Benchmark
 
 `bench/run.py` runs only Basset, without remote verification, on a seeded synthetic corpus (`internal-regression`) covering plain files, encoded and archived data, and Git history. The release gate checks this corpus, the pinned noise baseline, and that Basset does not print secret values. Synthetic scores are not evidence of accuracy on real code. See [benchmark instructions](../bench/README.md) for reproduction and independent evaluation.
