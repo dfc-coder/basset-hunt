@@ -672,13 +672,13 @@ pub(crate) mod tests {
             bytes,
             secret_start,
             b"secret",
-            &[2..=2]
+            std::slice::from_ref(&(2..=2)),
         ));
         assert!(!overlaps_added_lines(
             bytes,
             secret_start,
             b"secret",
-            &[1..=1]
+            std::slice::from_ref(&(1..=1)),
         ));
     }
 
