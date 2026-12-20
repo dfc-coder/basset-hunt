@@ -414,6 +414,92 @@ fn build_audit(
     }))
 }
 
+fn scan_source<W: Write>(command: Source, audit: &mut Audit<W>) -> Result<()> {
+    match command {
+        Source::Fs { path, threads } => inputs::files(&path, audit, threads.resolve()),
+        Source::Audit { repo, threads } => audit::scan(&repo, audit, threads.resolve()),
+        Source::Stdin { name } => inputs::stream(
+            io::stdin().lock(),
+            Location {
+                source: "stdin",
+                path: &name,
+                revision: None,
+                blob: None,
+            },
+            audit,
+        ),
+        Source::Records => inputs::records(io::stdin().lock(), audit),
+        Source::Git { repo } => git::scan(&repo, false, audit),
+        Source::GitUrl {
+            url,
+            clone_timeout,
+            max_clone_bytes,
+        } => git_url::scan(&url, clone_timeout, max_clone_bytes, audit),
+        Source::GitRange { repo, base, head } => git::scan_range(&repo, &base, &head, audit),
+        Source::Image {
+            name,
+            engine,
+            max_image_bytes,
+        } => image::scan(&name, engine, max_image_bytes, audit),
+        Source::S3 {
+            uri,
+            region,
+            max_objects,
+        } => s3::scan(audit, &uri, region.as_deref(), max_objects),
+        Source::Slack { query, max_items } => {
+            let query = query
+                .as_deref()
+                .filter(|q| !q.trim().is_empty())
+                .context("basset slack requires --query")?;
+            let token = std::env::var("BASSET_SLACK_TOKEN")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .context("set BASSET_SLACK_TOKEN")?;
+            slack::scan(audit, query, &token, max_items)
+        }
+        Source::Jira {
+            base_url,
+            jql,
+            max_items,
+        } => {
+            let jql = jql
+                .as_deref()
+                .filter(|q| !q.trim().is_empty())
+                .context("basset jira requires --jql")?;
+            let email = std::env::var("BASSET_ATLASSIAN_EMAIL")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .context("set BASSET_ATLASSIAN_EMAIL")?;
+            let token = std::env::var("BASSET_ATLASSIAN_TOKEN")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .context("set BASSET_ATLASSIAN_TOKEN")?;
+            jira::scan(audit, &base_url, jql, &email, &token, max_items)
+        }
+        Source::Confluence {
+            base_url,
+            cql,
+            max_items,
+        } => {
+            let cql = cql
+                .as_deref()
+                .filter(|q| !q.trim().is_empty())
+                .context("basset confluence requires --cql")?;
+            let email = std::env::var("BASSET_ATLASSIAN_EMAIL")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .context("set BASSET_ATLASSIAN_EMAIL")?;
+            let token = std::env::var("BASSET_ATLASSIAN_TOKEN")
+                .ok()
+                .filter(|v| !v.is_empty())
+                .context("set BASSET_ATLASSIAN_TOKEN")?;
+            confluence::scan(audit, &base_url, cql, &email, &token, max_items)
+        }
+        Source::Staged { repo } => git::scan(&repo, true, audit),
+        _ => unreachable!("handled before scanning"),
+    }
+}
+
 pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
     let config_allowlist = apply_config(&mut cli, matches)?;
     check_scan_options(&cli, &config_allowlist)?;
@@ -513,89 +599,7 @@ pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
         }
         None => None,
     };
-    let result = match cli.command {
-        Source::Fs { path, threads } => inputs::files(&path, &mut audit, threads.resolve()),
-        Source::Audit { repo, threads } => audit::scan(&repo, &mut audit, threads.resolve()),
-        Source::Stdin { name } => inputs::stream(
-            io::stdin().lock(),
-            Location {
-                source: "stdin",
-                path: &name,
-                revision: None,
-                blob: None,
-            },
-            &mut audit,
-        ),
-        Source::Records => inputs::records(io::stdin().lock(), &mut audit),
-        Source::Git { repo } => git::scan(&repo, false, &mut audit),
-        Source::GitUrl {
-            url,
-            clone_timeout,
-            max_clone_bytes,
-        } => git_url::scan(&url, clone_timeout, max_clone_bytes, &mut audit),
-        Source::GitRange { repo, base, head } => git::scan_range(&repo, &base, &head, &mut audit),
-        Source::Image {
-            name,
-            engine,
-            max_image_bytes,
-        } => image::scan(&name, engine, max_image_bytes, &mut audit),
-        Source::S3 {
-            uri,
-            region,
-            max_objects,
-        } => s3::scan(&mut audit, &uri, region.as_deref(), max_objects),
-        Source::Slack { query, max_items } => {
-            let query = query
-                .as_deref()
-                .filter(|q| !q.trim().is_empty())
-                .context("basset slack requires --query")?;
-            let token = std::env::var("BASSET_SLACK_TOKEN")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .context("set BASSET_SLACK_TOKEN")?;
-            slack::scan(&mut audit, query, &token, max_items)
-        }
-        Source::Jira {
-            base_url,
-            jql,
-            max_items,
-        } => {
-            let jql = jql
-                .as_deref()
-                .filter(|q| !q.trim().is_empty())
-                .context("basset jira requires --jql")?;
-            let email = std::env::var("BASSET_ATLASSIAN_EMAIL")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .context("set BASSET_ATLASSIAN_EMAIL")?;
-            let token = std::env::var("BASSET_ATLASSIAN_TOKEN")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .context("set BASSET_ATLASSIAN_TOKEN")?;
-            jira::scan(&mut audit, &base_url, jql, &email, &token, max_items)
-        }
-        Source::Confluence {
-            base_url,
-            cql,
-            max_items,
-        } => {
-            let cql = cql
-                .as_deref()
-                .filter(|q| !q.trim().is_empty())
-                .context("basset confluence requires --cql")?;
-            let email = std::env::var("BASSET_ATLASSIAN_EMAIL")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .context("set BASSET_ATLASSIAN_EMAIL")?;
-            let token = std::env::var("BASSET_ATLASSIAN_TOKEN")
-                .ok()
-                .filter(|v| !v.is_empty())
-                .context("set BASSET_ATLASSIAN_TOKEN")?;
-            confluence::scan(&mut audit, &base_url, cql, &email, &token, max_items)
-        }
-        Source::Staged { repo } => git::scan(&repo, true, &mut audit),
-        _ => unreachable!("handled before scanning"),
-    };
+    let result = scan_source(cli.command, &mut audit);
     if result.is_err() {
         audit.state.incomplete += 1;
         audit
