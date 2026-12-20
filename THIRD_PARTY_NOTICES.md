@@ -68,8 +68,12 @@ Token formats (prefixes, lengths, alphabets) come from each provider's public do
 | [constant_time_eq 0.6.2](https://crates.io/crates/constant_time_eq/0.6.2) | `CC0-1.0 OR MIT-0 OR Apache-2.0` | `Apache-2.0` |
 | [cpufeatures 0.2.17](https://crates.io/crates/cpufeatures/0.2.17) | `MIT OR Apache-2.0` | `MIT` |
 | [crc32fast 1.5.6](https://crates.io/crates/crc32fast/1.5.6) | `MIT OR Apache-2.0` | `MIT` |
+| [crossbeam-deque 0.8.8](https://crates.io/crates/crossbeam-deque/0.8.8) | `MIT OR Apache-2.0` | `MIT` |
+| [crossbeam-epoch 0.9.21](https://crates.io/crates/crossbeam-epoch/0.9.21) | `MIT OR Apache-2.0` | `MIT` |
+| [crossbeam-utils 0.8.23](https://crates.io/crates/crossbeam-utils/0.8.23) | `MIT OR Apache-2.0` | `MIT` |
 | [crypto-common 0.1.7](https://crates.io/crates/crypto-common/0.1.7) | `MIT OR Apache-2.0` | `MIT` |
 | [digest 0.10.7](https://crates.io/crates/digest/0.10.7) | `MIT OR Apache-2.0` | `MIT` |
+| [either 1.19.0](https://crates.io/crates/either/1.19.0) | `MIT OR Apache-2.0` | `MIT` |
 | [equivalent 1.0.3](https://crates.io/crates/equivalent/1.0.3) | `Apache-2.0 OR MIT` | `MIT` |
 | [filetime 0.2.30](https://crates.io/crates/filetime/0.2.30) | `MIT/Apache-2.0` | `MIT` |
 | [find-msvc-tools 0.1.16](https://crates.io/crates/find-msvc-tools/0.1.16) | `MIT OR Apache-2.0` | `MIT` |
@@ -98,6 +102,8 @@ Token formats (prefixes, lengths, alphabets) come from each provider's public do
 | [proc-macro2 1.0.107](https://crates.io/crates/proc-macro2/1.0.107) | `MIT OR Apache-2.0` | `MIT` |
 | [quote 1.0.47](https://crates.io/crates/quote/1.0.47) | `MIT OR Apache-2.0` | `MIT` |
 | [r-efi 6.0.0](https://crates.io/crates/r-efi/6.0.0) | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | `MIT` |
+| [rayon 1.12.0](https://crates.io/crates/rayon/1.12.0) | `MIT OR Apache-2.0` | `MIT` |
+| [rayon-core 1.13.0](https://crates.io/crates/rayon-core/1.13.0) | `MIT OR Apache-2.0` | `MIT` |
 | [regex 1.13.2](https://crates.io/crates/regex/1.13.2) | `MIT OR Apache-2.0` | `MIT` |
 | [regex-automata 0.4.19](https://crates.io/crates/regex-automata/0.4.19) | `MIT OR Apache-2.0` | `MIT` |
 | [regex-syntax 0.8.12](https://crates.io/crates/regex-syntax/0.8.12) | `MIT OR Apache-2.0` | `MIT` |
