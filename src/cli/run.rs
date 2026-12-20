@@ -273,6 +273,147 @@ fn run_rules_command(
     Ok(())
 }
 
+struct Prepared {
+    audit: Audit<BufWriter<io::StdoutLock<'static>>>,
+    count: usize,
+    catalog_rules: usize,
+}
+
+fn build_audit(
+    cli: &Cli,
+    config_allowlist: &Option<String>,
+    sarif_output: bool,
+    grouped_output: bool,
+) -> Result<Option<Prepared>> {
+    let baseline_filter = match cli
+        .baseline
+        .as_deref()
+        .map(baseline::Filter::load)
+        .transpose()
+    {
+        Ok(filter) => filter,
+        Err(error) => return preflight_failure(error, sarif_output),
+    };
+    // `rules --list` shows the whole catalog whatever the threshold; every other command runs at it.
+    let listing = matches!(cli.command, Source::Rules { list: true });
+    let minimum = if listing {
+        Confidence::Low
+    } else {
+        cli.confidence.into()
+    };
+    let custom = match cli.rules.as_deref().map(read_rules_file).transpose() {
+        Ok(rules) => rules,
+        Err(error) => return preflight_failure(error, sarif_output),
+    };
+    let user_allowlist = match cli
+        .allowlist
+        .as_deref()
+        .map(read_allowlist_file)
+        .transpose()
+    {
+        Ok(text) => text,
+        Err(error) => return preflight_failure(error, sarif_output),
+    };
+    let (engine, catalog_rules) = match Detector::from_bundled(custom.as_deref(), minimum)
+        .and_then(|(engine, count)| {
+            let mut engine = engine;
+            for text in user_allowlist.iter().chain(config_allowlist) {
+                engine = engine.with_user_allowlist(text)?;
+            }
+            Ok((engine, count))
+        })
+        .map(|(engine, count)| (engine.with_inline_ignore(cli.inline_ignore), count))
+    {
+        Ok((engine, count)) => (Arc::new(engine), count),
+        Err(error) => return preflight_failure(error, sarif_output),
+    };
+    let count = engine.rule_count();
+    if let Source::Rules { list } = &cli.command {
+        run_rules_command(*list, &engine, catalog_rules, count)?;
+        return Ok(None);
+    }
+    let baseline_path = cli.write_baseline.clone();
+    let verified_only = cli.only_verified || cli.results == Filter::Verified;
+    let key = match evidence::key() {
+        Ok(key) => key,
+        Err(error) => return preflight_failure(error, sarif_output),
+    };
+    if verified_only && cli.inventory.is_none() && !cli.verify {
+        return preflight_failure(
+            anyhow::anyhow!("verified filtering requires --inventory or --verify"),
+            sarif_output,
+        );
+    }
+    if cli.inventory.is_some() && key.is_none() {
+        return preflight_failure(
+            anyhow::anyhow!("--inventory requires BASSET_HMAC_KEY"),
+            sarif_output,
+        );
+    }
+    let inventory = match cli
+        .inventory
+        .as_deref()
+        .map(evidence::Inventory::load)
+        .transpose()
+    {
+        Ok(inventory) => inventory.unwrap_or_default(),
+        Err(error) => return preflight_failure(error, sarif_output),
+    };
+    let now = match evidence::now() {
+        Ok(now) => now,
+        Err(error) => return preflight_failure(error, sarif_output),
+    };
+    let safelist_rule_ids: HashSet<String> = engine
+        .rules()
+        .iter()
+        .filter(|rule| rule.confidence != Confidence::High)
+        .map(|rule| rule.id.clone())
+        .collect();
+    let audit = Audit {
+        config: scan::ScanConfig {
+            engine,
+            key,
+            inventory,
+            verified_only,
+            safelist_rule_ids,
+            blast_radius: cli.blast_radius,
+            now,
+            max_age: cli.max_age_seconds,
+            limit: cli.max_bytes,
+            max_decode_depth: cli.max_decode_depth,
+            max_archive_depth: cli.max_archive_depth,
+        },
+        state: scan::ScanState {
+            verifier: cli.verify.then(|| verify::Engine::new(cli.blast_radius)),
+            decode_bytes_left: decode::MAX_DECODED_BYTES,
+            entry: None,
+            field: None,
+            out: BufWriter::new(io::stdout().lock()),
+            sarif: sarif_output.then(sarif::Writer::default),
+            report: grouped_output.then(report::Collector::new),
+            baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
+            baseline_filter,
+            baselined: 0,
+            documents: 0,
+            candidates: 0,
+            emitted: 0,
+            incomplete: 0,
+            skipped: BTreeMap::new(),
+            not_read: BTreeMap::new(),
+            scope_details: Vec::new(),
+            scope: None,
+            disk_incomplete: false,
+            staged_incomplete: false,
+            history_incomplete: false,
+        },
+    };
+    Ok(Some(Prepared {
+        audit,
+        count,
+        catalog_rules,
+    }))
+}
+
 pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
     let config_allowlist = apply_config(&mut cli, matches)?;
     check_scan_options(&cli, &config_allowlist)?;
@@ -333,127 +474,13 @@ pub(super) fn run(mut cli: Cli, matches: &clap::ArgMatches) -> Result<u8> {
         run_fingerprint(&cli)?;
         return Ok(0);
     }
-    let baseline_filter = match cli
-        .baseline
-        .as_deref()
-        .map(baseline::Filter::load)
-        .transpose()
-    {
-        Ok(filter) => filter,
-        Err(error) => return preflight_failure(error, sarif_output),
-    };
-    // `rules --list` shows the whole catalog whatever the threshold; every other command runs at it.
-    let listing = matches!(cli.command, Source::Rules { list: true });
-    let minimum = if listing {
-        Confidence::Low
-    } else {
-        cli.confidence.into()
-    };
-    let custom = match cli.rules.as_deref().map(read_rules_file).transpose() {
-        Ok(rules) => rules,
-        Err(error) => return preflight_failure(error, sarif_output),
-    };
-    let user_allowlist = match cli
-        .allowlist
-        .as_deref()
-        .map(read_allowlist_file)
-        .transpose()
-    {
-        Ok(text) => text,
-        Err(error) => return preflight_failure(error, sarif_output),
-    };
-    let (engine, catalog_rules) = match Detector::from_bundled(custom.as_deref(), minimum)
-        .and_then(|(engine, count)| {
-            let mut engine = engine;
-            for text in user_allowlist.iter().chain(&config_allowlist) {
-                engine = engine.with_user_allowlist(text)?;
-            }
-            Ok((engine, count))
-        })
-        .map(|(engine, count)| (engine.with_inline_ignore(cli.inline_ignore), count))
-    {
-        Ok((engine, count)) => (Arc::new(engine), count),
-        Err(error) => return preflight_failure(error, sarif_output),
-    };
-    let count = engine.rule_count();
-    if let Source::Rules { list } = &cli.command {
-        run_rules_command(*list, &engine, catalog_rules, count)?;
+    let Some(Prepared {
+        mut audit,
+        count,
+        catalog_rules,
+    }) = build_audit(&cli, &config_allowlist, sarif_output, grouped_output)?
+    else {
         return Ok(0);
-    }
-    let baseline_path = cli.write_baseline.clone();
-    let verified_only = cli.only_verified || cli.results == Filter::Verified;
-    let key = match evidence::key() {
-        Ok(key) => key,
-        Err(error) => return preflight_failure(error, sarif_output),
-    };
-    if verified_only && cli.inventory.is_none() && !cli.verify {
-        return preflight_failure(
-            anyhow::anyhow!("verified filtering requires --inventory or --verify"),
-            sarif_output,
-        );
-    }
-    if cli.inventory.is_some() && key.is_none() {
-        return preflight_failure(
-            anyhow::anyhow!("--inventory requires BASSET_HMAC_KEY"),
-            sarif_output,
-        );
-    }
-    let inventory = match cli
-        .inventory
-        .as_deref()
-        .map(evidence::Inventory::load)
-        .transpose()
-    {
-        Ok(inventory) => inventory.unwrap_or_default(),
-        Err(error) => return preflight_failure(error, sarif_output),
-    };
-    let now = match evidence::now() {
-        Ok(now) => now,
-        Err(error) => return preflight_failure(error, sarif_output),
-    };
-    let safelist_rule_ids: HashSet<String> = engine
-        .rules()
-        .iter()
-        .filter(|rule| rule.confidence != Confidence::High)
-        .map(|rule| rule.id.clone())
-        .collect();
-    let mut audit = Audit {
-        config: scan::ScanConfig {
-            engine,
-            key,
-            inventory,
-            verified_only,
-            safelist_rule_ids,
-            blast_radius: cli.blast_radius,
-            now,
-            max_age: cli.max_age_seconds,
-            limit: cli.max_bytes,
-            max_decode_depth: cli.max_decode_depth,
-            max_archive_depth: cli.max_archive_depth,
-        },
-        state: scan::ScanState {
-            verifier: cli.verify.then(|| verify::Engine::new(cli.blast_radius)),
-            decode_bytes_left: decode::MAX_DECODED_BYTES,
-            entry: None,
-            field: None,
-            out: BufWriter::new(io::stdout().lock()),
-            sarif: sarif_output.then(sarif::Writer::default),
-            report: grouped_output.then(report::Collector::new),
-            baseline_writer: baseline_path.map(|path| (path, baseline::Writer::default())),
-            baseline_filter,
-            baselined: 0,
-            documents: 0,
-            candidates: 0,
-            emitted: 0,
-            incomplete: 0,
-            skipped: BTreeMap::new(),
-            not_read: BTreeMap::new(),
-            scope_details: Vec::new(),
-            scope: None,
-            disk_incomplete: false,
-            staged_incomplete: false,
-            history_incomplete: false,
-        },
     };
     let source_scope = match &cli.command {
         Source::Audit { .. } => Some("Git-aware working tree".to_owned()),
