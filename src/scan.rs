@@ -34,6 +34,10 @@ pub(crate) struct FindingMetadata {
     /// prints it as `fingerprint`; SARIF takes it from here.
     #[serde(skip)]
     pub(crate) identity: Option<String>,
+    /// JSON Lines counts the column in bytes, SARIF in UTF-16 units; SARIF keeps this one in
+    /// `properties.position` so both formats name a finding alike.
+    #[serde(skip)]
+    pub(crate) byte_column: usize,
 }
 
 #[derive(Serialize)]
@@ -545,6 +549,7 @@ impl<W: Write> Audit<W> {
                 field: self.state.field.map(str::to_owned),
                 verification,
                 identity: record.and(digest.clone()),
+                byte_column: column,
             };
             if let Some(collector) = &mut self.state.report {
                 collector.add(

@@ -1175,9 +1175,22 @@ def incident_lifecycle() -> None:
             dict(fingerprint=hmac.new(KEY, value.encode(), hashlib.sha256).hexdigest(), state="active",
                  checked_at=now, owner="payments", permissions=[], rotation_runbook=None)
             for value in (TOKEN, token2)]))
+        # Non-ASCII text before the match (UTF-16 and byte columns differ) and a match inside an archive.
+        wide = root / "wide"
+        wide.mkdir()
+        init_repo(wide)
+        wide_base = commit_file(wide, "base.txt", "base")
+        (wide / "w.env").write_text(f"\u00e9\U0001f600={TOKEN}\n", encoding="utf-8")
+        bundle = io.BytesIO()
+        with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("app/config", f"TOKEN={TOKEN}\n")
+            archive.writestr("app/other", f"TOKEN={TOKEN}\n")
+        (wide / "bundle.zip").write_bytes(bundle.getvalue())
+        git(wide, "add", "--", "w.env", "bundle.zip")
+        git(wide, "commit", "-qm", "add wide")
         runs = 0
         for target, target_base, known, count in ((other, other_base, None, 1), (other, other_base, inventory, 1),
-                                                  (rotated, rotated_base, both, 2)):
+                                                  (rotated, rotated_base, both, 2), (wide, wide_base, None, 3)):
             scans = {"sarif": ["git-range", str(target), "--base", target_base, "--head", "HEAD", "--format", "sarif"],
                      "jsonl": ["git", str(target), "--format", "jsonl"]}
             files = {}

@@ -249,7 +249,11 @@ fn sarif_findings(bytes: &[u8], document: &Value) -> Result<(Vec<Finding>, usize
     let mut findings = Vec::new();
     let mut skipped = 0;
     for result in view::parse_report(bytes)?.results {
-        let Some(key) = string_at(&result, "/partialFingerprints/primaryLocationLineHash") else {
+        // `position` is what Basset writes since it names the finding as JSON Lines does; reports
+        // from before only have the location fingerprint, which is the same for ASCII text outside archives.
+        let Some(key) = string_at(&result, "/properties/position")
+            .or_else(|| string_at(&result, "/partialFingerprints/primaryLocationLineHash"))
+        else {
             skipped += 1;
             continue;
         };
