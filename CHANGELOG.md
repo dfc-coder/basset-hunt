@@ -4,7 +4,7 @@
 
 ### Added
 
-- Local incident management using an explicit SQLite database. Import Basset SARIF reports, list and inspect incidents, and record status, owner, notes and change history. Reimporting the same finding does not duplicate its incident.
+- Local incident management using an explicit SQLite database. Import Basset SARIF or JSON Lines reports, list and inspect incidents, and record status, notes and change history. Each incident keeps its origin, its detection and import dates, and the inventory identity when a trusted inventory matched; the same finding from either format is one incident. A report that omits an incident never resolves it, and a resolved incident stays resolved until you reopen it. Reimporting the same finding does not duplicate its incident.
 - Project configuration and resource controls for local audits.
 
 ### Changed
@@ -15,7 +15,7 @@
 
 ### Limitations
 
-- Incident tracking is local and manual; it does not perform network requests or automatically remediate findings. Import currently accepts supported Basset SARIF reports.
+- Incident tracking is local and manual; it does not perform network requests or automatically remediate findings. Import accepts Basset SARIF and JSON Lines reports, not HTML or text. SARIF reports written before this release identify a finding by its location fingerprint, which differs from JSON Lines for non-ASCII text before the match and for matches inside archives.
 - This is a public beta. Internal regression results are not evidence of superiority or production-scale detection accuracy.
 
 ## 0.2.0-beta.1
