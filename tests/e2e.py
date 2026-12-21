@@ -1045,6 +1045,15 @@ def incident_lifecycle() -> None:
         report.write_text(sarif.stdout)
         db = root / "incidents.db"
 
+        def origin_of(target: Path, target_base: str) -> str:
+            """The source the scan itself reports: canonical, so not always `str(target)` on Windows."""
+            run = subprocess.run([BIN, "git-range", str(target), "--base", target_base, "--head", "HEAD",
+                                  "--format", "jsonl"], text=True, capture_output=True, env=ENV)
+            assert run.returncode == 1, run.stderr
+            return json.loads(run.stdout.splitlines()[0])["location"]["source"]
+
+        repo_origin = origin_of(repo, base)
+
         def incident(*args: str, code: int = 0, on: Path = db) -> str:
             run = subprocess.run([BIN, "incident", "--db", str(on), *args], text=True, capture_output=True, env=ENV)
             assert run.returncode == code, (args, run.returncode, run.stderr)
@@ -1064,7 +1073,7 @@ def incident_lifecycle() -> None:
         shown = incident("show", "1")
         assert f"first_detected: {detected - 600}\n" in shown and f"last_detected: {detected}\n" in shown, shown
         assert incident("list").count("\n") == 1 and "  open  " in incident("list")
-        assert f"origin: {repo}\n" in shown and incident("list").endswith(f"  {repo}\n"), "SARIF keeps its origin"
+        assert f"origin: {repo_origin}\n" in shown and incident("list").endswith(f"  {repo_origin}\n"), "SARIF keeps its origin"
         assert incident("update", "1", "--status", "in_progress") == "updated\n"
         assert incident("update", "1", "--status", "in_progress") == "no changes\n"
         incident("update", "1", "--owner", "alice", code=2)
@@ -1101,7 +1110,7 @@ def incident_lifecycle() -> None:
         assert incident("import", identified) == "created 0, known 2, skipped 0\n"
         for id_, other_id, name in (("2", "3", "f.env"), ("3", "2", "g.env")):
             shown = incident("show", id_)
-            assert f"identity: {identity}\n" in shown and f"origin: {repo}\n" in shown, shown
+            assert f"identity: {identity}\n" in shown and f"origin: {repo_origin}\n" in shown, shown
             assert f"location: {name}\n" in shown and f"also at: {other_id} " in shown, shown
         # Without an inventory match nothing says whose credential it is, so no identity is invented.
         plain = jsonl("plain.jsonl")
@@ -1147,7 +1156,8 @@ def incident_lifecycle() -> None:
         assert other_sarif.returncode == 1, other_sarif.stderr
         (root / "other.sarif").write_text(other_sarif.stdout)
         assert incident("import", str(root / "other.sarif")) == "created 1, known 0, skipped 0\n"
-        assert f"origin: {other}\n" in incident("show", "5") and incident("list").count(f"  {other}\n") == 1
+        other_origin = origin_of(other, other_base)
+        assert f"origin: {other_origin}\n" in incident("show", "5") and incident("list").count(f"  {other_origin}\n") == 1
 
         # One finding is one incident whichever format brings it and in whatever order, with or without
         # an inventory identity; two known credentials at one position stay two incidents.

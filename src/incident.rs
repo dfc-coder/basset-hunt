@@ -229,9 +229,17 @@ fn origin_from_uri(uri: &str) -> Option<String> {
             }
         }
     }
-    String::from_utf8(bytes)
+    let path = String::from_utf8(bytes)
         .ok()
-        .filter(|path| !path.is_empty())
+        .filter(|path| !path.is_empty())?;
+    // A Windows path travels with forward slashes: `/C:/repo`, or `//?/C:/repo` once canonicalized.
+    Some(if path.starts_with("//") {
+        path.replace('/', "\\")
+    } else if path.starts_with('/') && path.as_bytes().get(2) == Some(&b':') {
+        path[1..].replace('/', "\\")
+    } else {
+        path
+    })
 }
 
 /// A SARIF result is identified by its location fingerprint; one without it is skipped, not guessed.
