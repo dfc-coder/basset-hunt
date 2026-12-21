@@ -1064,6 +1064,7 @@ def incident_lifecycle() -> None:
         shown = incident("show", "1")
         assert f"first_detected: {detected - 600}\n" in shown and f"last_detected: {detected}\n" in shown, shown
         assert incident("list").count("\n") == 1 and "  open  " in incident("list")
+        assert f"origin: {repo}\n" in shown and incident("list").endswith(f"  {repo}\n"), "SARIF keeps its origin"
         assert incident("update", "1", "--status", "in_progress") == "updated\n"
         assert incident("update", "1", "--status", "in_progress") == "no changes\n"
         incident("update", "1", "--owner", "alice", code=2)
@@ -1098,15 +1099,16 @@ def incident_lifecycle() -> None:
         identified = jsonl("identified.jsonl", "--inventory", str(inventory))
         assert incident("import", identified) == "created 2, known 0, skipped 0\n"
         assert incident("import", identified) == "created 0, known 2, skipped 0\n"
-        for id_, other, name in (("2", "3", "f.env"), ("3", "2", "g.env")):
+        for id_, other_id, name in (("2", "3", "f.env"), ("3", "2", "g.env")):
             shown = incident("show", id_)
             assert f"identity: {identity}\n" in shown and f"origin: {repo}\n" in shown, shown
-            assert f"location: {name}\n" in shown and f"also at: {other} " in shown, shown
+            assert f"location: {name}\n" in shown and f"also at: {other_id} " in shown, shown
         # Without an inventory match nothing says whose credential it is, so no identity is invented.
         plain = jsonl("plain.jsonl")
-        assert incident("import", plain) == "created 2, known 0, skipped 0\n"
+        # f.env is incident 1 again, found through SARIF before: same origin, same position.
+        assert incident("import", plain) == "created 1, known 1, skipped 0\n"
         assert "identity: -\n" in incident("show", "4") and "also at" not in incident("show", "4")
-        assert incident("list").count("\n") == 5
+        assert incident("list").count("\n") == 4
         for name in ("identified.jsonl", "plain.jsonl"):
             assert TOKEN not in (root / name).read_text()
         for bad in ('{"detector": "x"}\n', "not json\n"):
@@ -1130,6 +1132,22 @@ def incident_lifecycle() -> None:
         assert incident("update", "2", "--status", "open") == "updated\n"
         shown = incident("show", "2")
         assert shown.count("status") == 4 and "resolved -> open" in shown, shown
+
+        # The same file and position in another repository is another incident, in SARIF as in JSON Lines.
+        other = root / "other"
+        other.mkdir()
+        init_repo(other)
+        other_base = commit_file(other, "base.txt", "base")
+        (other / "f.env").write_text(f"TOKEN={TOKEN}\n")
+        git(other, "add", "--", "f.env")
+        git(other, "commit", "-qm", "add f")
+        other_sarif = subprocess.run(
+            [BIN, "git-range", str(other), "--base", other_base, "--head", "HEAD", "--format", "sarif"],
+            text=True, capture_output=True, env=ENV)
+        assert other_sarif.returncode == 1, other_sarif.stderr
+        (root / "other.sarif").write_text(other_sarif.stdout)
+        assert incident("import", str(root / "other.sarif")) == "created 1, known 0, skipped 0\n"
+        assert f"origin: {other}\n" in incident("show", "5") and incident("list").count(f"  {other}\n") == 1
 
         # A database written by the first version opens as is, with its owner, notes and history.
         old_db = root / "old.db"

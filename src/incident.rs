@@ -157,7 +157,7 @@ struct Finding {
     column: Option<i64>,
     commit: Option<String>,
     field: Option<String>,
-    /// Where the scan read it from. SARIF reports do not say.
+    /// Where the scan read it from: the repository or source named by the report.
     origin: Option<String>,
     /// The inventory fingerprint, only when a trusted inventory matched the credential.
     identity: Option<String>,
@@ -192,8 +192,52 @@ impl Finding {
     }
 }
 
+/// The position (rule, path, line, column) alone is not enough: the origin keeps two repositories
+/// apart, and the identity keeps a credential replaced in place from hiding behind the old one.
+fn incident_key(position: &str, origin: Option<&str>, identity: Option<&str>) -> Result<String> {
+    let digest = Sha256::digest(serde_json::to_vec(&(
+        "basset/incident/v1",
+        position,
+        origin,
+        identity,
+    ))?);
+    Ok(format!("sha256:{}", hex::encode(digest)))
+}
+
+/// The repository path a SARIF root URI names, written as the JSON Lines `source` writes it.
+/// The default root (`file:///`) names nothing.
+fn origin_from_uri(uri: &str) -> Option<String> {
+    let path = uri
+        .strip_prefix("file://")?
+        .trim_end_matches('/')
+        .as_bytes();
+    let mut bytes = Vec::with_capacity(path.len());
+    let mut index = 0;
+    while index < path.len() {
+        let escaped = (path[index] == b'%')
+            .then(|| path.get(index + 1..index + 3))
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(std::str::from_utf8(hex).ok()?, 16).ok());
+        match escaped {
+            Some(byte) => {
+                bytes.push(byte);
+                index += 3;
+            }
+            None => {
+                bytes.push(path[index]);
+                index += 1;
+            }
+        }
+    }
+    String::from_utf8(bytes)
+        .ok()
+        .filter(|path| !path.is_empty())
+}
+
 /// A SARIF result is identified by its location fingerprint; one without it is skipped, not guessed.
-fn sarif_findings(bytes: &[u8]) -> Result<(Vec<Finding>, usize)> {
+fn sarif_findings(bytes: &[u8], document: &Value) -> Result<(Vec<Finding>, usize)> {
+    let origin =
+        string_at(document, "/runs/0/originalUriBaseIds/%SRCROOT%/uri").and_then(origin_from_uri);
     let mut findings = Vec::new();
     let mut skipped = 0;
     for result in view::parse_report(bytes)?.results {
@@ -214,7 +258,7 @@ fn sarif_findings(bytes: &[u8]) -> Result<(Vec<Finding>, usize)> {
             .pointer("/locations/0/physicalLocation/region/startColumn")
             .and_then(Value::as_u64);
         findings.push(Finding {
-            key: key.to_owned(),
+            key: incident_key(key, origin.as_deref(), None)?,
             rule: string_at(&result, "/ruleId")
                 .context("report result has no rule ID")?
                 .to_owned(),
@@ -223,7 +267,7 @@ fn sarif_findings(bytes: &[u8]) -> Result<(Vec<Finding>, usize)> {
             column: sqlite_int(column)?,
             commit: optional_string(&result, "/properties/commit"),
             field: optional_string(&result, "/properties/field"),
-            origin: None,
+            origin: origin.clone(),
             identity: None,
         });
     }
@@ -268,8 +312,7 @@ fn jsonl_finding(row: &Value) -> Result<Finding> {
         .is_some_and(Value::is_object)
         .then(|| optional_string(row, "/fingerprint"))
         .flatten();
-    // Same position, same rule: the baseline's identity. The origin keeps two repositories apart and
-    // the identity keeps a credential replaced in place from hiding behind the one it replaced.
+    // Same position and rule: the identity the baseline already uses.
     let position = sarif::location_fingerprint(
         rule,
         path,
@@ -277,14 +320,8 @@ fn jsonl_finding(row: &Value) -> Result<Finding> {
         usize::try_from(line)?,
         usize::try_from(column)?,
     )?;
-    let digest = Sha256::digest(serde_json::to_vec(&(
-        "basset/incident/v1",
-        position,
-        origin,
-        &identity,
-    ))?);
     Ok(Finding {
-        key: format!("sha256:{}", hex::encode(digest)),
+        key: incident_key(&position, Some(origin), identity.as_deref())?,
         rule: rule.to_owned(),
         location: path.to_owned(),
         line: sqlite_int(Some(line))?,
@@ -300,7 +337,7 @@ fn jsonl_finding(row: &Value) -> Result<Finding> {
 fn read_findings(report_path: &Path) -> Result<(Vec<Finding>, usize)> {
     let bytes = view::read_artifact(report_path)?;
     match serde_json::from_slice::<Value>(&bytes) {
-        Ok(document) if document.get("runs").is_some() => sarif_findings(&bytes),
+        Ok(document) if document.get("runs").is_some() => sarif_findings(&bytes, &document),
         _ => Ok((jsonl_findings(&bytes)?, 0)),
     }
 }
@@ -435,27 +472,23 @@ pub(crate) fn list(path: &Path, status: Option<String>) -> Result<()> {
     }
     let connection = database(path, false)?;
     let mut statement = connection.prepare(
-        "SELECT id, status, rule, location, line FROM incidents
+        "SELECT id, status, rule, location, line, origin FROM incidents
          WHERE (?1 IS NULL OR status = ?1) ORDER BY id",
     )?;
     let rows = statement.query_map([status.as_deref()], |row| {
         Ok((
             row.get::<_, i64>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, String>(3)?,
+            cell(row.get_ref(1)?),
+            cell(row.get_ref(2)?),
+            cell(row.get_ref(3)?),
             row.get::<_, Option<i64>>(4)?,
+            cell(row.get_ref(5)?),
         ))
     })?;
     for row in rows {
-        let (id, status, rule, location, line) = row?;
-        let location = crate::report::escape(&location);
+        let (id, status, rule, location, line, origin) = row?;
         let location = line.map_or(location.clone(), |line| format!("{location}:{line}"));
-        println!(
-            "{id}  {}  {}  {location}",
-            crate::report::escape(&status),
-            crate::report::escape(&rule)
-        );
+        println!("{id}  {status}  {rule}  {location}  {origin}");
     }
     Ok(())
 }
@@ -515,15 +548,17 @@ pub(crate) fn show(path: &Path, id: i64) -> Result<()> {
     }
     // The same inventory identity at other places: one credential, several locations.
     let mut related = connection.prepare(
-        "SELECT id, location, line FROM incidents
+        "SELECT id, status, origin, location, line FROM incidents
          WHERE identity = (SELECT identity FROM incidents WHERE id = ?1) AND id <> ?1 ORDER BY id",
     )?;
     let others = related.query_map([id], |row| {
         Ok(format!(
-            "also at: {} {}:{}",
+            "also at: {} {} {} {}:{}",
             cell(row.get_ref(0)?),
             cell(row.get_ref(1)?),
-            cell(row.get_ref(2)?)
+            cell(row.get_ref(2)?),
+            cell(row.get_ref(3)?),
+            cell(row.get_ref(4)?)
         ))
     })?;
     for other in others {
