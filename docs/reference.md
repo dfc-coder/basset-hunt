@@ -11,7 +11,7 @@ Pick one. Every release ships a SHA-256 file per archive; verify it before runni
 **Binary** (Linux, macOS and Windows, on x86_64 and arm64 except Windows):
 
 ```bash
-VERSION=v0.2.0-beta.1
+VERSION=v0.2.0-beta.2
 TARGET=x86_64-unknown-linux-gnu   # also aarch64-unknown-linux-gnu, x86_64-apple-darwin, aarch64-apple-darwin
 NAME=basset-${VERSION#v}-$TARGET
 curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz
@@ -36,7 +36,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: dfc-coder/basset-hunt@v0.2.0-beta.1
+      - uses: dfc-coder/basset-hunt@v0.2.0-beta.2
         with:
           baseline: .basset-baseline.json   # optional
 ```
@@ -48,7 +48,7 @@ The Action downloads the release named by `version` (it defaults to the Action's
 ```yaml
 repos:
   - repo: https://github.com/dfc-coder/basset-hunt
-    rev: v0.2.0-beta.1
+    rev: v0.2.0-beta.2
     hooks:
       - id: basset
 ```
@@ -598,11 +598,11 @@ basset incident --db incidents.db update 1 --status in_progress --owner alice --
 - **Only zip, tar and gzip are opened.** bzip2, xz, zstd, 7z and rar are scanned as raw bytes, which hides their contents, and Basset does not report them as incomplete. Bytes after the end of a gzip, tar or zip, and zip data that no listed entry accounts for, are not scanned and make the scan incomplete (exit 2). Tar links, directories or other non-file entries that carry data are scanned, because other tar readers treat those bytes as more entries, and also make the scan incomplete. Archive metadata is not scanned: gzip header names, comments and extra fields, zip entry and archive comments, and tar entry names and pax records; entry names only label findings.
 - **Binary files a commit modifies are incomplete (exit 2).** A binary has no line map, so only files a range creates are scanned whole.
 - **Range limits.** `git-range` stops with exit 2 beyond 1,000 commits or 1,000 changed files, and starts one Git process per commit; full-history scans use a single Git process.
-- **One thread.** Scanning is sequential, which is fast on the tested repositories but untested on very large monorepos.
+- **Parallelism is limited.** Local `fs` and `audit` scans support up to four workers; very large monorepos have not been exhaustively evaluated.
 - **Baselines are positional.** A secret that moves to another line reappears, and the same secret in many blob revisions needs one entry per location. In SARIF, two archive entries of one file at the same line and column share a location fingerprint.
 - **SARIF for commit metadata has no file location** (see Commit metadata), so some viewers may not show those results.
 - **Windows is covered by the end-to-end suite in CI. macOS and arm64 builds are compiled and smoke-tested** (they report the rule count) but do not run the end-to-end suite.
-- **Limited catalog.** The catalog has 101 rules, all written for Basset; some credential types are not detected, such as the generic high-entropy key, until more families ship. Rules whose provider publishes no example are checked only against examples written by this project.
+- **Limited catalog.** The bundled rules are written for Basset; some credential types are not detected, such as the generic high-entropy key, until more families ship. Rules whose provider publishes no example are checked only against examples written by this project.
 - **Detection quality is not fully measured.** Precision on real repositories has not been measured with manual labels, so the false-positive rate of the new rules is unknown. Recall on provider-documented examples covers only the families whose provider publishes one.
 
 ## Development and license
