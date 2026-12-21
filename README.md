@@ -8,11 +8,11 @@
 
 Basset Hunt is an open-source Rust CLI that detects exposed credentials in files, staged changes and Git history. It runs locally by default and reports the credential type and location without printing the detected value.
 
-[Download the public beta (v0.2.0-beta.1)](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.1) · [Technical reference](docs/reference.md) · [Report a bug](https://github.com/dfc-coder/basset-hunt/issues)
+[Download the public beta (v0.2.0-beta.2)](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.2) · [Technical reference](docs/reference.md) · [Report a bug](https://github.com/dfc-coder/basset-hunt/issues)
 
 ## Install
 
-Download the archive and its matching SHA-256 checksum from the [beta release](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.1).
+Download the archive and its matching SHA-256 checksum from the [beta release](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.2).
 
 | OS | Architectures |
 | --- | --- |
@@ -40,7 +40,7 @@ Git history and range scans require a full local clone (Git 2.36+).
 
 ## What it detects
 
-- 101 detection rules covering 87 credential families, including cloud keys, API tokens, private keys and database connection strings.
+- Built-in detection rules for common credential families, including cloud keys, API tokens, private keys and database connection strings.
 - Credentials in local files, staged changes, Git history, commit messages and supported encoded or compressed content.
 - Optional live verification (`--verify`) or correlation against a trusted credential inventory. Live verification contacts the issuing provider; use it only for credentials you are authorized to verify, never in untrusted pull-request jobs.
 - Human-readable terminal reports, JSON Lines and SARIF for Git range scans.
@@ -52,6 +52,12 @@ Git history and range scans require a full local clone (Git 2.36+).
 | 2 | Input, configuration or coverage error; results may be partial |
 
 An incomplete scan is not a clean scan.
+
+## Track incidents locally
+
+Import a Basset SARIF report into a local SQLite database and track findings with a status, owner, notes and change history. Reimporting the same report does not create duplicate incidents. The incident module does not make network requests or perform remediation.
+
+See [incident management](docs/reference.md#track-findings-as-incidents) for the workflow and limitations.
 
 ## Prevent accidental commits
 
@@ -76,7 +82,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: dfc-coder/basset-hunt@v0.2.0-beta.1
+      - uses: dfc-coder/basset-hunt@v0.2.0-beta.2
 ```
 
 The job fails on reported findings or incomplete scans.
@@ -89,7 +95,8 @@ Feedback on installation, detection quality and usability is welcome. Please nev
 
 ## Documentation
 
+- [Changelog](CHANGELOG.md): changes in the public betas.
 - [Technical reference](docs/reference.md): configuration, verification, baselines, containers and limitations.
-- [Release notes and internal benchmark](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.1): synthetic regression results, not evidence of superiority over other scanners.
+- [Release notes and internal benchmark](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.2): synthetic regression results, not evidence of superiority over other scanners.
 - [Development branch](https://github.com/dfc-coder/basset-hunt/tree/develop): unreleased work.
 - [License](LICENSE) (MIT) and [third-party notices](THIRD_PARTY_NOTICES.md).
