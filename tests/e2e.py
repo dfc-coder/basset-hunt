@@ -11,6 +11,7 @@ from pathlib import Path
 import secrets
 import shutil
 import signal
+import sqlite3
 import string
 import subprocess
 import sys
@@ -1052,12 +1053,18 @@ def incident_lifecycle() -> None:
 
         assert incident("import", str(report)) == "created 1, known 0, skipped 0\n"
         assert incident("import", str(report)) == "created 0, known 1, skipped 0\n"
-        assert incident("list").count("\n") == 1 and "  open  -  " in incident("list")
-        assert incident("update", "1", "--status", "in_progress", "--owner", "alice") == "updated\n"
+        assert incident("list").count("\n") == 1 and "  open  " in incident("list")
+        assert incident("update", "1", "--status", "in_progress") == "updated\n"
         assert incident("update", "1", "--status", "in_progress") == "no changes\n"
+        incident("update", "1", "--owner", "alice", code=2)
         shown = incident("show", "1")
-        assert "status: in_progress" in shown and "owner: alice" in shown, shown
-        assert shown.count("status") == 3 and shown.count("owner") == 2, shown
+        assert "status: in_progress" in shown and "owner" not in shown, shown
+        assert shown.count("status") == 3, shown
+        legacy = sqlite3.connect(db)
+        legacy.execute("UPDATE incidents SET owner = 'alice' WHERE id = 1")
+        legacy.commit()
+        legacy.close()
+        assert "owner: alice" in incident("show", "1"), "owners stored earlier stay visible"
         incident("update", "1", "--notes", f"rotate {TOKEN}", code=2)
         incident("update", "1", "--status", "bogus", code=2)
         incident("show", "99", code=2)

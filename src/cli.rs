@@ -102,8 +102,6 @@ enum IncidentAction {
         #[arg(long)]
         status: Option<String>,
         #[arg(long)]
-        owner: Option<String>,
-        #[arg(long)]
         notes: Option<String>,
     },
 }

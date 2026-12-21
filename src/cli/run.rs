@@ -232,12 +232,9 @@ fn run_tool_command(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
             super::IncidentAction::Import { report } => incident::import(db, report)?,
             super::IncidentAction::List { status } => incident::list(db, status.clone())?,
             super::IncidentAction::Show { id } => incident::show(db, *id)?,
-            super::IncidentAction::Update {
-                id,
-                status,
-                owner,
-                notes,
-            } => incident::update(db, *id, status.clone(), owner.clone(), notes.clone())?,
+            super::IncidentAction::Update { id, status, notes } => {
+                incident::update(db, *id, status.clone(), notes.clone())?
+            }
         },
         _ => unreachable!("only these commands reach here"),
     }

@@ -16,6 +16,14 @@ fn screened(detector: &Detector, text: &str) -> Result<()> {
     Ok(())
 }
 
+fn check_status(status: &str) -> Result<()> {
+    ensure!(
+        matches!(status, "open" | "in_progress" | "resolved"),
+        "invalid incident status"
+    );
+    Ok(())
+}
+
 fn database(path: &Path, create: bool) -> Result<Connection> {
     match fs::symlink_metadata(path) {
         Ok(metadata) => ensure!(
@@ -182,28 +190,14 @@ pub(crate) fn update(
     path: &Path,
     id: i64,
     status: Option<String>,
-    owner: Option<String>,
     notes: Option<String>,
 ) -> Result<()> {
     ensure!(
-        status.is_some() || owner.is_some() || notes.is_some(),
+        status.is_some() || notes.is_some(),
         "at least one incident field must be given"
     );
     if let Some(status) = &status {
-        ensure!(
-            matches!(status.as_str(), "open" | "in_progress" | "resolved"),
-            "invalid incident status"
-        );
-    }
-    if let Some(owner) = &owner {
-        ensure!(
-            owner.chars().count() <= 100,
-            "incident owner exceeds 100 characters"
-        );
-        ensure!(
-            !owner.chars().any(char::is_control),
-            "incident owner contains a control character"
-        );
+        check_status(status)?;
     }
     if let Some(notes) = &notes {
         ensure!(notes.len() <= 2000, "incident notes exceed 2000 bytes");
@@ -211,26 +205,17 @@ pub(crate) fn update(
             !notes.chars().any(|ch| ch.is_control() && ch != '\n'),
             "incident notes contain a control character"
         );
+        let (detector, _) = Detector::from_bundled(None, Confidence::Medium)?;
+        screened(&detector, notes)?;
     }
-    let (detector, _) = Detector::from_bundled(None, Confidence::Medium)?;
-    for text in owner.iter().chain(notes.iter()) {
-        screened(&detector, text)?;
-    }
-    let owner = owner.map(|value| (!value.is_empty()).then_some(value));
     let notes = notes.map(|value| (!value.is_empty()).then_some(value));
     let mut connection = database(path, false)?;
     let transaction = connection.transaction()?;
     let current = transaction
         .query_row(
-            "SELECT status, owner, notes FROM incidents WHERE id = ?1",
+            "SELECT status, notes FROM incidents WHERE id = ?1",
             [id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                ))
-            },
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)),
         )
         .optional()?
         .ok_or_else(|| anyhow::anyhow!("incident {id} not found"))?;
@@ -238,8 +223,7 @@ pub(crate) fn update(
     let mut changed = false;
     for (field, old, new) in [
         ("status", Some(current.0), status.map(Some)),
-        ("owner", current.1, owner),
-        ("notes", current.2, notes),
+        ("notes", current.1, notes),
     ] {
         let Some(new) = new else { continue };
         if old == new {
@@ -248,7 +232,6 @@ pub(crate) fn update(
         transaction.execute(
             match field {
                 "status" => "UPDATE incidents SET status = ?1 WHERE id = ?2",
-                "owner" => "UPDATE incidents SET owner = ?1 WHERE id = ?2",
                 _ => "UPDATE incidents SET notes = ?1 WHERE id = ?2",
             },
             params![new, id],
@@ -266,36 +249,28 @@ pub(crate) fn update(
 
 pub(crate) fn list(path: &Path, status: Option<String>) -> Result<()> {
     if let Some(status) = &status {
-        ensure!(
-            matches!(status.as_str(), "open" | "in_progress" | "resolved"),
-            "invalid incident status"
-        );
+        check_status(status)?;
     }
     let connection = database(path, false)?;
     let mut statement = connection.prepare(
-        "SELECT id, status, owner, rule, location, line FROM incidents
+        "SELECT id, status, rule, location, line FROM incidents
          WHERE (?1 IS NULL OR status = ?1) ORDER BY id",
     )?;
     let rows = statement.query_map([status.as_deref()], |row| {
         Ok((
             row.get::<_, i64>(0)?,
             row.get::<_, String>(1)?,
-            row.get::<_, Option<String>>(2)?,
+            row.get::<_, String>(2)?,
             row.get::<_, String>(3)?,
-            row.get::<_, String>(4)?,
-            row.get::<_, Option<i64>>(5)?,
+            row.get::<_, Option<i64>>(4)?,
         ))
     })?;
     for row in rows {
-        let (id, status, owner, rule, location, line) = row?;
-        let owner = owner
-            .as_deref()
-            .map(crate::report::escape)
-            .unwrap_or_else(|| "-".to_owned());
+        let (id, status, rule, location, line) = row?;
         let location = crate::report::escape(&location);
         let location = line.map_or(location.clone(), |line| format!("{location}:{line}"));
         println!(
-            "{id}  {}  {owner}  {}  {location}",
+            "{id}  {}  {}  {location}",
             crate::report::escape(&status),
             crate::report::escape(&rule)
         );
@@ -335,7 +310,10 @@ pub(crate) fn show(path: &Path, id: i64) -> Result<()> {
     };
     println!("id: {id}");
     println!("status: {}", crate::report::escape(&incident.0));
-    println!("owner: {}", text(incident.1.as_deref()));
+    if let Some(owner) = incident.1.as_deref() {
+        // Assignment was removed from the workflow; keep showing what older databases hold.
+        println!("owner: {}", crate::report::escape(owner));
+    }
     println!("rule: {}", crate::report::escape(&incident.2));
     println!("location: {}", crate::report::escape(&incident.3));
     println!(

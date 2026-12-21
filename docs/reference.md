@@ -576,17 +576,17 @@ The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 resu
 
 ### Track findings as incidents
 
-`basset incident --db FILE` keeps a local SQLite list of findings with a status, an owner, notes and a change history. `--db` is required and never searched for; the file is created owner-readable only on Unix. It makes no network request and runs no scan.
+`basset incident --db FILE` keeps a local SQLite list of findings with a status, notes and a change history. `--db` is required and never searched for; the file is created owner-readable only on Unix. It makes no network request and runs no scan.
 
 ```bash
 basset git-range . --base "$BASE" --head "$HEAD" --format sarif > basset.sarif
 basset incident --db incidents.db import basset.sarif          # created N, known M, skipped K
 basset incident --db incidents.db list [--status open|in_progress|resolved]
 basset incident --db incidents.db show 1
-basset incident --db incidents.db update 1 --status in_progress --owner alice --notes "rotating"
+basset incident --db incidents.db update 1 --status in_progress --notes "rotating"
 ```
 
-`import` takes the same SARIF report as `basset view` (today only `git-range` writes one) and identifies each result by its location fingerprint, so importing a report again never duplicates an incident or changes its status, owner or notes. Results without a fingerprint are skipped and counted. An empty `--owner` or `--notes` clears the field. No credential value is stored: the report has none, and owner, notes and imported text are rejected if Basset's detector finds a credential in them. That check covers the bundled rules only, so do not paste secrets into notes.
+`import` takes the same SARIF report as `basset view` (today only `git-range` writes one) and identifies each result by its location fingerprint, so importing a report again never duplicates an incident or changes its status, owner or notes. Results without a fingerprint are skipped and counted. An empty `--notes` clears the field. Findings are no longer assigned to owners: `--owner` is gone, and an owner stored by an earlier version stays in the database and in `show`. No credential value is stored: the report has none, and notes and imported text are rejected if Basset's detector finds a credential in them. That check covers the bundled rules only, so do not paste secrets into notes.
 
 ## Benchmark
 
