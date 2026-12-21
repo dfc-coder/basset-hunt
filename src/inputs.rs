@@ -169,45 +169,29 @@ where
     I: Iterator<Item = walkdir::Result<DirEntry>>,
     W: Write,
 {
+    let context = audit.worker_context();
     while let Some(job) = next_file(walker, root, counts)? {
-        process_file_sequential(job, audit)?;
+        let output = analyze_file(&job, &context)?;
+        emit_result(JobResult { job, output }, audit)?;
     }
     Ok(())
 }
 
-fn process_file_sequential<W: Write>(job: FileJob, audit: &mut Audit<W>) -> Result<()> {
-    let loc = Location {
-        source: "filesystem",
-        path: &job.display,
-        revision: None,
-        blob: None,
-    };
-    if job.size > audit.config.limit {
-        return audit.skip(&loc, "file exceeds --max-bytes");
-    }
-    let file = match confine::open_file(&job.base, &job.relative, &job.metadata) {
-        Ok(file) => file,
-        Err(confine::Failure::Escaped) => return audit.skip(&loc, confine::ESCAPED),
-        Err(confine::Failure::Unreadable) => return audit.skip(&loc, UNREADABLE),
-    };
-    match bounded(file, audit.config.limit) {
-        Ok(Some(bytes)) => audit.document(loc, &bytes),
-        Ok(None) => audit.skip(&loc, "document exceeds --max-bytes"),
-        Err(_) => audit.skip(&loc, UNREADABLE),
-    }
-}
-
+/// Reads and analyzes one file. A file that cannot be read is a skip; `Err` is a failed analysis.
 fn analyze_file(job: &FileJob, context: &WorkerContext) -> Result<FileOutput> {
+    let skip = |reason| Ok(FileOutput::Skipped(reason));
     if job.size > context.max_bytes {
-        return Ok(FileOutput::Skipped("file exceeds --max-bytes"));
+        return skip("file exceeds --max-bytes");
     }
     let file = match confine::open_file(&job.base, &job.relative, &job.metadata) {
         Ok(file) => file,
-        Err(confine::Failure::Escaped) => return Ok(FileOutput::Skipped(confine::ESCAPED)),
-        Err(confine::Failure::Unreadable) => anyhow::bail!("opening input file"),
+        Err(confine::Failure::Escaped) => return skip(confine::ESCAPED),
+        Err(confine::Failure::Unreadable) => return skip(UNREADABLE),
     };
-    let Some(bytes) = bounded(file, context.max_bytes)? else {
-        return Ok(FileOutput::Skipped("document exceeds --max-bytes"));
+    let bytes = match bounded(file, context.max_bytes) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return skip("document exceeds --max-bytes"),
+        Err(_) => return skip(UNREADABLE),
     };
     if context.max_archive_depth > 0 && archive::detect(&bytes).is_some() {
         return Ok(FileOutput::Archive(bytes));
