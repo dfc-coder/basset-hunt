@@ -299,10 +299,7 @@ where
             )));
             (job, output)
         },
-        |result| match result {
-            Ok((job, output)) => emit_result(JobResult { job, output }, audit),
-            Err(_) => anyhow::bail!("filesystem worker panicked"),
-        },
+        |(job, output)| emit_result(JobResult { job, output }, audit),
         crate::scan_pool::PendingResults::Emit,
     )
 }

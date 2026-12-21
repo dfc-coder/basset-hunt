@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{self, Receiver};
 
 use anyhow::{Context, Result};
@@ -36,10 +35,10 @@ impl ScanPool {
         R: Send,
         N: FnMut() -> Result<Option<(J, u64)>>,
         P: Fn(J) -> R + Sync,
-        C: FnMut(std::thread::Result<R>) -> Result<()>,
+        C: FnMut(R) -> Result<()>,
     {
         self.pool.in_place_scope_fifo(|scope| {
-            let mut pending: VecDeque<(Receiver<std::thread::Result<R>>, u64)> = VecDeque::new();
+            let mut pending: VecDeque<(Receiver<R>, u64)> = VecDeque::new();
             let mut pending_bytes = 0u64;
             let mut admission_error = None;
             let mut failure = None;
@@ -76,8 +75,7 @@ impl ScanPool {
                 let (sender, receiver) = mpsc::sync_channel(1);
                 let process = &process;
                 scope.spawn_fifo(move |_| {
-                    let result = catch_unwind(AssertUnwindSafe(|| process(job)));
-                    let _ = sender.send(result);
+                    let _ = sender.send(process(job));
                 });
                 pending_bytes = pending_bytes.saturating_add(reservation);
                 pending.push_back((receiver, reservation));
@@ -109,12 +107,12 @@ impl ScanPool {
 }
 
 fn receive_next<R, C>(
-    pending: &mut VecDeque<(Receiver<std::thread::Result<R>>, u64)>,
+    pending: &mut VecDeque<(Receiver<R>, u64)>,
     pending_bytes: &mut u64,
     consume: &mut C,
 ) -> Result<()>
 where
-    C: FnMut(std::thread::Result<R>) -> Result<()>,
+    C: FnMut(R) -> Result<()>,
 {
     let (receiver, reservation) = pending
         .pop_front()

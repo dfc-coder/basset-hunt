@@ -437,7 +437,6 @@ fn scan_inputs_parallel<W: std::io::Write>(
             }
         },
         |result| {
-            let result = result.map_err(|_| anyhow::anyhow!("audit worker panicked"))?;
             ensure!(
                 result.sequence == next_sequence,
                 "audit results were emitted out of order"
