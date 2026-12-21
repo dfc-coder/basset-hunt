@@ -264,7 +264,7 @@ enum Source {
         #[arg(default_value = ".")]
         repo: PathBuf,
     },
-    /// Import findings from a Basset SARIF report.
+    /// Track findings from Basset reports in a local SQLite database.
     Incident {
         #[arg(long, value_name = "FILE")]
         db: PathBuf,
