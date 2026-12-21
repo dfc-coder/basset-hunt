@@ -1080,25 +1080,39 @@ def incident_lifecycle() -> None:
         incident("show", "99", code=2)
         assert incident("list", "--status", "resolved") == ""
 
-        # JSON Lines from a scan: found at two places, each keeps its origin; repeated imports add nothing.
+        # The same credential in a second file, scanned with and without a trusted inventory.
         (repo / "g.env").write_text(f"OTHER={TOKEN}\n")
         git(repo, "add", "--", "g.env")
         git(repo, "commit", "-qm", "add g")
-        scanned = subprocess.run([BIN, "git", str(repo)], text=True, capture_output=True, env=ENV)
-        assert scanned.returncode == 1, scanned.stderr
-        assert TOKEN not in scanned.stdout
-        plain = root / "plain.jsonl"
-        plain.write_text(scanned.stdout)
-        assert incident("import", str(plain)) == "created 2, known 0, skipped 0\n"
-        assert incident("import", str(plain)) == "created 0, known 2, skipped 0\n"
-        for id_, name in (("2", "f.env"), ("3", "g.env")):
+        inventory = root / "inventory.json"
+        identity = hmac.new(KEY, TOKEN.encode(), hashlib.sha256).hexdigest()
+        inventory.write_text(json.dumps([dict(fingerprint=identity, state="active", checked_at=now,
+                                              owner="payments", permissions=[], rotation_runbook=None)]))
+
+        def jsonl(name: str, *args: str) -> str:
+            run = subprocess.run([BIN, "git", str(repo), *args], text=True, capture_output=True, env=ENV)
+            assert run.returncode == 1, run.stderr
+            (root / name).write_text(run.stdout)
+            return str(root / name)
+
+        identified = jsonl("identified.jsonl", "--inventory", str(inventory))
+        assert incident("import", identified) == "created 2, known 0, skipped 0\n"
+        assert incident("import", identified) == "created 0, known 2, skipped 0\n"
+        for id_, other, name in (("2", "3", "f.env"), ("3", "2", "g.env")):
             shown = incident("show", id_)
-            assert f"location: {name}\n" in shown and f"origin: {repo}\n" in shown, shown
-        assert incident("list").count("\n") == 3
+            assert f"identity: {identity}\n" in shown and f"origin: {repo}\n" in shown, shown
+            assert f"location: {name}\n" in shown and f"also at: {other} " in shown, shown
+        # Without an inventory match nothing says whose credential it is, so no identity is invented.
+        plain = jsonl("plain.jsonl")
+        assert incident("import", plain) == "created 2, known 0, skipped 0\n"
+        assert "identity: -\n" in incident("show", "4") and "also at" not in incident("show", "4")
+        assert incident("list").count("\n") == 5
+        for name in ("identified.jsonl", "plain.jsonl"):
+            assert TOKEN not in (root / name).read_text()
         for bad in ('{"detector": "x"}\n', "not json\n"):
             (root / "bad.jsonl").write_text(bad)
             incident("import", str(root / "bad.jsonl"), code=2)
-        assert TOKEN.encode() not in db.read_bytes()
+        assert TOKEN.encode() not in db.read_bytes() and identity.encode() in db.read_bytes()
 
         # A database written by the first version opens as is, with its owner, notes and history.
         old_db = root / "old.db"

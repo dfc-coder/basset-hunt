@@ -66,6 +66,7 @@ fn migrate(connection: &mut Connection) -> Result<()> {
             "ALTER TABLE incidents RENAME COLUMN first_seen TO first_imported;
              ALTER TABLE incidents RENAME COLUMN last_seen TO last_imported;
              ALTER TABLE incidents ADD COLUMN origin TEXT;
+             ALTER TABLE incidents ADD COLUMN identity TEXT;
              ALTER TABLE incidents ADD COLUMN first_detected INTEGER;
              ALTER TABLE incidents ADD COLUMN last_detected INTEGER;",
         )?;
@@ -158,6 +159,8 @@ struct Finding {
     field: Option<String>,
     /// Where the scan read it from. SARIF reports do not say.
     origin: Option<String>,
+    /// The inventory fingerprint, only when a trusted inventory matched the credential.
+    identity: Option<String>,
 }
 
 impl Finding {
@@ -165,6 +168,15 @@ impl Finding {
         ensure!(valid_token(&self.rule, 256), "invalid rule ID");
         if let Some(commit) = &self.commit {
             ensure!(valid_token(commit, 128), "invalid commit ID");
+        }
+        if let Some(identity) = &self.identity {
+            ensure!(
+                identity.len() == 64
+                    && identity
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                "invalid inventory fingerprint"
+            );
         }
         let texts = [
             Some(&self.rule),
@@ -212,6 +224,7 @@ fn sarif_findings(bytes: &[u8]) -> Result<(Vec<Finding>, usize)> {
             commit: optional_string(&result, "/properties/commit"),
             field: optional_string(&result, "/properties/field"),
             origin: None,
+            identity: None,
         });
     }
     Ok((findings, skipped))
@@ -249,7 +262,14 @@ fn jsonl_finding(row: &Value) -> Result<Finding> {
         .get("column")
         .and_then(Value::as_u64)
         .context("no column")?;
-    // Same position, same rule: the baseline's identity. The origin keeps two repositories apart.
+    // The credential is named only when the trusted inventory matched it; nothing is inferred otherwise.
+    let identity = row
+        .get("inventory")
+        .is_some_and(Value::is_object)
+        .then(|| optional_string(row, "/fingerprint"))
+        .flatten();
+    // Same position, same rule: the baseline's identity. The origin keeps two repositories apart and
+    // the identity keeps a credential replaced in place from hiding behind the one it replaced.
     let position = sarif::location_fingerprint(
         rule,
         path,
@@ -261,6 +281,7 @@ fn jsonl_finding(row: &Value) -> Result<Finding> {
         "basset/incident/v1",
         position,
         origin,
+        &identity,
     ))?);
     Ok(Finding {
         key: format!("sha256:{}", hex::encode(digest)),
@@ -271,6 +292,7 @@ fn jsonl_finding(row: &Value) -> Result<Finding> {
         commit: optional_string(row, "/location/revision"),
         field: optional_string(row, "/field"),
         origin: Some(origin.to_owned()),
+        identity,
     })
 }
 
@@ -307,9 +329,9 @@ pub(crate) fn import(path: &Path, report_path: &Path, detected_at: Option<u64>) 
         )?;
         // A report that predates what the database already holds must not move its dates back or forward.
         transaction.execute(
-            "INSERT INTO incidents (key, rule, location, line, column, commit_oid, field, origin,
+            "INSERT INTO incidents (key, rule, location, line, column, commit_oid, field, origin, identity,
                                     first_detected, last_detected, first_imported, last_imported)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?10)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, ?11, ?11)
              ON CONFLICT(key) DO UPDATE SET
                 last_imported = excluded.last_imported,
                 first_detected = min(coalesce(first_detected, excluded.first_detected),
@@ -325,6 +347,7 @@ pub(crate) fn import(path: &Path, report_path: &Path, detected_at: Option<u64>) 
                 finding.commit,
                 finding.field,
                 finding.origin,
+                finding.identity,
                 detected_at,
                 now
             ],
@@ -437,7 +460,7 @@ pub(crate) fn list(path: &Path, status: Option<String>) -> Result<()> {
 }
 
 /// What `show` prints, as (label, column). Dates are Unix seconds; a missing value prints as `-`.
-const SHOWN: [(&str, &str); 14] = [
+const SHOWN: [(&str, &str); 15] = [
     ("status", "status"),
     ("owner", "owner"),
     ("rule", "rule"),
@@ -447,6 +470,7 @@ const SHOWN: [(&str, &str); 14] = [
     ("commit", "commit_oid"),
     ("field", "field"),
     ("origin", "origin"),
+    ("identity", "identity"),
     ("first_detected", "first_detected"),
     ("last_detected", "last_detected"),
     ("first_imported", "first_imported"),
@@ -487,6 +511,22 @@ pub(crate) fn show(path: &Path, id: i64) -> Result<()> {
     println!("id: {id}");
     for line in lines.into_iter().flatten() {
         println!("{line}");
+    }
+    // The same inventory identity at other places: one credential, several locations.
+    let mut related = connection.prepare(
+        "SELECT id, location, line FROM incidents
+         WHERE identity = (SELECT identity FROM incidents WHERE id = ?1) AND id <> ?1 ORDER BY id",
+    )?;
+    let others = related.query_map([id], |row| {
+        Ok(format!(
+            "also at: {} {}:{}",
+            cell(row.get_ref(0)?),
+            cell(row.get_ref(1)?),
+            cell(row.get_ref(2)?)
+        ))
+    })?;
+    for other in others {
+        println!("{}", other?);
     }
     let mut statement = connection
         .prepare("SELECT at, field, old, new FROM history WHERE incident_id = ?1 ORDER BY id")?;
