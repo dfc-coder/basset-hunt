@@ -190,6 +190,10 @@ fn run_gum_pager(gum: &Path, detail: &str) -> Result<()> {
 }
 
 pub(crate) fn read_report(path: &Path) -> Result<Report> {
+    parse_report(&read_artifact(path)?)
+}
+
+pub(crate) fn read_artifact(path: &Path) -> Result<Vec<u8>> {
     let file = open_regular_file(path)?;
     let mut bytes = Vec::new();
     // One byte past the limit is enough to tell an oversized file from one that fits exactly.
@@ -200,7 +204,7 @@ pub(crate) fn read_report(path: &Path) -> Result<Report> {
         bytes.len() as u64 <= MAX_ARTIFACT_BYTES,
         "artifact exceeds the 16 MiB limit"
     );
-    parse_report(&bytes)
+    Ok(bytes)
 }
 
 /// Opens a local regular file. The path check only skips obvious non-files; the handle check is the authority.

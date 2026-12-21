@@ -1,13 +1,14 @@
 use std::fs::{self, OpenOptions};
 use std::path::Path;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use crate::detect::{Confidence, Detector};
-use crate::{evidence, view};
+use crate::{evidence, sarif, view};
 
 fn screened(detector: &Detector, text: &str) -> Result<()> {
     ensure!(
@@ -64,6 +65,7 @@ fn migrate(connection: &mut Connection) -> Result<()> {
         transaction.execute_batch(
             "ALTER TABLE incidents RENAME COLUMN first_seen TO first_imported;
              ALTER TABLE incidents RENAME COLUMN last_seen TO last_imported;
+             ALTER TABLE incidents ADD COLUMN origin TEXT;
              ALTER TABLE incidents ADD COLUMN first_detected INTEGER;
              ALTER TABLE incidents ADD COLUMN last_detected INTEGER;",
         )?;
@@ -129,6 +131,13 @@ fn optional_string(value: &Value, pointer: &str) -> Option<String> {
     string_at(value, pointer).map(str::to_owned)
 }
 
+fn sqlite_int(value: Option<u64>) -> Result<Option<i64>> {
+    value
+        .map(i64::try_from)
+        .transpose()
+        .context("number exceeds SQLite integer range")
+}
+
 fn location(result: &Value) -> String {
     let loc = &result["locations"][0];
     string_at(loc, "/physicalLocation/artifactLocation/uri")
@@ -138,24 +147,44 @@ fn location(result: &Value) -> String {
         .to_owned()
 }
 
-pub(crate) fn import(path: &Path, report_path: &Path, detected_at: Option<u64>) -> Result<()> {
-    let report = view::read_report(report_path)?;
-    let (detector, _) = Detector::from_bundled(None, Confidence::Medium)?;
-    let mut connection = database(path, true)?;
-    let transaction = connection.transaction()?;
-    let now = i64::try_from(evidence::now()?).context("timestamp exceeds SQLite integer range")?;
-    let detected_at = detected_at
-        .map(i64::try_from)
-        .transpose()
-        .context("detection time exceeds SQLite integer range")?;
-    ensure!(
-        detected_at.is_none_or(|at| at <= now),
-        "detection time is in the future"
-    );
-    let mut created = 0;
-    let mut known = 0;
+/// One occurrence from a report, before it is checked and stored.
+struct Finding {
+    key: String,
+    rule: String,
+    location: String,
+    line: Option<i64>,
+    column: Option<i64>,
+    commit: Option<String>,
+    field: Option<String>,
+    /// Where the scan read it from. SARIF reports do not say.
+    origin: Option<String>,
+}
+
+impl Finding {
+    fn check(&self, detector: &Detector) -> Result<()> {
+        ensure!(valid_token(&self.rule, 256), "invalid rule ID");
+        if let Some(commit) = &self.commit {
+            ensure!(valid_token(commit, 128), "invalid commit ID");
+        }
+        let texts = [
+            Some(&self.rule),
+            Some(&self.location),
+            self.commit.as_ref(),
+            self.field.as_ref(),
+            self.origin.as_ref(),
+        ];
+        texts
+            .into_iter()
+            .flatten()
+            .try_for_each(|text| screened(detector, text))
+    }
+}
+
+/// A SARIF result is identified by its location fingerprint; one without it is skipped, not guessed.
+fn sarif_findings(bytes: &[u8]) -> Result<(Vec<Finding>, usize)> {
+    let mut findings = Vec::new();
     let mut skipped = 0;
-    for result in report.results {
+    for result in view::parse_report(bytes)?.results {
         let Some(key) = string_at(&result, "/partialFingerprints/primaryLocationLineHash") else {
             skipped += 1;
             continue;
@@ -165,44 +194,122 @@ pub(crate) fn import(path: &Path, report_path: &Path, detected_at: Option<u64>) 
                 .is_some_and(|hex| hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())),
             "invalid location fingerprint"
         );
-        let rule = string_at(&result, "/ruleId").context("report result has no rule ID")?;
-        ensure!(valid_token(rule, 256), "invalid rule ID");
-        let commit = optional_string(&result, "/properties/commit");
-        if let Some(commit) = &commit {
-            ensure!(valid_token(commit, 128), "invalid commit ID");
-        }
-        let loc = location(&result);
         let line = result
             .pointer("/locations/0/physicalLocation/region/startLine")
-            .and_then(Value::as_u64)
-            .or_else(|| result.pointer("/properties/line").and_then(Value::as_u64))
-            .map(i64::try_from)
-            .transpose()
-            .context("line exceeds SQLite integer range")?;
+            .or_else(|| result.pointer("/properties/line"))
+            .and_then(Value::as_u64);
         let column = result
             .pointer("/locations/0/physicalLocation/region/startColumn")
-            .and_then(Value::as_u64)
-            .map(i64::try_from)
-            .transpose()
-            .context("column exceeds SQLite integer range")?;
-        let field = optional_string(&result, "/properties/field");
-        for text in std::iter::once(rule)
-            .chain(std::iter::once(loc.as_str()))
-            .chain(commit.as_deref())
-            .chain(field.as_deref())
-        {
-            screened(&detector, text)?;
+            .and_then(Value::as_u64);
+        findings.push(Finding {
+            key: key.to_owned(),
+            rule: string_at(&result, "/ruleId")
+                .context("report result has no rule ID")?
+                .to_owned(),
+            location: location(&result),
+            line: sqlite_int(line)?,
+            column: sqlite_int(column)?,
+            commit: optional_string(&result, "/properties/commit"),
+            field: optional_string(&result, "/properties/field"),
+            origin: None,
+        });
+    }
+    Ok((findings, skipped))
+}
+
+/// Findings as the scan prints them, one JSON object per line.
+fn jsonl_findings(bytes: &[u8]) -> Result<Vec<Finding>> {
+    let mut findings = Vec::new();
+    for (index, line) in bytes.split(|byte| *byte == b'\n').enumerate() {
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
         }
+        ensure!(
+            findings.len() < view::MAX_RESULTS,
+            "report has more than {} findings",
+            view::MAX_RESULTS
+        );
+        let number = index + 1;
+        let row: Value =
+            serde_json::from_slice(line).map_err(|_| anyhow!("line {number} is not JSON"))?;
+        findings.push(
+            jsonl_finding(&row)
+                .with_context(|| format!("line {number} is not a Basset finding"))?,
+        );
+    }
+    Ok(findings)
+}
+
+fn jsonl_finding(row: &Value) -> Result<Finding> {
+    let rule = string_at(row, "/detector").context("no detector")?;
+    let path = string_at(row, "/location/path").context("no path")?;
+    let origin = string_at(row, "/location/source").context("no source")?;
+    let line = row.get("line").and_then(Value::as_u64).context("no line")?;
+    let column = row
+        .get("column")
+        .and_then(Value::as_u64)
+        .context("no column")?;
+    // Same position, same rule: the baseline's identity. The origin keeps two repositories apart.
+    let position = sarif::location_fingerprint(
+        rule,
+        path,
+        string_at(row, "/archive_entry"),
+        usize::try_from(line)?,
+        usize::try_from(column)?,
+    )?;
+    let digest = Sha256::digest(serde_json::to_vec(&(
+        "basset/incident/v1",
+        position,
+        origin,
+    ))?);
+    Ok(Finding {
+        key: format!("sha256:{}", hex::encode(digest)),
+        rule: rule.to_owned(),
+        location: path.to_owned(),
+        line: sqlite_int(Some(line))?,
+        column: sqlite_int(Some(column))?,
+        commit: optional_string(row, "/location/revision"),
+        field: optional_string(row, "/field"),
+        origin: Some(origin.to_owned()),
+    })
+}
+
+/// Reads the report as SARIF when it is one and as JSON Lines otherwise.
+fn read_findings(report_path: &Path) -> Result<(Vec<Finding>, usize)> {
+    let bytes = view::read_artifact(report_path)?;
+    match serde_json::from_slice::<Value>(&bytes) {
+        Ok(document) if document.get("runs").is_some() => sarif_findings(&bytes),
+        _ => Ok((jsonl_findings(&bytes)?, 0)),
+    }
+}
+
+pub(crate) fn import(path: &Path, report_path: &Path, detected_at: Option<u64>) -> Result<()> {
+    let (findings, skipped) = read_findings(report_path)?;
+    let (detector, _) = Detector::from_bundled(None, Confidence::Medium)?;
+    for finding in &findings {
+        finding.check(&detector)?;
+    }
+    let now = i64::try_from(evidence::now()?).context("timestamp exceeds SQLite integer range")?;
+    let detected_at = sqlite_int(detected_at)?;
+    ensure!(
+        detected_at.is_none_or(|at| at <= now),
+        "detection time is in the future"
+    );
+    let mut connection = database(path, true)?;
+    let transaction = connection.transaction()?;
+    let mut created = 0;
+    let mut known = 0;
+    for finding in findings {
         let exists: bool = transaction.query_row(
             "SELECT EXISTS(SELECT 1 FROM incidents WHERE key = ?1)",
-            [key],
+            [&finding.key],
             |row| row.get(0),
         )?;
         // A report that predates what the database already holds must not move its dates back or forward.
         transaction.execute(
-            "INSERT INTO incidents (key, rule, location, line, column, commit_oid, field,
+            "INSERT INTO incidents (key, rule, location, line, column, commit_oid, field, origin,
                                     first_detected, last_detected, first_imported, last_imported)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?9)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?10)
              ON CONFLICT(key) DO UPDATE SET
                 last_imported = excluded.last_imported,
                 first_detected = min(coalesce(first_detected, excluded.first_detected),
@@ -210,27 +317,27 @@ pub(crate) fn import(path: &Path, report_path: &Path, detected_at: Option<u64>) 
                 last_detected = max(coalesce(last_detected, excluded.last_detected),
                                     coalesce(excluded.last_detected, last_detected))",
             params![
-                key,
-                rule,
-                loc,
-                line,
-                column,
-                commit,
-                field,
+                finding.key,
+                finding.rule,
+                finding.location,
+                finding.line,
+                finding.column,
+                finding.commit,
+                finding.field,
+                finding.origin,
                 detected_at,
                 now
             ],
         )?;
-        if !exists {
-            let id = transaction.last_insert_rowid();
-            transaction.execute(
-                "INSERT INTO history (incident_id, at, field, old, new) VALUES (?1, ?2, 'status', NULL, 'open')",
-                params![id, now],
-            )?;
-            created += 1;
-        } else {
+        if exists {
             known += 1;
+            continue;
         }
+        transaction.execute(
+            "INSERT INTO history (incident_id, at, field, old, new) VALUES (?1, ?2, 'status', NULL, 'open')",
+            params![transaction.last_insert_rowid(), now],
+        )?;
+        created += 1;
     }
     transaction.commit()?;
     println!("created {created}, known {known}, skipped {skipped}");
@@ -330,7 +437,7 @@ pub(crate) fn list(path: &Path, status: Option<String>) -> Result<()> {
 }
 
 /// What `show` prints, as (label, column). Dates are Unix seconds; a missing value prints as `-`.
-const SHOWN: [(&str, &str); 13] = [
+const SHOWN: [(&str, &str); 14] = [
     ("status", "status"),
     ("owner", "owner"),
     ("rule", "rule"),
@@ -339,6 +446,7 @@ const SHOWN: [(&str, &str); 13] = [
     ("column", "column"),
     ("commit", "commit_oid"),
     ("field", "field"),
+    ("origin", "origin"),
     ("first_detected", "first_detected"),
     ("last_detected", "last_detected"),
     ("first_imported", "first_imported"),

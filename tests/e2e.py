@@ -1079,6 +1079,25 @@ def incident_lifecycle() -> None:
         incident("update", "1", "--status", "bogus", code=2)
         incident("show", "99", code=2)
         assert incident("list", "--status", "resolved") == ""
+
+        # JSON Lines from a scan: found at two places, each keeps its origin; repeated imports add nothing.
+        (repo / "g.env").write_text(f"OTHER={TOKEN}\n")
+        git(repo, "add", "--", "g.env")
+        git(repo, "commit", "-qm", "add g")
+        scanned = subprocess.run([BIN, "git", str(repo)], text=True, capture_output=True, env=ENV)
+        assert scanned.returncode == 1, scanned.stderr
+        assert TOKEN not in scanned.stdout
+        plain = root / "plain.jsonl"
+        plain.write_text(scanned.stdout)
+        assert incident("import", str(plain)) == "created 2, known 0, skipped 0\n"
+        assert incident("import", str(plain)) == "created 0, known 2, skipped 0\n"
+        for id_, name in (("2", "f.env"), ("3", "g.env")):
+            shown = incident("show", id_)
+            assert f"location: {name}\n" in shown and f"origin: {repo}\n" in shown, shown
+        assert incident("list").count("\n") == 3
+        for bad in ('{"detector": "x"}\n', "not json\n"):
+            (root / "bad.jsonl").write_text(bad)
+            incident("import", str(root / "bad.jsonl"), code=2)
         assert TOKEN.encode() not in db.read_bytes()
 
         # A database written by the first version opens as is, with its owner, notes and history.
