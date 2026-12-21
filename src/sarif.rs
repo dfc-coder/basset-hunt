@@ -66,12 +66,24 @@ impl Writer {
         self.rules
             .entry(rule_id.to_owned())
             .or_insert_with(|| description.to_owned());
-        let mut properties = json!({ "commit": location.commit });
+        // The identity a JSON Lines finding has: byte column and archive entry included. The
+        // location fingerprint above must stay as it is, so code scanning alerts keep their identity.
+        let position = location_fingerprint(
+            rule_id,
+            location.path,
+            metadata.archive_entry.as_deref(),
+            location.line,
+            metadata.byte_column,
+        )?;
+        let mut properties = json!({ "commit": location.commit, "position": position });
         if let Some(encoding) = metadata.encoding.as_deref() {
             properties["encoding"] = json!(encoding);
         }
         if let Some(archive_entry) = metadata.archive_entry.as_deref() {
             properties["archive_entry"] = json!(archive_entry);
+        }
+        if let Some(identity) = metadata.identity.as_deref() {
+            properties["identity"] = json!(identity);
         }
         if let Some(verification) = &metadata.verification {
             properties["verification"] =

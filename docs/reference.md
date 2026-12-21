@@ -212,7 +212,7 @@ basset git ./service --verify --results=verified # report only credentials that 
 basset git-range ./service --base origin/main --head HEAD --verify --format sarif
 ```
 
-Each finding then carries `"verification": {"status": "active|inactive|error|unsupported", "source": "live|inventory"}`; SARIF keeps it under `properties.verification`. A live-`active` credential gets `status: "verified"` even if the owner inventory does not know it, and `--results=verified` (or `--only-verified`) keeps findings verified by the inventory or by live verification. It no longer needs `--inventory` when `--verify` is set. Without `--verify`, output is unchanged.
+Each finding then carries `"verification": {"status": "active|inactive|error|unsupported", "source": "live|inventory"}`; SARIF keeps it under `properties.verification`. When the trusted inventory also matched the credential, SARIF carries its HMAC fingerprint under `properties.identity`, the value JSON Lines prints as `fingerprint`; treat such a SARIF file as private as the JSON Lines output. A live-`active` credential gets `status: "verified"` even if the owner inventory does not know it, and `--results=verified` (or `--only-verified`) keeps findings verified by the inventory or by live verification. It no longer needs `--inventory` when `--verify` is set. Without `--verify`, output is unchanged.
 
 | Provider | Credentials verified | Request | Active / inactive |
 |---|---|---|---|
@@ -576,17 +576,27 @@ The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 resu
 
 ### Track findings as incidents
 
-`basset incident --db FILE` keeps a local SQLite list of findings with a status, an owner, notes and a change history. `--db` is required and never searched for; the file is created owner-readable only on Unix. It makes no network request and runs no scan.
+`basset incident --db FILE` keeps a local SQLite list of findings with a status, notes and a change history. `--db` is required and never searched for; the file is created owner-readable only on Unix. It makes no network request and runs no scan.
 
 ```bash
 basset git-range . --base "$BASE" --head "$HEAD" --format sarif > basset.sarif
-basset incident --db incidents.db import basset.sarif          # created N, known M, skipped K
+basset incident --db incidents.db import basset.sarif --detected-at 1795600000   # created N, known M, skipped K
 basset incident --db incidents.db list [--status open|in_progress|resolved]
 basset incident --db incidents.db show 1
-basset incident --db incidents.db update 1 --status in_progress --owner alice --notes "rotating"
+basset incident --db incidents.db update 1 --status in_progress --notes "rotating"
 ```
 
-`import` takes the same SARIF report as `basset view` (today only `git-range` writes one) and identifies each result by its location fingerprint, so importing a report again never duplicates an incident or changes its status, owner or notes. Results without a fingerprint are skipped and counted. An empty `--owner` or `--notes` clears the field. No credential value is stored: the report has none, and owner, notes and imported text are rejected if Basset's detector finds a credential in them. That check covers the bundled rules only, so do not paste secrets into notes.
+`import` reads one of two formats: the SARIF report that `git-range --format sarif` writes (the one `basset view` reads), or JSON Lines from `--format jsonl` on `git`, `git-range`, `fs` and the other scan commands, for example `basset git . --format jsonl --inventory inventory.json > basset.jsonl`. HTML and text reports cannot be imported, and `basset audit`, which prints text only, has nothing to import. Importing the same report again never duplicates an incident or changes its status or notes.
+
+Each incident keeps its origin: the repository or source the scan read, such as a repository path or `filesystem`. SARIF carries it as its source root and JSON Lines as `location.source`; a SARIF report without a source root has none. An incident is identified by its rule, origin, path, line and column (the position data the baseline already uses), so the same file and position in two repositories stay separate incidents, and the same finding arrives as one incident from either format. SARIF results without a location fingerprint are skipped and counted. SARIF carries the same position as `properties.position` (JSON Lines counts the column in bytes and SARIF's own region in UTF-16 units, and the location fingerprint leaves out the archive entry), so a finding is one incident in either format. A SARIF report written by an earlier version has only the location fingerprint, which names the same incident except for text before the match that is not ASCII, or a match inside an archive. `list` and `show` print the origin.
+
+When a trusted inventory matched the credential (`--inventory`, with `BASSET_HMAC_KEY`), the finding carries the inventory's HMAC fingerprint (`fingerprint` in JSON Lines, `properties.identity` in SARIF) and the incident keeps it as its `identity`, so the same finding is one incident from either format; `show` then lists the other places where the same credential was found. That is the fingerprint Basset already prints and the inventory already holds, not a new one, and no other value derived from the credential is stored. Without an inventory match the identity stays empty, since nothing else can establish whose credential it is. A credential that is later matched to the inventory is recorded as a new incident rather than guessed to be an earlier one.
+
+Dates are Unix seconds and come in two kinds. `first_imported` and `last_imported` are when you ran `import`. `first_detected` and `last_detected` are when the scan ran, which a report does not record, so you give it with `--detected-at` (it cannot be in the future); without it no detection date is kept. A later import only widens the detection dates, so importing an older report never moves them. A database made by an earlier version is upgraded the first time a command opens it, keeping its rows and history.
+
+A report that no longer lists an incident never resolves it, complete or not: a scan may cover only part of the origin, and an incomplete one proves nothing. Resolve it yourself with `update --status resolved`; every status change is kept in the history, which `show` prints. A resolved incident also stays resolved when a later report lists it again, because a history scan finds old exposures for as long as their commits exist. The sighting moves `last_detected`; to reopen it, run `update --status open`.
+
+An empty `--notes` clears the field. Findings are no longer assigned to owners: `--owner` is gone, and an owner stored by an earlier version stays in the database and in `show`. No credential value is stored: reports have none, and notes and imported text are rejected if Basset's detector finds a credential in them. That check covers the bundled rules only, so do not paste secrets into notes.
 
 ## Benchmark
 

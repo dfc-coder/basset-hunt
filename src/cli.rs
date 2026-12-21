@@ -89,6 +89,9 @@ struct Cli {
 enum IncidentAction {
     Import {
         report: PathBuf,
+        /// When the scan ran, in Unix seconds. Reports do not record it; without it no detection date is kept.
+        #[arg(long, value_name = "UNIX_SECONDS")]
+        detected_at: Option<u64>,
     },
     List {
         #[arg(long)]
@@ -101,8 +104,6 @@ enum IncidentAction {
         id: i64,
         #[arg(long)]
         status: Option<String>,
-        #[arg(long)]
-        owner: Option<String>,
         #[arg(long)]
         notes: Option<String>,
     },
@@ -263,7 +264,7 @@ enum Source {
         #[arg(default_value = ".")]
         repo: PathBuf,
     },
-    /// Import findings from a Basset SARIF report.
+    /// Track findings from Basset reports in a local SQLite database.
     Incident {
         #[arg(long, value_name = "FILE")]
         db: PathBuf,

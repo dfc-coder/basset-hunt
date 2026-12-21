@@ -11,6 +11,7 @@ from pathlib import Path
 import secrets
 import shutil
 import signal
+import sqlite3
 import string
 import subprocess
 import sys
@@ -1044,25 +1045,195 @@ def incident_lifecycle() -> None:
         report.write_text(sarif.stdout)
         db = root / "incidents.db"
 
-        def incident(*args: str, code: int = 0) -> str:
-            run = subprocess.run([BIN, "incident", "--db", str(db), *args], text=True, capture_output=True, env=ENV)
+        def origin_of(target: Path, target_base: str) -> str:
+            """The source the scan itself reports: canonical, so not always `str(target)` on Windows."""
+            run = subprocess.run([BIN, "git-range", str(target), "--base", target_base, "--head", "HEAD",
+                                  "--format", "jsonl"], text=True, capture_output=True, env=ENV)
+            assert run.returncode == 1, run.stderr
+            return json.loads(run.stdout.splitlines()[0])["location"]["source"]
+
+        repo_origin = origin_of(repo, base)
+
+        def incident(*args: str, code: int = 0, on: Path = db) -> str:
+            run = subprocess.run([BIN, "incident", "--db", str(on), *args], text=True, capture_output=True, env=ENV)
             assert run.returncode == code, (args, run.returncode, run.stderr)
             assert TOKEN not in run.stdout + run.stderr, args
             return run.stdout
 
-        assert incident("import", str(report)) == "created 1, known 0, skipped 0\n"
+        now = int(time.time())
+        detected = now - 3600
+        assert incident("import", str(report), "--detected-at", str(detected)) == "created 1, known 0, skipped 0\n"
         assert incident("import", str(report)) == "created 0, known 1, skipped 0\n"
-        assert incident("list").count("\n") == 1 and "  open  -  " in incident("list")
-        assert incident("update", "1", "--status", "in_progress", "--owner", "alice") == "updated\n"
-        assert incident("update", "1", "--status", "in_progress") == "no changes\n"
+        incident("import", str(report), "--detected-at", str(now + 3600), code=2)
         shown = incident("show", "1")
-        assert "status: in_progress" in shown and "owner: alice" in shown, shown
-        assert shown.count("status") == 3 and shown.count("owner") == 2, shown
+        assert f"first_detected: {detected}\n" in shown and f"last_detected: {detected}\n" in shown, shown
+        imported = int(re.search(r"first_imported: (\d+)", shown).group(1))
+        assert imported >= now, "the import date is the import time, not the detection time"
+        incident("import", str(report), "--detected-at", str(detected - 600))
+        shown = incident("show", "1")
+        assert f"first_detected: {detected - 600}\n" in shown and f"last_detected: {detected}\n" in shown, shown
+        assert incident("list").count("\n") == 1 and "  open  " in incident("list")
+        assert f"origin: {repo_origin}\n" in shown and incident("list").endswith(f"  {repo_origin}\n"), "SARIF keeps its origin"
+        assert incident("update", "1", "--status", "in_progress") == "updated\n"
+        assert incident("update", "1", "--status", "in_progress") == "no changes\n"
+        incident("update", "1", "--owner", "alice", code=2)
+        shown = incident("show", "1")
+        assert "status: in_progress" in shown and "owner" not in shown, shown
+        assert shown.count("status") == 3, shown
+        legacy = sqlite3.connect(db)
+        legacy.execute("UPDATE incidents SET owner = 'alice' WHERE id = 1")
+        legacy.commit()
+        legacy.close()
+        assert "owner: alice" in incident("show", "1"), "owners stored earlier stay visible"
         incident("update", "1", "--notes", f"rotate {TOKEN}", code=2)
         incident("update", "1", "--status", "bogus", code=2)
         incident("show", "99", code=2)
         assert incident("list", "--status", "resolved") == ""
-        assert TOKEN.encode() not in db.read_bytes()
+
+        # The same credential in a second file, scanned with and without a trusted inventory.
+        (repo / "g.env").write_text(f"OTHER={TOKEN}\n")
+        git(repo, "add", "--", "g.env")
+        git(repo, "commit", "-qm", "add g")
+        inventory = root / "inventory.json"
+        identity = hmac.new(KEY, TOKEN.encode(), hashlib.sha256).hexdigest()
+        inventory.write_text(json.dumps([dict(fingerprint=identity, state="active", checked_at=now,
+                                              owner="payments", permissions=[], rotation_runbook=None)]))
+
+        def jsonl(name: str, *args: str) -> str:
+            run = subprocess.run([BIN, "git", str(repo), *args], text=True, capture_output=True, env=ENV)
+            assert run.returncode == 1, run.stderr
+            (root / name).write_text(run.stdout)
+            return str(root / name)
+
+        identified = jsonl("identified.jsonl", "--inventory", str(inventory))
+        assert incident("import", identified) == "created 2, known 0, skipped 0\n"
+        assert incident("import", identified) == "created 0, known 2, skipped 0\n"
+        for id_, other_id, name in (("2", "3", "f.env"), ("3", "2", "g.env")):
+            shown = incident("show", id_)
+            assert f"identity: {identity}\n" in shown and f"origin: {repo_origin}\n" in shown, shown
+            assert f"location: {name}\n" in shown and f"also at: {other_id} " in shown, shown
+        # Without an inventory match nothing says whose credential it is, so no identity is invented.
+        plain = jsonl("plain.jsonl")
+        # f.env is incident 1 again, found through SARIF before: same origin, same position.
+        assert incident("import", plain) == "created 1, known 1, skipped 0\n"
+        assert "identity: -\n" in incident("show", "4") and "also at" not in incident("show", "4")
+        assert incident("list").count("\n") == 4
+        for name in ("identified.jsonl", "plain.jsonl"):
+            assert TOKEN not in (root / name).read_text()
+        for bad in ('{"detector": "x"}\n', "not json\n"):
+            (root / "bad.jsonl").write_text(bad)
+            incident("import", str(root / "bad.jsonl"), code=2)
+        assert TOKEN.encode() not in db.read_bytes() and identity.encode() in db.read_bytes()
+
+        # Evolution: no report resolves anything, complete or not, and a later sighting of a resolved
+        # incident (a history scan keeps listing old exposures) leaves it resolved; only `update` reopens.
+        document = json.loads(report.read_text())
+        document["runs"][0]["results"] = []
+        for complete in (False, True):
+            document["runs"][0]["invocations"][0]["executionSuccessful"] = complete
+            report.write_text(json.dumps(document))
+            assert incident("import", str(report), "--detected-at", str(now)) == "created 0, known 0, skipped 0\n"
+            assert "status: in_progress\n" in incident("show", "1"), "a report without it resolved it"
+        assert incident("update", "2", "--status", "resolved") == "updated\n"
+        assert incident("import", identified, "--detected-at", str(now)) == "created 0, known 2, skipped 0\n"
+        shown = incident("show", "2")
+        assert "status: resolved\n" in shown and f"last_detected: {now}\n" in shown, shown
+        assert incident("update", "2", "--status", "open") == "updated\n"
+        shown = incident("show", "2")
+        assert shown.count("status") == 4 and "resolved -> open" in shown, shown
+
+        # The same file and position in another repository is another incident, in SARIF as in JSON Lines.
+        other = root / "other"
+        other.mkdir()
+        init_repo(other)
+        other_base = commit_file(other, "base.txt", "base")
+        (other / "f.env").write_text(f"TOKEN={TOKEN}\n")
+        git(other, "add", "--", "f.env")
+        git(other, "commit", "-qm", "add f")
+        other_sarif = subprocess.run(
+            [BIN, "git-range", str(other), "--base", other_base, "--head", "HEAD", "--format", "sarif"],
+            text=True, capture_output=True, env=ENV)
+        assert other_sarif.returncode == 1, other_sarif.stderr
+        (root / "other.sarif").write_text(other_sarif.stdout)
+        assert incident("import", str(root / "other.sarif")) == "created 1, known 0, skipped 0\n"
+        other_origin = origin_of(other, other_base)
+        assert f"origin: {other_origin}\n" in incident("show", "5") and incident("list").count(f"  {other_origin}\n") == 1
+
+        # One finding is one incident whichever format brings it and in whatever order, with or without
+        # an inventory identity; two known credentials at one position stay two incidents.
+        token2 = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+        rotated = root / "rotated"
+        rotated.mkdir()
+        init_repo(rotated)
+        rotated_base = commit_file(rotated, "base.txt", "base")
+        for value in (TOKEN, token2):
+            (rotated / "f.env").write_text(f"TOKEN={value}\n")
+            git(rotated, "add", "--", "f.env")
+            git(rotated, "commit", "-qm", "set f")
+        both = root / "both.json"
+        both.write_text(json.dumps([
+            dict(fingerprint=hmac.new(KEY, value.encode(), hashlib.sha256).hexdigest(), state="active",
+                 checked_at=now, owner="payments", permissions=[], rotation_runbook=None)
+            for value in (TOKEN, token2)]))
+        # Non-ASCII text before the match (UTF-16 and byte columns differ) and a match inside an archive.
+        wide = root / "wide"
+        wide.mkdir()
+        init_repo(wide)
+        wide_base = commit_file(wide, "base.txt", "base")
+        (wide / "w.env").write_text(f"\u00e9\U0001f600={TOKEN}\n", encoding="utf-8")
+        bundle = io.BytesIO()
+        with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("app/config", f"TOKEN={TOKEN}\n")
+            archive.writestr("app/other", f"TOKEN={TOKEN}\n")
+        (wide / "bundle.zip").write_bytes(bundle.getvalue())
+        git(wide, "add", "--", "w.env", "bundle.zip")
+        git(wide, "commit", "-qm", "add wide")
+        runs = 0
+        for target, target_base, known, count in ((other, other_base, None, 1), (other, other_base, inventory, 1),
+                                                  (rotated, rotated_base, both, 2), (wide, wide_base, None, 3)):
+            scans = {"sarif": ["git-range", str(target), "--base", target_base, "--head", "HEAD", "--format", "sarif"],
+                     "jsonl": ["git", str(target), "--format", "jsonl"]}
+            files = {}
+            for kind, args in scans.items():
+                run = subprocess.run([BIN, *args, *(["--inventory", str(known)] if known else [])],
+                                     text=True, capture_output=True, env=ENV)
+                assert run.returncode == 1, run.stderr
+                assert TOKEN not in run.stdout and token2 not in run.stdout
+                files[kind] = root / f"scan-{runs}.{kind}"
+                files[kind].write_text(run.stdout)
+            for order in (("sarif", "jsonl"), ("jsonl", "sarif")):
+                runs += 1
+                eq = root / f"eq-{runs}.db"
+                assert incident("import", str(files[order[0]]), on=eq) == f"created {count}, known 0, skipped 0\n"
+                assert incident("import", str(files[order[1]]), on=eq) == f"created 0, known {count}, skipped 0\n"
+                assert incident("list", on=eq).count("\n") == count, order
+                identities = {re.search(r"identity: (\S+)", incident("show", str(n), on=eq)).group(1)
+                              for n in range(1, count + 1)}
+                assert identities == {"-"} if known is None else len(identities) == count and "-" not in identities
+                assert TOKEN.encode() not in eq.read_bytes() and token2.encode() not in eq.read_bytes()
+
+        # A database written by the first version opens as is, with its owner, notes and history.
+        old_db = root / "old.db"
+        old = sqlite3.connect(old_db)
+        old.executescript(
+            "CREATE TABLE incidents (id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, rule TEXT NOT NULL,"
+            " location TEXT NOT NULL, line INTEGER, column INTEGER, commit_oid TEXT, field TEXT,"
+            " status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),"
+            " owner TEXT, notes TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL);"
+            "CREATE TABLE history (id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL REFERENCES incidents(id),"
+            " at INTEGER NOT NULL, field TEXT NOT NULL, old TEXT, new TEXT);"
+            "INSERT INTO incidents (key, rule, location, line, owner, notes, first_seen, last_seen)"
+            " VALUES ('sha256:" + "a" * 64 + "', 'github.pat', 'f.env', 1, 'bob', 'rotating', 100, 200);"
+            "INSERT INTO history (incident_id, at, field, old, new) VALUES (1, 100, 'owner', NULL, 'bob');"
+            "PRAGMA user_version = 1;"
+        )
+        old.commit()
+        old.close()
+        migrated = subprocess.run([BIN, "incident", "--db", str(old_db), "show", "1"],
+                                  text=True, capture_output=True, env=ENV).stdout
+        for kept in ("owner: bob", "notes: rotating", "first_imported: 100", "last_imported: 200",
+                     "first_detected: -", "100 owner  -> bob"):
+            assert kept in migrated, (kept, migrated)
         scan_only = subprocess.run([BIN, "incident", "--db", str(db), "--baseline", "x", "list"],
                                    text=True, capture_output=True, env=ENV)
         assert scan_only.returncode == 2 and "scan-only options" in scan_only.stderr, scan_only.stderr
