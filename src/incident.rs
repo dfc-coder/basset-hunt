@@ -257,8 +257,10 @@ fn sarif_findings(bytes: &[u8], document: &Value) -> Result<(Vec<Finding>, usize
         let column = result
             .pointer("/locations/0/physicalLocation/region/startColumn")
             .and_then(Value::as_u64);
+        // Written by the scan only when the trusted inventory matched, as in JSON Lines.
+        let identity = optional_string(&result, "/properties/identity");
         findings.push(Finding {
-            key: incident_key(key, origin.as_deref(), None)?,
+            key: incident_key(key, origin.as_deref(), identity.as_deref())?,
             rule: string_at(&result, "/ruleId")
                 .context("report result has no rule ID")?
                 .to_owned(),
@@ -268,7 +270,7 @@ fn sarif_findings(bytes: &[u8], document: &Value) -> Result<(Vec<Finding>, usize
             commit: optional_string(&result, "/properties/commit"),
             field: optional_string(&result, "/properties/field"),
             origin: origin.clone(),
-            identity: None,
+            identity,
         });
     }
     Ok((findings, skipped))

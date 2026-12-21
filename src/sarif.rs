@@ -73,6 +73,9 @@ impl Writer {
         if let Some(archive_entry) = metadata.archive_entry.as_deref() {
             properties["archive_entry"] = json!(archive_entry);
         }
+        if let Some(identity) = metadata.identity.as_deref() {
+            properties["identity"] = json!(identity);
+        }
         if let Some(verification) = &metadata.verification {
             properties["verification"] =
                 json!({ "status": verification.status, "source": verification.source });

@@ -1045,8 +1045,8 @@ def incident_lifecycle() -> None:
         report.write_text(sarif.stdout)
         db = root / "incidents.db"
 
-        def incident(*args: str, code: int = 0) -> str:
-            run = subprocess.run([BIN, "incident", "--db", str(db), *args], text=True, capture_output=True, env=ENV)
+        def incident(*args: str, code: int = 0, on: Path = db) -> str:
+            run = subprocess.run([BIN, "incident", "--db", str(on), *args], text=True, capture_output=True, env=ENV)
             assert run.returncode == code, (args, run.returncode, run.stderr)
             assert TOKEN not in run.stdout + run.stderr, args
             return run.stdout
@@ -1148,6 +1148,46 @@ def incident_lifecycle() -> None:
         (root / "other.sarif").write_text(other_sarif.stdout)
         assert incident("import", str(root / "other.sarif")) == "created 1, known 0, skipped 0\n"
         assert f"origin: {other}\n" in incident("show", "5") and incident("list").count(f"  {other}\n") == 1
+
+        # One finding is one incident whichever format brings it and in whatever order, with or without
+        # an inventory identity; two known credentials at one position stay two incidents.
+        token2 = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+        rotated = root / "rotated"
+        rotated.mkdir()
+        init_repo(rotated)
+        rotated_base = commit_file(rotated, "base.txt", "base")
+        for value in (TOKEN, token2):
+            (rotated / "f.env").write_text(f"TOKEN={value}\n")
+            git(rotated, "add", "--", "f.env")
+            git(rotated, "commit", "-qm", "set f")
+        both = root / "both.json"
+        both.write_text(json.dumps([
+            dict(fingerprint=hmac.new(KEY, value.encode(), hashlib.sha256).hexdigest(), state="active",
+                 checked_at=now, owner="payments", permissions=[], rotation_runbook=None)
+            for value in (TOKEN, token2)]))
+        runs = 0
+        for target, target_base, known, count in ((other, other_base, None, 1), (other, other_base, inventory, 1),
+                                                  (rotated, rotated_base, both, 2)):
+            scans = {"sarif": ["git-range", str(target), "--base", target_base, "--head", "HEAD", "--format", "sarif"],
+                     "jsonl": ["git", str(target), "--format", "jsonl"]}
+            files = {}
+            for kind, args in scans.items():
+                run = subprocess.run([BIN, *args, *(["--inventory", str(known)] if known else [])],
+                                     text=True, capture_output=True, env=ENV)
+                assert run.returncode == 1, run.stderr
+                assert TOKEN not in run.stdout and token2 not in run.stdout
+                files[kind] = root / f"scan-{runs}.{kind}"
+                files[kind].write_text(run.stdout)
+            for order in (("sarif", "jsonl"), ("jsonl", "sarif")):
+                runs += 1
+                eq = root / f"eq-{runs}.db"
+                assert incident("import", str(files[order[0]]), on=eq) == f"created {count}, known 0, skipped 0\n"
+                assert incident("import", str(files[order[1]]), on=eq) == f"created 0, known {count}, skipped 0\n"
+                assert incident("list", on=eq).count("\n") == count, order
+                identities = {re.search(r"identity: (\S+)", incident("show", str(n), on=eq)).group(1)
+                              for n in range(1, count + 1)}
+                assert identities == {"-"} if known is None else len(identities) == count and "-" not in identities
+                assert TOKEN.encode() not in eq.read_bytes() and token2.encode() not in eq.read_bytes()
 
         # A database written by the first version opens as is, with its owner, notes and history.
         old_db = root / "old.db"
