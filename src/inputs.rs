@@ -34,13 +34,7 @@ pub fn files<W: Write>(root: &Path, audit: &mut Audit<W>, threads: usize) -> Res
 
     let counts = WalkCounts::default();
     let mut walker = walk_entries(root, &counts);
-    if threads <= 1 {
-        process_sequential(&mut walker, root, &counts, audit)?;
-        record_walk_counts(&counts, audit);
-        return Ok(());
-    }
-
-    process_parallel(&mut walker, root, &counts, audit, threads)?;
+    process_files(&mut walker, root, &counts, audit, threads)?;
     record_walk_counts(&counts, audit);
     Ok(())
 }
@@ -256,7 +250,8 @@ fn emit_result<W: Write>(result: JobResult, audit: &mut Audit<W>) -> Result<()> 
     }
 }
 
-fn process_parallel<I, W>(
+/// Scans on the worker pool, or in order on this thread when there is no pool to use.
+fn process_files<I, W>(
     walker: &mut I,
     root: &Path,
     counts: &WalkCounts,
