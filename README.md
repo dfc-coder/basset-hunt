@@ -55,7 +55,7 @@ An incomplete scan is not a clean scan.
 
 ## Track incidents locally
 
-Import a Basset SARIF report into a local SQLite database and track findings with a status, owner, notes and change history. Reimporting the same report does not create duplicate incidents. The incident module does not make network requests or perform remediation.
+Import a Basset SARIF or JSON Lines report into a local SQLite database and track findings with a status, notes and change history. Each incident keeps its origin and, when a trusted inventory matched, the credential's inventory identity. Reimporting a report, or the same finding from the other format, does not create duplicate incidents. The incident module does not make network requests or perform remediation.
 
 See [incident management](docs/reference.md#track-findings-as-incidents) for the workflow and limitations.
 
