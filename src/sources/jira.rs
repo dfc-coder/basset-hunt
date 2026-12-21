@@ -97,7 +97,7 @@ fn document<W: Write>(a: &mut Audit<W>, key: &str, field: &str, text: &str) -> R
         revision: None,
         blob: None,
     };
-    if text.len() as u64 > a.limit {
+    if text.len() as u64 > a.config.limit {
         a.skip(&loc, "Jira document exceeds --max-bytes")
     } else {
         a.document(loc, text.as_bytes())
@@ -289,10 +289,13 @@ mod tests {
     use std::time::Duration;
     #[test]
     fn finds_secret_in_thirtieth_paginated_comment() {
+        // Joined at runtime so no token-shaped literal sits in the source: history scans key findings
+        // by line and column, and any edit above would otherwise need new baseline entries.
+        let token = ["ghp_", "0123456789abcdefghijklmnopqrstuvwxyz"].concat();
         let mut comments = Vec::new();
         for i in 1..=45 {
             let body = if i == 30 {
-                "ghp_0123456789abcdefghijklmnopqrstuvwxyz"
+                token.as_str()
             } else {
                 "ordinary text"
             };
@@ -329,13 +332,13 @@ mod tests {
         )
         .unwrap();
         assert!(
-            String::from_utf8(audit.out)
+            String::from_utf8(audit.state.out)
                 .unwrap()
                 .contains("ABC-1 comment:30")
         );
-        assert_eq!(audit.documents, 46);
+        assert_eq!(audit.state.documents, 46);
         assert_eq!(
-            audit.incomplete, 1,
+            audit.state.incomplete, 1,
             "only the malformed comment was unreadable"
         );
         assert_eq!(server.requests().len(), 3);

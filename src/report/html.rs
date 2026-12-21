@@ -55,7 +55,11 @@ fn group_label(group: &Group) -> String {
 
 fn node(column: usize, y: u32, label: &str, class: &str, dashed: bool) -> String {
     let (x, width) = COLUMNS[column];
-    let dash = if dashed { " stroke-dasharray=\"4 3\"" } else { "" };
+    let dash = if dashed {
+        " stroke-dasharray=\"4 3\""
+    } else {
+        ""
+    };
     format!(
         "<g class=\"{class}\"><title>{0}</title><rect x=\"{x}\" y=\"{y}\" width=\"{width}\" height=\"{NODE_HEIGHT}\" \
          rx=\"4\" fill=\"none\" stroke=\"currentColor\"{dash}/><text x=\"{1}\" y=\"{2}\" font-size=\"12\" \
@@ -114,8 +118,15 @@ fn radius_details(radius: &Radius) -> String {
         items.push_str(&format!("<li>account: {}</li>", esc(account)));
     }
     for group in &radius.groups {
-        let names: String = group.names.iter().map(|name| format!("<li>{}</li>", esc(name))).collect();
-        items.push_str(&format!("<li>{}<ul>{names}</ul></li>", esc(&group_label(group))));
+        let names: String = group
+            .names
+            .iter()
+            .map(|name| format!("<li>{}</li>", esc(name)))
+            .collect();
+        items.push_str(&format!(
+            "<li>{}<ul>{names}</ul></li>",
+            esc(&group_label(group))
+        ));
     }
     format!("<details><summary>Blast radius (text)</summary><ul>{items}</ul></details>\n")
 }
@@ -141,7 +152,11 @@ fn card(index: usize, entry: &Entry, requested: bool) -> String {
         .detectors
         .iter()
         .map(|detector| {
-            format!("<li><code>{}</code> {}</li>", esc(&escape(&detector.id)), esc(&escape(&detector.description)))
+            format!(
+                "<li><code>{}</code> {}</li>",
+                esc(&escape(&detector.id)),
+                esc(&escape(&detector.description))
+            )
         })
         .collect();
     if entry.more_detectors {
@@ -151,14 +166,22 @@ fn card(index: usize, entry: &Entry, requested: bool) -> String {
         .recent
         .iter()
         .rev()
-        .map(|location| format!("<li class=\"location\"><code>{}</code></li>", esc(&location_text(location))))
+        .map(|location| {
+            format!(
+                "<li class=\"location\"><code>{}</code></li>",
+                esc(&location_text(location))
+            )
+        })
         .collect();
     let omitted = entry.occurrences - entry.recent.len() as u64;
     if omitted > 0 {
         locations.push_str(&format!("<li>+{omitted} more</li>"));
     }
     // The same rows, in the same order, as the text report.
-    let mut facts = format!("<dt>Verification</dt><dd>{}</dd>", esc(&verification_text(entry)));
+    let mut facts = format!(
+        "<dt>Verification</dt><dd>{}</dd>",
+        esc(&verification_text(entry))
+    );
     if let Some(presence) = entry.in_head {
         facts.push_str(&format!("<dt>In HEAD</dt><dd>{}</dd>", presence.label()));
     }
@@ -170,7 +193,10 @@ fn card(index: usize, entry: &Entry, requested: bool) -> String {
         let value = commit_text(first, entry.first_date.as_deref());
         facts.push_str(&format!("<dt>First seen</dt><dd>{}</dd>", esc(&value)));
     }
-    if let Some(latest) = entry.latest_copy().and_then(|location| location.revision.as_deref()) {
+    if let Some(latest) = entry
+        .latest_copy()
+        .and_then(|location| location.revision.as_deref())
+    {
         let value = commit_text(latest, entry.latest_date.as_deref());
         facts.push_str(&format!("<dt>Latest copy</dt><dd>{}</dd>", esc(&value)));
     }
@@ -223,14 +249,20 @@ mod tests {
     use crate::verify::{Group, GroupState, Radius};
 
     fn repos(count: usize) -> Vec<String> {
-        (0..count).map(|index| format!("org/repo-{index}")).collect()
+        (0..count)
+            .map(|index| format!("org/repo-{index}"))
+            .collect()
     }
 
     #[test]
     fn the_map_draws_25_names_and_marks_unknown_groups_without_color() {
         let many = Radius {
             account: None,
-            groups: vec![Group { kind: "repositories", state: GroupState::Listed, names: repos(40) }],
+            groups: vec![Group {
+                kind: "repositories",
+                state: GroupState::Listed,
+                names: repos(40),
+            }],
         };
         let map = radius_map(&many);
         assert_eq!(map.matches("class=\"name\"").count(), 25);
@@ -238,7 +270,11 @@ mod tests {
 
         let unknown = Radius {
             account: None,
-            groups: vec![Group { kind: "buckets", state: GroupState::NotDetermined, names: Vec::new() }],
+            groups: vec![Group {
+                kind: "buckets",
+                state: GroupState::NotDetermined,
+                names: Vec::new(),
+            }],
         };
         let map = radius_map(&unknown);
         assert!(map.contains("buckets: not determined") && map.contains("stroke-dasharray"));
@@ -259,8 +295,16 @@ mod tests {
         let small = Radius {
             account: None,
             groups: vec![
-                Group { kind: "repositories", state: GroupState::Listed, names: vec!["org/api".to_owned(), "org/web".to_owned()] },
-                Group { kind: "buckets", state: GroupState::NotDetermined, names: Vec::new() },
+                Group {
+                    kind: "repositories",
+                    state: GroupState::Listed,
+                    names: vec!["org/api".to_owned(), "org/web".to_owned()],
+                },
+                Group {
+                    kind: "buckets",
+                    state: GroupState::NotDetermined,
+                    names: Vec::new(),
+                },
             ],
         };
         let golden = r#"<svg role="img" aria-label="Blast radius map" width="680" height="80" viewBox="0 0 680 80">

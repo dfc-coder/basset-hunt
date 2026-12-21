@@ -12,7 +12,8 @@ fn retired_engine_and_catalog_are_not_packaged() {
         package["name"].as_str().unwrap().replace('-', "_") != "secrets_scanner"
     }));
     let catalog = include_str!(concat!(env!("OUT_DIR"), "/own-rules.toml"));
-    super::rules::load(catalog, Origin::Bundled).expect("all packaged rules must satisfy the Basset schema");
+    super::rules::load(catalog, Origin::Bundled)
+        .expect("all packaged rules must satisfy the Basset schema");
 }
 
 #[test]

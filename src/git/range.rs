@@ -3,10 +3,10 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::str;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 
 use super::combined::{parse_combined_ranges, parse_combined_raw};
-use super::{is_oid, metadata, Objects};
+use super::{Objects, is_oid, metadata};
 use crate::{Audit, Location};
 
 const MAX_RANGE_COMMITS: usize = 1_000;
@@ -179,8 +179,20 @@ fn changes(repo: &Path, parent: Option<&str>, commit: &str) -> Result<Vec<Change
 /// Files whose merge result differs from every parent (`--cc` raw records).
 fn merge_changes(repo: &Path, commit: &str, parents: usize) -> Result<Vec<Change>> {
     let args = [
-        "diff-tree", "--cc", "-r", "--raw", "-z", "--no-abbrev", "--no-renames", "--no-relative",
-        "--no-ext-diff", "--no-textconv", "--ignore-submodules=all", "--no-commit-id", commit, "--",
+        "diff-tree",
+        "--cc",
+        "-r",
+        "--raw",
+        "-z",
+        "--no-abbrev",
+        "--no-renames",
+        "--no-relative",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--ignore-submodules=all",
+        "--no-commit-id",
+        commit,
+        "--",
     ];
     metadata(repo, &args, |reader| {
         let mut fields = reader.split(0);
@@ -195,7 +207,10 @@ fn merge_changes(repo: &Path, commit: &str, parents: usize) -> Result<Vec<Change
             let Some((new_mode, new_oid)) = parse_combined_raw(header, parents)? else {
                 continue;
             };
-            ensure!(changes.len() < MAX_COMMIT_CHANGES, "commit has too many changed files");
+            ensure!(
+                changes.len() < MAX_COMMIT_CHANGES,
+                "commit has too many changed files"
+            );
             changes.push(Change {
                 old_mode: String::new(),
                 new_mode,
@@ -216,10 +231,22 @@ fn combined_line_ranges(
     max_bytes: u64,
 ) -> Result<Vec<RangeInclusive<usize>>> {
     let args = [
-        "diff-tree", "--cc", "-p", "--unified=0", "--no-commit-id", "--no-ext-diff", "--no-textconv",
-        "--no-renames", "--no-color", commit, "--", path,
+        "diff-tree",
+        "--cc",
+        "-p",
+        "--unified=0",
+        "--no-commit-id",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--no-color",
+        commit,
+        "--",
+        path,
     ];
-    metadata(repo, &args, |mut reader| parse_combined_ranges(&mut reader, parents, max_bytes))
+    metadata(repo, &args, |mut reader| {
+        parse_combined_ranges(&mut reader, parents, max_bytes)
+    })
 }
 
 pub(super) fn parse_range(value: &str, prefix: char) -> Result<(usize, usize)> {
@@ -480,13 +507,13 @@ pub(crate) fn scan<W: std::io::Write>(
             if new_size == 0 {
                 continue;
             }
-            if new_size > audit.limit {
+            if new_size > audit.config.limit {
                 audit.skip(&loc, "Git blob exceeds --max-bytes")?;
                 continue;
             }
             if matches!(change.old_mode.as_str(), "100644" | "100755") && is_oid(&change.old_oid) {
                 match objects.query("info", &change.old_oid) {
-                    Ok(size) if size <= audit.limit => {}
+                    Ok(size) if size <= audit.config.limit => {}
                     Ok(_) => {
                         audit.skip(&loc, "parent Git blob exceeds --max-bytes")?;
                         continue;
@@ -513,9 +540,9 @@ pub(crate) fn scan<W: std::io::Write>(
                 continue;
             }
             let mapped = if merge {
-                combined_line_ranges(&repo, &commit, parents.len(), path, audit.limit)
+                combined_line_ranges(&repo, &commit, parents.len(), path, audit.config.limit)
             } else {
-                line_ranges(&repo, parent, &commit, path, audit.limit)
+                line_ranges(&repo, parent, &commit, path, audit.config.limit)
             };
             let ranges = match mapped {
                 Ok(ranges) if ranges.is_empty() => continue,
@@ -592,9 +619,11 @@ mod tests {
         assert!(parse_added_ranges(&mut truncated, 1024).is_err());
 
         let mut deletion_only = Cursor::new(b"@@ -1,1 +0,0 @@\n-old\n");
-        assert!(parse_added_ranges(&mut deletion_only, 1024)
-            .unwrap()
-            .is_empty());
+        assert!(
+            parse_added_ranges(&mut deletion_only, 1024)
+                .unwrap()
+                .is_empty()
+        );
 
         let oversized = vec![b'x'; 13 * 1024 * 1024];
         let mut oversized = Cursor::new(oversized);
@@ -612,10 +641,15 @@ mod tests {
         .iter()
         .map(|s| s.as_bytes().to_vec())
         .collect();
-        crate::fuzz_util::run("git::range diff", 4, &seeds, Duration::from_secs(2), |input| {
-            let _ = parse_added_ranges(&mut Cursor::new(input), 1 << 16);
-            let _ = super::parse_hunk_header(input);
-        });
+        crate::fuzz_util::run(
+            "git::range diff",
+            4,
+            &seeds,
+            Duration::from_secs(2),
+            |input| {
+                let _ = parse_added_ranges(&mut Cursor::new(input), 1 << 16);
+                let _ = super::parse_hunk_header(input);
+            },
+        );
     }
 }
-

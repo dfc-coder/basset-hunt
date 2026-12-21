@@ -71,7 +71,11 @@ pub(crate) struct Projection {
 pub(crate) fn format_row(occurrence: &Occurrence) -> String {
     let state = verification_label(occurrence);
     let location = location_label(occurrence);
-    format!("{:04} [{state}] {} — {location}", occurrence.index, terminal_text(&occurrence.rule))
+    format!(
+        "{:04} [{state}] {} — {location}",
+        occurrence.index,
+        terminal_text(&occurrence.rule)
+    )
 }
 
 pub(crate) fn format_detail(occurrence: &Occurrence) -> String {
@@ -95,7 +99,11 @@ pub(crate) fn format_detail(occurrence: &Occurrence) -> String {
 fn verification_label(occurrence: &Occurrence) -> String {
     match &occurrence.verification {
         Some(verification) => match &verification.source {
-            Some(source) => format!("{} ({})", terminal_text(&verification.status), terminal_text(source)),
+            Some(source) => format!(
+                "{} ({})",
+                terminal_text(&verification.status),
+                terminal_text(source)
+            ),
             None => terminal_text(&verification.status),
         },
         None => "Not verified".to_owned(),
@@ -159,12 +167,22 @@ pub(crate) fn project_with_jq(report: &Report, jq: &Path) -> Result<Projection> 
         // Serde messages can quote values from the report, so the row number is the only detail kept.
         let occurrence: Occurrence = serde_json::from_value(row)
             .map_err(|_| anyhow!("occurrence {} is invalid", position + 1))?;
-        let slot = occurrence.index.checked_sub(1).filter(|&slot| slot < seen.len());
-        ensure!(slot.is_some_and(|slot| !seen[slot]), "occurrence {} has an invalid index", position + 1);
+        let slot = occurrence
+            .index
+            .checked_sub(1)
+            .filter(|&slot| slot < seen.len());
+        ensure!(
+            slot.is_some_and(|slot| !seen[slot]),
+            "occurrence {} has an invalid index",
+            position + 1
+        );
         seen[slot.unwrap_or_default()] = true;
         occurrences.push(occurrence);
     }
-    Ok(Projection { execution: report.execution, occurrences })
+    Ok(Projection {
+        execution: report.execution,
+        occurrences,
+    })
 }
 
 fn run_jq(jq: &Path, input: Vec<u8>) -> Result<Vec<u8>> {
@@ -275,11 +293,23 @@ mod tests {
             return;
         }
         let results = json!([
-            file_result("aws-key", Some(json!({ "status": "inactive", "source": "live" }))),
+            file_result(
+                "aws-key",
+                Some(json!({ "status": "inactive", "source": "live" }))
+            ),
             file_result("github-token", None),
-            file_result("slack-webhook-url", Some(json!({ "status": "active", "source": "inventory" }))),
-            file_result("stripe-key", Some(json!({ "status": "verified", "source": "live" }))),
-            file_result("npm-token", Some(json!({ "status": "error", "source": "live" }))),
+            file_result(
+                "slack-webhook-url",
+                Some(json!({ "status": "active", "source": "inventory" }))
+            ),
+            file_result(
+                "stripe-key",
+                Some(json!({ "status": "verified", "source": "live" }))
+            ),
+            file_result(
+                "npm-token",
+                Some(json!({ "status": "error", "source": "live" }))
+            ),
         ]);
         let projection = project(&report(results, Some(json!(true)))).expect("projects");
         let order: Vec<usize> = projection.occurrences.iter().map(|row| row.index).collect();
@@ -287,7 +317,10 @@ mod tests {
         assert!(projection.occurrences[0].active && projection.occurrences[1].active);
         assert!(!projection.occurrences[2].active && !projection.occurrences[4].active);
         assert_eq!(
-            projection.occurrences[0].verification.as_ref().map(|v| (v.status.as_str(), v.source.as_deref())),
+            projection.occurrences[0]
+                .verification
+                .as_ref()
+                .map(|v| (v.status.as_str(), v.source.as_deref())),
             Some(("active", Some("inventory")))
         );
     }
@@ -303,13 +336,22 @@ mod tests {
         ]);
         let projection = project(&report(results, Some(json!(true)))).expect("projects");
         let file = &projection.occurrences[0];
-        assert_eq!((file.uri.as_deref(), file.line, file.column), (Some("config/app.env"), Some(3), Some(5)));
-        assert_eq!((file.field.as_deref(), file.logical.as_deref()), (None, None));
+        assert_eq!(
+            (file.uri.as_deref(), file.line, file.column),
+            (Some("config/app.env"), Some(3), Some(5))
+        );
+        assert_eq!(
+            (file.field.as_deref(), file.logical.as_deref()),
+            (None, None)
+        );
         assert_eq!(file.encoding.as_deref(), Some("utf-8"));
         assert_eq!(file.commit.as_deref(), Some("abc123"));
 
         let commit = &projection.occurrences[1];
-        assert_eq!((commit.uri.as_deref(), commit.line, commit.column), (None, Some(7), None));
+        assert_eq!(
+            (commit.uri.as_deref(), commit.line, commit.column),
+            (None, Some(7), None)
+        );
         assert_eq!(commit.field.as_deref(), Some("message"));
         assert_eq!(commit.logical.as_deref(), Some("0123456789abcdef:message"));
         assert_eq!(commit.commit.as_deref(), Some("0123456789abcdef"));
@@ -328,11 +370,18 @@ mod tests {
         let mut second = file_result("aws-key", None);
         second["properties"]["commit"] = json!("fedcba9876543210");
         first["properties"]["archive_entry"] = json!("inner/a.env");
-        let projection = project(&report(json!([first, second]), Some(json!(true)))).expect("projects");
+        let projection =
+            project(&report(json!([first, second]), Some(json!(true)))).expect("projects");
         assert_eq!(projection.occurrences.len(), 2);
         assert_eq!(projection.occurrences[0].commit.as_deref(), Some("abc123"));
-        assert_eq!(projection.occurrences[1].commit.as_deref(), Some("fedcba9876543210"));
-        assert_eq!(projection.occurrences[0].archive_entry.as_deref(), Some("inner/a.env"));
+        assert_eq!(
+            projection.occurrences[1].commit.as_deref(),
+            Some("fedcba9876543210")
+        );
+        assert_eq!(
+            projection.occurrences[0].archive_entry.as_deref(),
+            Some("inner/a.env")
+        );
         assert_eq!(projection.occurrences[1].archive_entry, None);
         assert_ne!(
             super::format_row(&projection.occurrences[0]),
@@ -378,14 +427,20 @@ mod tests {
         wrong_commit["properties"]["commit"] = json!(7);
         let error = format!(
             "{:#}",
-            project(&report(json!([file_result("github-token", None), wrong_commit]), Some(json!(true))))
-                .expect_err("a numeric commit is not an occurrence")
+            project(&report(
+                json!([file_result("github-token", None), wrong_commit]),
+                Some(json!(true))
+            ))
+            .expect_err("a numeric commit is not an occurrence")
         );
         assert!(error.contains("occurrence 2 is invalid"), "{error}");
 
         let mut sentinel = file_result("aws-key", None);
         sentinel["properties"]["verification"] = json!(SENTINEL);
-        let error = format!("{:#}", project(&report(json!([sentinel]), Some(json!(true)))).expect_err("rejected"));
+        let error = format!(
+            "{:#}",
+            project(&report(json!([sentinel]), Some(json!(true)))).expect_err("rejected")
+        );
         assert!(!error.contains(SENTINEL), "{error}");
     }
 }

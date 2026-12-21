@@ -429,6 +429,45 @@ impl RuleSpec {
     }
 }
 
+/// Entries of a user-owned `--allowlist` file. Unknown keys fail so a typo cannot leave an entry inert.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UserFile {
+    allowlists: Vec<UserAllowlist>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+struct UserAllowlist {
+    paths: Vec<String>,
+    regexes: Vec<String>,
+    stopwords: Vec<String>,
+    target_rules: Vec<String>,
+    regex_target: Target,
+    condition: Option<Condition>,
+}
+
+/// An entry hides a finding only when every condition it declares matches, unless it says `OR`.
+pub(super) fn load_user(text: &str) -> Result<Vec<Allowlist>> {
+    let file: UserFile =
+        toml::from_str(text).map_err(|_| anyhow::anyhow!("invalid allowlist TOML"))?;
+    ensure!(!file.allowlists.is_empty(), "allowlist declares no entries");
+    file.allowlists
+        .into_iter()
+        .map(|entry| {
+            AllowlistSpec {
+                paths: entry.paths,
+                regexes: entry.regexes,
+                stopwords: entry.stopwords,
+                target_rules: entry.target_rules,
+                regex_target: entry.regex_target,
+                condition: entry.condition.unwrap_or(Condition::And),
+            }
+            .compile()
+        })
+        .collect()
+}
+
 pub(super) fn load(text: &str, origin: Origin) -> Result<(Vec<Rule>, Vec<Allowlist>)> {
     let file: RuleFile = toml::from_str(text).map_err(|_| anyhow::anyhow!("invalid rule TOML"))?;
     ensure!(

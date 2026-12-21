@@ -3,8 +3,8 @@
 //! The grouping key is a salted SHA-256 of the exact matched bytes. It lives only in this
 //! process and is never printed, logged or written; the matched bytes themselves are not kept.
 
-pub(crate) mod html;
 mod host;
+pub(crate) mod html;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, RandomState};
@@ -194,7 +194,13 @@ impl Collector {
             .entries
             .iter()
             .enumerate()
-            .flat_map(|(position, entry)| entry.versions.hashes.iter().map(move |&hash| (hash, position)))
+            .flat_map(|(position, entry)| {
+                entry
+                    .versions
+                    .hashes
+                    .iter()
+                    .map(move |&hash| (hash, position))
+            })
             .collect();
         self.by_version.sort_unstable();
     }
@@ -204,13 +210,23 @@ impl Collector {
         let mut commits = HashSet::new();
         for entry in &self.entries {
             commits.extend(entry.first.revision.clone());
-            commits.extend(entry.latest_copy().and_then(|latest| latest.revision.clone()));
+            commits.extend(
+                entry
+                    .latest_copy()
+                    .and_then(|latest| latest.revision.clone()),
+            );
         }
         commits.into_iter().collect()
     }
 
     pub(crate) fn set_dates(&mut self, dates: &HashMap<String, String>) {
-        let date_of = |location: &Location| location.revision.as_ref().and_then(|rev| dates.get(rev)).cloned();
+        let date_of = |location: &Location| {
+            location
+                .revision
+                .as_ref()
+                .and_then(|rev| dates.get(rev))
+                .cloned()
+        };
         for entry in &mut self.entries {
             entry.first_date = date_of(&entry.first);
             entry.latest_date = entry.latest_copy().and_then(date_of);
@@ -279,7 +295,9 @@ impl Collector {
     pub(crate) fn ordered(&self) -> Vec<&Entry> {
         let mut entries: Vec<&Entry> = self.entries.iter().collect();
         entries.sort_by_key(|entry| {
-            let active = entry.verification.is_some_and(|(outcome, _)| outcome == "active");
+            let active = entry
+                .verification
+                .is_some_and(|(outcome, _)| outcome == "active");
             (!active, entry.in_head != Some(Presence::Present))
         });
         entries
@@ -354,10 +372,12 @@ impl Entry {
         if let Some(revision) = occurrence.revision {
             self.commits.add(hasher.hash_one(revision));
         }
-        if let Some(found) = occurrence.verification {
-            if self.verification.is_none_or(|kept| strength(found.0) > strength(kept.0)) {
-                self.verification = Some(found);
-            }
+        if let Some(found) = occurrence.verification
+            && self
+                .verification
+                .is_none_or(|kept| strength(found.0) > strength(kept.0))
+        {
+            self.verification = Some(found);
         }
         if let Some(blob) = occurrence.blob {
             // A file version is the path and blob; an archive entry inside it shares both.
@@ -426,6 +446,10 @@ pub(crate) struct Scope {
     /// Whether `--verify` or `--inventory` was given.
     pub(crate) verification_requested: bool,
     pub(crate) source_scope: Option<String>,
+    /// Occurrences hidden by `--allowlist`.
+    pub(crate) allowlisted: u64,
+    /// Occurrences hidden by `--inline-ignore`.
+    pub(crate) inline_ignored: u64,
     pub(crate) scope_details: Vec<String>,
 }
 
@@ -433,8 +457,11 @@ impl Scope {
     fn lines(&self) -> Vec<String> {
         let mut lines = Vec::new();
         if !self.not_read.is_empty() {
-            let items: Vec<String> =
-                self.not_read.iter().map(|(noun, count)| quantity(*count, false, noun)).collect();
+            let items: Vec<String> = self
+                .not_read
+                .iter()
+                .map(|(noun, count)| quantity(*count, false, noun))
+                .collect();
             lines.push(format!("Not read: {}", items.join(" · ")));
         }
         let mut notes = Vec::new();
@@ -446,14 +473,20 @@ impl Scope {
             notes.push("includes custom rules".to_owned());
         }
         if let Some(level) = self.confidence {
-            notes.push(format!("confidence {level} or higher; --confidence low runs all"));
+            notes.push(format!(
+                "confidence {level} or higher; --confidence low runs all"
+            ));
         }
         let of_catalog = if !self.custom_rules && self.rules_run != self.catalog_rules {
             format!(" of {}", self.catalog_rules)
         } else {
             String::new()
         };
-        let notes = if notes.is_empty() { String::new() } else { format!(" ({})", notes.join("; ")) };
+        let notes = if notes.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", notes.join("; "))
+        };
         lines.push(format!("Rules: {}{of_catalog} run{notes}", self.rules_run));
         lines
     }
@@ -495,11 +528,20 @@ impl Skip {
 }
 
 fn coverage(documents: u64, skipped: &BTreeMap<&'static str, Skip>, scope: &Scope) -> Vec<String> {
-    let status = if skipped.is_empty() { "COMPLETE" } else { "INCOMPLETE" };
-    let mut lines = vec![format!("Coverage: {status} · {} analyzed", quantity(documents, false, "document"))];
-    lines.extend(skipped.iter().map(|(reason, skip)| {
-        format!("  {}  {reason}{}", skip.count, skip.examples_text())
-    }));
+    let status = if skipped.is_empty() {
+        "COMPLETE"
+    } else {
+        "INCOMPLETE"
+    };
+    let mut lines = vec![format!(
+        "Coverage: {status} · {} analyzed",
+        quantity(documents, false, "document")
+    )];
+    lines.extend(
+        skipped
+            .iter()
+            .map(|(reason, skip)| format!("  {}  {reason}{}", skip.count, skip.examples_text())),
+    );
     lines.extend(scope.lines());
     lines
 }
@@ -515,7 +557,11 @@ pub(crate) fn baseline_header(
     let mut lines = coverage(documents, skipped, scope);
     lines.push(match written {
         Some((path, count)) => {
-            format!("Baseline written: {} to {}", quantity(count, false, "occurrence"), escape(path))
+            format!(
+                "Baseline written: {} to {}",
+                quantity(count, false, "occurrence"),
+                escape(path)
+            )
         }
         None => "Baseline not written: the scan is incomplete.".to_owned(),
     });
@@ -541,11 +587,30 @@ pub(crate) fn header(
             "{} in {}{}",
             quantity(collector.occurrences(), false, "occurrence"),
             quantity(credentials as u64, collector.truncated(), "credential"),
-            if scope.verification_requested { "" } else { " · verification not requested (add --verify)" },
+            if scope.verification_requested {
+                ""
+            } else {
+                " · verification not requested (add --verify)"
+            },
         ),
     });
     if baselined > 0 {
-        lines.push(format!("{} hidden by --baseline", quantity(baselined, false, "occurrence")));
+        lines.push(format!(
+            "{} hidden by --baseline",
+            quantity(baselined, false, "occurrence")
+        ));
+    }
+    if scope.allowlisted > 0 {
+        lines.push(format!(
+            "{} hidden by --allowlist",
+            quantity(scope.allowlisted, false, "occurrence")
+        ));
+    }
+    if scope.inline_ignored > 0 {
+        lines.push(format!(
+            "{} hidden by inline ignore",
+            quantity(scope.inline_ignored, false, "occurrence")
+        ));
     }
     lines.join("\n")
 }
@@ -576,14 +641,26 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
         lines.push(row("Host", host.label()));
     }
     if !entry.scopes.is_empty() {
-        lines.push(row("Scopes", &entry.scopes.iter().copied().collect::<Vec<_>>().join(", ")));
+        lines.push(row(
+            "Scopes",
+            &entry.scopes.iter().copied().collect::<Vec<_>>().join(", "),
+        ));
     }
     lines.push(row("Seen", &seen(entry)));
     if let Some(first) = entry.first.revision.as_deref() {
-        lines.push(row("First seen", &commit_text(first, entry.first_date.as_deref())));
+        lines.push(row(
+            "First seen",
+            &commit_text(first, entry.first_date.as_deref()),
+        ));
     }
-    if let Some(latest) = entry.latest_copy().and_then(|location| location.revision.as_deref()) {
-        lines.push(row("Latest copy", &commit_text(latest, entry.latest_date.as_deref())));
+    if let Some(latest) = entry
+        .latest_copy()
+        .and_then(|location| location.revision.as_deref())
+    {
+        lines.push(row(
+            "Latest copy",
+            &commit_text(latest, entry.latest_date.as_deref()),
+        ));
     }
     for (i, location) in entry.recent.iter().rev().enumerate() {
         let label = if i == 0 { "Where" } else { "" };
@@ -611,7 +688,11 @@ fn row(label: &str, value: &str) -> String {
 fn seen(entry: &Entry) -> String {
     let mut parts = vec![quantity(entry.occurrences, false, "occurrence")];
     if entry.files.count() > 0 {
-        parts.push(quantity(entry.files.count() as u64, entry.files.saturated(), "file"));
+        parts.push(quantity(
+            entry.files.count() as u64,
+            entry.files.saturated(),
+            "file",
+        ));
     }
     if entry.commits.count() > 0 {
         parts.push(quantity(
@@ -633,7 +714,12 @@ fn location_text(location: &Location) -> String {
     let mut text = match (&location.field, &location.revision) {
         // The commit ID is already the revision, so it is named once, not repeated as a path.
         (Some(field), Some(revision)) => {
-            format!("commit {} · {}:{}", short_id(revision), escape(field), location.line)
+            format!(
+                "commit {} · {}:{}",
+                short_id(revision),
+                escape(field),
+                location.line
+            )
         }
         _ => {
             let path = escape(&location.path);
@@ -905,10 +991,18 @@ mod tests {
         collector.mark_in_tree("kept.env", "blob-kept");
         collector.mark_in_tree("gone.env", "other-blob");
         collector.finish_presence(true);
-        let found: Vec<_> = collector.entries().iter().map(|entry| entry.in_head).collect();
+        let found: Vec<_> = collector
+            .entries()
+            .iter()
+            .map(|entry| entry.in_head)
+            .collect();
         assert_eq!(
             found,
-            [Some(Presence::Present), Some(Presence::Absent), Some(Presence::Unknown)]
+            [
+                Some(Presence::Present),
+                Some(Presence::Absent),
+                Some(Presence::Unknown)
+            ]
         );
     }
 
@@ -933,7 +1027,11 @@ mod tests {
         collector.add(b"value-done-aaaaaaaa", &at("b.env", 1, Some("r1")));
         collector.entries[1].in_head = Some(Presence::Absent);
         collector.leave_presence_unknown();
-        let found: Vec<_> = collector.entries().iter().map(|entry| entry.in_head).collect();
+        let found: Vec<_> = collector
+            .entries()
+            .iter()
+            .map(|entry| entry.in_head)
+            .collect();
         assert_eq!(found, [Some(Presence::Unknown), Some(Presence::Absent)]);
     }
 
@@ -952,7 +1050,12 @@ mod tests {
     #[test]
     fn first_seen_and_latest_copy_follow_scan_order() {
         let mut collector = Collector::new();
-        for (line, revision) in [(78, "f5103ba0"), (81, "aaaaaaa1"), (82, "bbbbbbb2"), (83, "bc258680")] {
+        for (line, revision) in [
+            (78, "f5103ba0"),
+            (81, "aaaaaaa1"),
+            (82, "bbbbbbb2"),
+            (83, "bc258680"),
+        ] {
             collector.add(SECRET, &at("compose.yaml", line, Some(revision)));
         }
         let plain = render_entry(1, &collector.entries()[0]);
@@ -965,8 +1068,14 @@ mod tests {
         ]);
         collector.set_dates(&dates);
         let dated = render_entry(1, &collector.entries()[0]);
-        assert!(dated.contains("First seen    f5103ba  2026-11-02\n"), "{dated}");
-        assert!(dated.contains("Latest copy   bc25868  2026-11-27\n"), "{dated}");
+        assert!(
+            dated.contains("First seen    f5103ba  2026-11-02\n"),
+            "{dated}"
+        );
+        assert!(
+            dated.contains("Latest copy   bc25868  2026-11-27\n"),
+            "{dated}"
+        );
     }
 
     #[test]
@@ -1011,8 +1120,14 @@ mod tests {
         let mut collector = Collector::new();
         collector.add(SECRET, &occurrence);
         let shown = render_entry(1, &collector.entries()[0]);
-        assert!(shown.ends_with("Where         commit 0123456 · message:1"), "{shown}");
-        assert!(shown.contains("Seen          1 occurrence · 1 commit\n"), "{shown}");
+        assert!(
+            shown.ends_with("Where         commit 0123456 · message:1"),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("Seen          1 occurrence · 1 commit\n"),
+            "{shown}"
+        );
     }
 
     #[test]
@@ -1063,17 +1178,56 @@ mod tests {
     #[test]
     fn unicode_line_breaks_and_invisible_characters_print_as_escapes() {
         let hidden = [
-            '\u{2028}', '\u{2029}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{2064}',
-            '\u{feff}', '\u{ad}', '\u{180e}', '\u{e0000}', '\u{e0041}', '\u{e007f}',
-            '\u{600}', '\u{605}', '\u{6dd}', '\u{70f}', '\u{8e2}', '\u{115f}', '\u{1160}',
-            '\u{206a}', '\u{206f}', '\u{3164}', '\u{ffa0}', '\u{fff9}', '\u{fffb}',
-            '\u{34f}', '\u{17b4}', '\u{17b5}', '\u{2800}', '\u{fe00}', '\u{fe0f}',
-            '\u{1d173}', '\u{1d17a}', '\u{e0100}', '\u{e01ef}', '\u{180b}', '\u{180d}',
-            '\u{180f}', '\u{1bca0}', '\u{1bca3}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{200b}',
+            '\u{200c}',
+            '\u{200d}',
+            '\u{2060}',
+            '\u{2064}',
+            '\u{feff}',
+            '\u{ad}',
+            '\u{180e}',
+            '\u{e0000}',
+            '\u{e0041}',
+            '\u{e007f}',
+            '\u{600}',
+            '\u{605}',
+            '\u{6dd}',
+            '\u{70f}',
+            '\u{8e2}',
+            '\u{115f}',
+            '\u{1160}',
+            '\u{206a}',
+            '\u{206f}',
+            '\u{3164}',
+            '\u{ffa0}',
+            '\u{fff9}',
+            '\u{fffb}',
+            '\u{34f}',
+            '\u{17b4}',
+            '\u{17b5}',
+            '\u{2800}',
+            '\u{fe00}',
+            '\u{fe0f}',
+            '\u{1d173}',
+            '\u{1d17a}',
+            '\u{e0100}',
+            '\u{e01ef}',
+            '\u{180b}',
+            '\u{180d}',
+            '\u{180f}',
+            '\u{1bca0}',
+            '\u{1bca3}',
         ];
         for c in hidden {
             let shown = escape(&format!("a{c}b"));
-            assert_eq!(shown, format!("a{}b", c.escape_unicode()), "U+{:04X}", c as u32);
+            assert_eq!(
+                shown,
+                format!("a{}b", c.escape_unicode()),
+                "U+{:04X}",
+                c as u32
+            );
         }
         // Neighbouring visible characters and ordinary scripts are untouched.
         assert_eq!(
@@ -1110,6 +1264,8 @@ mod tests {
             confidence: Some("high"),
             verification_requested: false,
             source_scope: None,
+            allowlisted: 0,
+            inline_ignored: 0,
             scope_details: Vec::new(),
         };
         let text = header(6, &skipped, &scope, 0, &Collector::new());

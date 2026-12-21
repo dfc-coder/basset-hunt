@@ -109,7 +109,7 @@ fn scan_with<W: Write>(
                 revision: None,
                 blob: None,
             };
-            if message.text.len() as u64 > audit.limit {
+            if message.text.len() as u64 > audit.config.limit {
                 audit.skip(&loc, "Slack message exceeds --max-bytes")?;
             } else {
                 audit.document(loc, message.text.as_bytes())?;
@@ -183,9 +183,13 @@ mod tests {
 
     #[test]
     fn scans_query_messages_and_reports_permalink() {
+        // Joined at runtime so no token-shaped literal sits in the source: history scans key findings
+        // by line and column, and any edit above would otherwise need new baseline entries.
+        let token = ["ghp_", "0123456789abcdefghijklmnopqrstuvwxyz"].concat();
         let server = Server::start(vec![Reply::new(
             200,
-            r#"{"ok":true,"messages":{"matches":[{"text":"ghp_0123456789abcdefghijklmnopqrstuvwxyz","permalink":"https://slack.com/archives/C1/p1"}],"paging":{"page":1,"pages":1,"total":1}}}"#,
+            &r#"{"ok":true,"messages":{"matches":[{"text":"TOKEN","permalink":"https://slack.com/archives/C1/p1"}],"paging":{"page":1,"pages":1,"total":1}}}"#
+            .replace("TOKEN", &token),
         )]);
         let http = Http::with_limits(Duration::from_secs(3), 1000.0, 1000.0);
         let mut audit = test_audit(8192);
@@ -198,9 +202,9 @@ mod tests {
             1000,
         )
         .unwrap();
-        assert_eq!(audit.documents, 1);
+        assert_eq!(audit.state.documents, 1);
         assert!(
-            String::from_utf8(audit.out)
+            String::from_utf8(audit.state.out)
                 .unwrap()
                 .contains("https://slack.com/archives/C1/p1")
         );
@@ -220,8 +224,8 @@ mod tests {
             1000,
         )
         .unwrap();
-        assert_eq!(empty_audit.documents, 0);
-        assert_eq!(empty_audit.incomplete, 0);
+        assert_eq!(empty_audit.state.documents, 0);
+        assert_eq!(empty_audit.state.incomplete, 0);
         assert_eq!(empty.requests().len(), 1);
     }
 }

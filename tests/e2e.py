@@ -11,6 +11,7 @@ from pathlib import Path
 import secrets
 import shutil
 import signal
+import sqlite3
 import string
 import subprocess
 import sys
@@ -464,6 +465,11 @@ def install_hook() -> None:
         assert blocked.returncode != 0 and TOKEN not in blocked.stdout + blocked.stderr
         git(repo, "rm", "-qf", "--", leak.name)
         commit_file(repo, "notes.txt", "clean")
+        # `commit -a` runs the hook on a temporary index (GIT_INDEX_FILE), which the scan must still see.
+        (repo / "notes.txt").write_text(f"GITHUB_TOKEN={TOKEN}\n")
+        blocked_all = subprocess.run(["git", "-C", repo, "commit", "-aqm", "leak"], text=True, capture_output=True, env=ENV)
+        assert blocked_all.returncode != 0 and TOKEN not in blocked_all.stdout + blocked_all.stderr
+        git(repo, "checkout", "--", "notes.txt")
         assert install("install-hook", str(repo)).returncode == 0, "installing twice must work"
 
         foreign = Path(temp) / "foreign"
@@ -617,6 +623,12 @@ fn main() {
             eprintln!("{}", env::var("GIT_CONFIG_VALUE_0").unwrap());
             process::exit(128);
         }
+        if args.iter().any(|arg| arg == "https://example.invalid/big.git") {
+            fs::write(Path::new(dest).join("big.pack"), vec![0u8; 2 * 1024 * 1024]).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            fs::write(root.join("big-survived"), b"").unwrap();
+            process::exit(0);
+        }
         if args.iter().any(|arg| arg == "https://example.invalid/slow.git") {
             process::exit(Command::new(env::current_exe().unwrap()).arg("wait")
                 .status().unwrap().code().unwrap());
@@ -671,6 +683,16 @@ fn main() {
         time.sleep(max(0, 2.4 - (time.monotonic() - started)))
         assert not (root / "still-running").exists(), "Git descendant survived the timeout"
 
+        # A clone that grows past --max-clone-bytes is stopped and its temporary directory removed.
+        started = time.monotonic()
+        big = subprocess.run([BIN, "git-url", "https://example.invalid/big.git", "--max-clone-bytes", "1048576",
+                              "--format", "jsonl"], env=env, text=True, capture_output=True, timeout=10)
+        assert big.returncode == 2 and time.monotonic() - started < 2.8, (big.returncode, big.stderr)
+        assert "--max-clone-bytes" in big.stderr and big.stdout == "", (big.stdout, big.stderr)
+        assert not Path((root / "destination").read_text(encoding="utf-8")).exists()
+        time.sleep(max(0, 3.6 - (time.monotonic() - started)))
+        assert not (root / "big-survived").exists(), "the oversized clone kept running"
+
         if os.name == "posix":
             (root / "stall-scan").touch()
             with subprocess.Popen([BIN, "git-url", url], env=env, text=True,
@@ -696,14 +718,18 @@ def image_scan() -> None:
 
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        first_layer = layer("app/.env", f"TOKEN={TOKEN}\n".encode())
         with tarfile.open(root / "image.tar", "w") as archive:
             for name, body in (
-                ("first/layer.tar", layer("app/.env", f"TOKEN={TOKEN}\n".encode())),
+                ("first/layer.tar", first_layer),
                 ("second/layer.tar", layer("app/.wh..env", b"")),
             ):
                 entry = tarfile.TarInfo(name)
                 entry.size = len(body)
                 archive.addfile(entry, io.BytesIO(body))
+        # The first entry only, without the end-of-archive blocks: what an exporter has sent before it stalls.
+        whole = (root / "image.tar").read_bytes()
+        (root / "partial.tar").write_bytes(whole[:512 + (len(first_layer) + 511) // 512 * 512])
         packed = io.BytesIO()
         with tarfile.open(fileobj=packed, mode="w:gz") as archive:
             secret = f"TOKEN={TOKEN}\n".encode()
@@ -724,6 +750,8 @@ use std::{env, fs, io, process};
 fn main() {
     let root = env::current_exe().unwrap().parent().unwrap().to_owned();
     fs::write(root.join("engine-called"), b"").unwrap();
+    let names: Vec<_> = env::vars_os().map(|(name, _)| name.to_string_lossy().to_uppercase()).collect();
+    fs::write(root.join("engine-env"), names.join("\n")).unwrap();
     let args: Vec<_> = env::args().skip(1).collect();
     assert_eq!(&args[..3], ["--context", "default", "save"]);
     assert!(env::var_os("DOCKER_HOST").is_none() && env::var_os("DOCKER_CONTEXT").is_none());
@@ -731,6 +759,13 @@ fn main() {
     let file = match args[3].as_str() {
         "fixture:test" => "image.tar",
         "fixture:expanded" => "expanded.tar",
+        "fixture:stall" => {
+            fs::write(root.join("engine-pid"), process::id().to_string()).unwrap();
+            let mut out = io::stdout().lock();
+            io::copy(&mut fs::File::open(root.join("partial.tar")).unwrap(), &mut out).unwrap();
+            io::Write::flush(&mut out).unwrap();
+            loop { std::thread::sleep(std::time::Duration::from_secs(60)); }
+        }
         _ => panic!("unexpected image"),
     };
     io::copy(&mut fs::File::open(root.join(file)).unwrap(), &mut io::stdout().lock()).unwrap();
@@ -739,7 +774,8 @@ fn main() {
         executable = root / ("docker.exe" if os.name == "nt" else "docker")
         subprocess.run(["rustc", str(stub), "-o", str(executable)], check=True)
         env = {**ENV, "PATH": str(root) + os.pathsep + ENV["PATH"],
-               "DOCKER_HOST": "tcp://example.invalid:2375", "DOCKER_CONTEXT": "remote"}
+               "DOCKER_HOST": "tcp://example.invalid:2375", "DOCKER_CONTEXT": "remote",
+               "AWS_SECRET_ACCESS_KEY": "unrelated", "SLACK_BOT_TOKEN": "unrelated", "BASSET_GIT_TOKEN": "unrelated"}
         run = subprocess.run([BIN, "image", "fixture:test", "--format", "jsonl"], env=env,
                              text=True, capture_output=True, timeout=15)
         assert run.returncode == 1, run.stderr
@@ -748,12 +784,45 @@ fn main() {
         assert [(row["location"]["path"], row["line"]) for row in rows] == [("first/layer.tar!app/.env", 1)]
         called = root / "engine-called"
         assert called.is_file()
+        seen = (root / "engine-env").read_text().splitlines()
+        assert "PATH" in seen and not {"BASSET_HMAC_KEY", "AWS_SECRET_ACCESS_KEY", "SLACK_BOT_TOKEN", "BASSET_GIT_TOKEN"} & set(seen), seen
+        if os.name == "posix":  # local Git gets the same minimal environment
+            bin_dir = root / "spy"
+            bin_dir.mkdir()
+            spy = bin_dir / "git"
+            spy.write_text(f"#!/bin/sh\nenv > {root}/git-env\nexit 1\n")
+            spy.chmod(0o755)
+            subprocess.run([BIN, "git", str(root)], env={**env, "PATH": f"{bin_dir}{os.pathsep}{env['PATH']}"},
+                           capture_output=True, timeout=15)
+            git_seen = {line.split("=", 1)[0] for line in (root / "git-env").read_text().splitlines()}
+            assert "PATH" in git_seen and not {"BASSET_HMAC_KEY", "AWS_SECRET_ACCESS_KEY", "SLACK_BOT_TOKEN"} & git_seen, git_seen
         called.unlink()
         bad = subprocess.run([BIN, "image", "-v"], env=env, text=True, capture_output=True, timeout=15)
         assert bad.returncode == 2 and not called.exists(), bad.stderr
         missing = subprocess.run([BIN, "image", "missing:test"], env=env,
                                  text=True, capture_output=True, timeout=15)
         assert missing.returncode == 2 and "local image export failed" in missing.stderr, missing.stderr
+
+        # An exporter that stalls after partial output is stopped at the deadline; what it sent is kept.
+        started = time.monotonic()
+        stalled = subprocess.run([BIN, "image", "fixture:stall", "--scan-timeout", "1", "--format", "jsonl"],
+                                 env=env, text=True, capture_output=True, timeout=15)
+        assert stalled.returncode == 2 and time.monotonic() - started < 8, (stalled.returncode, stalled.stderr)
+        rows = [row for row in map(json.loads, stalled.stdout.splitlines()) if "location" in row]
+        assert [(row["location"]["path"], row["line"]) for row in rows] == [("first/layer.tar!app/.env", 1)], stalled.stdout
+        assert json.loads(stalled.stderr.splitlines()[-1])["incomplete"] >= 1, stalled.stderr
+        assert "deadline" in stalled.stderr and TOKEN not in stalled.stdout + stalled.stderr, stalled.stderr
+        if os.name == "posix":
+            pid = int((root / "engine-pid").read_text())
+            try:
+                os.kill(pid, 0)
+                raise AssertionError("the stalled exporter survived the deadline")
+            except ProcessLookupError:
+                pass
+        for args in (["stdin"], ["records"], ["fs", str(root), "--verify"]):
+            refused = subprocess.run([BIN, *args, "--scan-timeout", "5"], env=env, text=True,
+                                     capture_output=True, input="", timeout=15)
+            assert refused.returncode == 2 and "--scan-timeout is available" in refused.stderr, (args, refused.stderr)
 
         limited = subprocess.run([BIN, "image", "fixture:expanded", "--max-image-bytes", "1048576",
                                   "--format", "text"], env=env, text=True, capture_output=True, timeout=15)
@@ -903,10 +972,13 @@ def coverage_header() -> None:
             try:
                 run = subprocess.run([BIN, "fs", str(locked), "--format", "text"], text=True,
                                      capture_output=True, env=ENV)
+                single = subprocess.run([BIN, "fs", str(locked), "--format", "text", "--threads", "1"],
+                                        text=True, capture_output=True, env=ENV)
             finally:
                 (locked / "unreadable.env").chmod(0o644)
             assert run.returncode == 2, run.stderr
-            assert run.stdout.startswith("Coverage: INCOMPLETE") and "  1  scan stopped early" in run.stdout, run.stdout
+            assert run.stdout.startswith("Coverage: INCOMPLETE") and "  1  file could not be read" in run.stdout, run.stdout
+            assert (single.returncode, single.stdout) == (run.returncode, run.stdout), single.stdout
             assert TOKEN not in run.stdout + run.stderr
 
 
@@ -953,6 +1025,218 @@ def git_presence_and_dates() -> None:
         assert re.search(rf"Latest copy +{first}  \d{{4}}-\d{{2}}-\d{{2}}\n", text), text
         plain = report("fs", str(repo / "kept.env"))
         assert not any(label in plain for label in ("In HEAD", "First seen", "Latest copy")), plain
+
+
+def incident_lifecycle() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        repo = root / "repo"
+        repo.mkdir()
+        init_repo(repo)
+        base = commit_file(repo, "base.txt", "base")
+        (repo / "f.env").write_text(f"TOKEN={TOKEN}\n")
+        git(repo, "add", "--", "f.env")
+        git(repo, "commit", "-qm", "add f")
+        head = git(repo, "rev-parse", "HEAD")
+        report = root / "report.sarif"
+        sarif = subprocess.run([BIN, "git-range", str(repo), "--base", base, "--head", head, "--format", "sarif"],
+                               text=True, capture_output=True, env=ENV)
+        assert sarif.returncode == 1, sarif.stderr
+        report.write_text(sarif.stdout)
+        db = root / "incidents.db"
+
+        def origin_of(target: Path, target_base: str) -> str:
+            """The source the scan itself reports: canonical, so not always `str(target)` on Windows."""
+            run = subprocess.run([BIN, "git-range", str(target), "--base", target_base, "--head", "HEAD",
+                                  "--format", "jsonl"], text=True, capture_output=True, env=ENV)
+            assert run.returncode == 1, run.stderr
+            return json.loads(run.stdout.splitlines()[0])["location"]["source"]
+
+        repo_origin = origin_of(repo, base)
+
+        def incident(*args: str, code: int = 0, on: Path = db) -> str:
+            run = subprocess.run([BIN, "incident", "--db", str(on), *args], text=True, capture_output=True, env=ENV)
+            assert run.returncode == code, (args, run.returncode, run.stderr)
+            assert TOKEN not in run.stdout + run.stderr, args
+            return run.stdout
+
+        now = int(time.time())
+        detected = now - 3600
+        assert incident("import", str(report), "--detected-at", str(detected)) == "created 1, known 0, skipped 0\n"
+        assert incident("import", str(report)) == "created 0, known 1, skipped 0\n"
+        incident("import", str(report), "--detected-at", str(now + 3600), code=2)
+        shown = incident("show", "1")
+        assert f"first_detected: {detected}\n" in shown and f"last_detected: {detected}\n" in shown, shown
+        imported = int(re.search(r"first_imported: (\d+)", shown).group(1))
+        assert imported >= now, "the import date is the import time, not the detection time"
+        incident("import", str(report), "--detected-at", str(detected - 600))
+        shown = incident("show", "1")
+        assert f"first_detected: {detected - 600}\n" in shown and f"last_detected: {detected}\n" in shown, shown
+        assert incident("list").count("\n") == 1 and "  open  " in incident("list")
+        assert f"origin: {repo_origin}\n" in shown and incident("list").endswith(f"  {repo_origin}\n"), "SARIF keeps its origin"
+        assert incident("update", "1", "--status", "in_progress") == "updated\n"
+        assert incident("update", "1", "--status", "in_progress") == "no changes\n"
+        incident("update", "1", "--owner", "alice", code=2)
+        shown = incident("show", "1")
+        assert "status: in_progress" in shown and "owner" not in shown, shown
+        assert shown.count("status") == 3, shown
+        legacy = sqlite3.connect(db)
+        legacy.execute("UPDATE incidents SET owner = 'alice' WHERE id = 1")
+        legacy.commit()
+        legacy.close()
+        assert "owner: alice" in incident("show", "1"), "owners stored earlier stay visible"
+        incident("update", "1", "--notes", f"rotate {TOKEN}", code=2)
+        incident("update", "1", "--status", "bogus", code=2)
+        incident("show", "99", code=2)
+        assert incident("list", "--status", "resolved") == ""
+
+        # The same credential in a second file, scanned with and without a trusted inventory.
+        (repo / "g.env").write_text(f"OTHER={TOKEN}\n")
+        git(repo, "add", "--", "g.env")
+        git(repo, "commit", "-qm", "add g")
+        inventory = root / "inventory.json"
+        identity = hmac.new(KEY, TOKEN.encode(), hashlib.sha256).hexdigest()
+        inventory.write_text(json.dumps([dict(fingerprint=identity, state="active", checked_at=now,
+                                              owner="payments", permissions=[], rotation_runbook=None)]))
+
+        def jsonl(name: str, *args: str) -> str:
+            run = subprocess.run([BIN, "git", str(repo), *args], text=True, capture_output=True, env=ENV)
+            assert run.returncode == 1, run.stderr
+            (root / name).write_text(run.stdout)
+            return str(root / name)
+
+        identified = jsonl("identified.jsonl", "--inventory", str(inventory))
+        assert incident("import", identified) == "created 2, known 0, skipped 0\n"
+        assert incident("import", identified) == "created 0, known 2, skipped 0\n"
+        for id_, other_id, name in (("2", "3", "f.env"), ("3", "2", "g.env")):
+            shown = incident("show", id_)
+            assert f"identity: {identity}\n" in shown and f"origin: {repo_origin}\n" in shown, shown
+            assert f"location: {name}\n" in shown and f"also at: {other_id} " in shown, shown
+        # Without an inventory match nothing says whose credential it is, so no identity is invented.
+        plain = jsonl("plain.jsonl")
+        # f.env is incident 1 again, found through SARIF before: same origin, same position.
+        assert incident("import", plain) == "created 1, known 1, skipped 0\n"
+        assert "identity: -\n" in incident("show", "4") and "also at" not in incident("show", "4")
+        assert incident("list").count("\n") == 4
+        for name in ("identified.jsonl", "plain.jsonl"):
+            assert TOKEN not in (root / name).read_text()
+        for bad in ('{"detector": "x"}\n', "not json\n"):
+            (root / "bad.jsonl").write_text(bad)
+            incident("import", str(root / "bad.jsonl"), code=2)
+        assert TOKEN.encode() not in db.read_bytes() and identity.encode() in db.read_bytes()
+
+        # Evolution: no report resolves anything, complete or not, and a later sighting of a resolved
+        # incident (a history scan keeps listing old exposures) leaves it resolved; only `update` reopens.
+        document = json.loads(report.read_text())
+        document["runs"][0]["results"] = []
+        for complete in (False, True):
+            document["runs"][0]["invocations"][0]["executionSuccessful"] = complete
+            report.write_text(json.dumps(document))
+            assert incident("import", str(report), "--detected-at", str(now)) == "created 0, known 0, skipped 0\n"
+            assert "status: in_progress\n" in incident("show", "1"), "a report without it resolved it"
+        assert incident("update", "2", "--status", "resolved") == "updated\n"
+        assert incident("import", identified, "--detected-at", str(now)) == "created 0, known 2, skipped 0\n"
+        shown = incident("show", "2")
+        assert "status: resolved\n" in shown and f"last_detected: {now}\n" in shown, shown
+        assert incident("update", "2", "--status", "open") == "updated\n"
+        shown = incident("show", "2")
+        assert shown.count("status") == 4 and "resolved -> open" in shown, shown
+
+        # The same file and position in another repository is another incident, in SARIF as in JSON Lines.
+        other = root / "other"
+        other.mkdir()
+        init_repo(other)
+        other_base = commit_file(other, "base.txt", "base")
+        (other / "f.env").write_text(f"TOKEN={TOKEN}\n")
+        git(other, "add", "--", "f.env")
+        git(other, "commit", "-qm", "add f")
+        other_sarif = subprocess.run(
+            [BIN, "git-range", str(other), "--base", other_base, "--head", "HEAD", "--format", "sarif"],
+            text=True, capture_output=True, env=ENV)
+        assert other_sarif.returncode == 1, other_sarif.stderr
+        (root / "other.sarif").write_text(other_sarif.stdout)
+        assert incident("import", str(root / "other.sarif")) == "created 1, known 0, skipped 0\n"
+        other_origin = origin_of(other, other_base)
+        assert f"origin: {other_origin}\n" in incident("show", "5") and incident("list").count(f"  {other_origin}\n") == 1
+
+        # One finding is one incident whichever format brings it and in whatever order, with or without
+        # an inventory identity; two known credentials at one position stay two incidents.
+        token2 = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+        rotated = root / "rotated"
+        rotated.mkdir()
+        init_repo(rotated)
+        rotated_base = commit_file(rotated, "base.txt", "base")
+        for value in (TOKEN, token2):
+            (rotated / "f.env").write_text(f"TOKEN={value}\n")
+            git(rotated, "add", "--", "f.env")
+            git(rotated, "commit", "-qm", "set f")
+        both = root / "both.json"
+        both.write_text(json.dumps([
+            dict(fingerprint=hmac.new(KEY, value.encode(), hashlib.sha256).hexdigest(), state="active",
+                 checked_at=now, owner="payments", permissions=[], rotation_runbook=None)
+            for value in (TOKEN, token2)]))
+        # Non-ASCII text before the match (UTF-16 and byte columns differ) and a match inside an archive.
+        wide = root / "wide"
+        wide.mkdir()
+        init_repo(wide)
+        wide_base = commit_file(wide, "base.txt", "base")
+        (wide / "w.env").write_text(f"\u00e9\U0001f600={TOKEN}\n", encoding="utf-8")
+        bundle = io.BytesIO()
+        with zipfile.ZipFile(bundle, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("app/config", f"TOKEN={TOKEN}\n")
+            archive.writestr("app/other", f"TOKEN={TOKEN}\n")
+        (wide / "bundle.zip").write_bytes(bundle.getvalue())
+        git(wide, "add", "--", "w.env", "bundle.zip")
+        git(wide, "commit", "-qm", "add wide")
+        runs = 0
+        for target, target_base, known, count in ((other, other_base, None, 1), (other, other_base, inventory, 1),
+                                                  (rotated, rotated_base, both, 2), (wide, wide_base, None, 3)):
+            scans = {"sarif": ["git-range", str(target), "--base", target_base, "--head", "HEAD", "--format", "sarif"],
+                     "jsonl": ["git", str(target), "--format", "jsonl"]}
+            files = {}
+            for kind, args in scans.items():
+                run = subprocess.run([BIN, *args, *(["--inventory", str(known)] if known else [])],
+                                     text=True, capture_output=True, env=ENV)
+                assert run.returncode == 1, run.stderr
+                assert TOKEN not in run.stdout and token2 not in run.stdout
+                files[kind] = root / f"scan-{runs}.{kind}"
+                files[kind].write_text(run.stdout)
+            for order in (("sarif", "jsonl"), ("jsonl", "sarif")):
+                runs += 1
+                eq = root / f"eq-{runs}.db"
+                assert incident("import", str(files[order[0]]), on=eq) == f"created {count}, known 0, skipped 0\n"
+                assert incident("import", str(files[order[1]]), on=eq) == f"created 0, known {count}, skipped 0\n"
+                assert incident("list", on=eq).count("\n") == count, order
+                identities = {re.search(r"identity: (\S+)", incident("show", str(n), on=eq)).group(1)
+                              for n in range(1, count + 1)}
+                assert identities == {"-"} if known is None else len(identities) == count and "-" not in identities
+                assert TOKEN.encode() not in eq.read_bytes() and token2.encode() not in eq.read_bytes()
+
+        # A database written by the first version opens as is, with its owner, notes and history.
+        old_db = root / "old.db"
+        old = sqlite3.connect(old_db)
+        old.executescript(
+            "CREATE TABLE incidents (id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, rule TEXT NOT NULL,"
+            " location TEXT NOT NULL, line INTEGER, column INTEGER, commit_oid TEXT, field TEXT,"
+            " status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),"
+            " owner TEXT, notes TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL);"
+            "CREATE TABLE history (id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL REFERENCES incidents(id),"
+            " at INTEGER NOT NULL, field TEXT NOT NULL, old TEXT, new TEXT);"
+            "INSERT INTO incidents (key, rule, location, line, owner, notes, first_seen, last_seen)"
+            " VALUES ('sha256:" + "a" * 64 + "', 'github.pat', 'f.env', 1, 'bob', 'rotating', 100, 200);"
+            "INSERT INTO history (incident_id, at, field, old, new) VALUES (1, 100, 'owner', NULL, 'bob');"
+            "PRAGMA user_version = 1;"
+        )
+        old.commit()
+        old.close()
+        migrated = subprocess.run([BIN, "incident", "--db", str(old_db), "show", "1"],
+                                  text=True, capture_output=True, env=ENV).stdout
+        for kept in ("owner: bob", "notes: rotating", "first_imported: 100", "last_imported: 200",
+                     "first_detected: -", "100 owner  -> bob"):
+            assert kept in migrated, (kept, migrated)
+        scan_only = subprocess.run([BIN, "incident", "--db", str(db), "--baseline", "x", "list"],
+                                   text=True, capture_output=True, env=ENV)
+        assert scan_only.returncode == 2 and "scan-only options" in scan_only.stderr, scan_only.stderr
 
 
 def git_range_presence() -> None:
@@ -1113,6 +1397,145 @@ def auto_format() -> None:
         assert code == 1 and forced.startswith("{"), forced
 
 
+def user_allowlist() -> None:
+    """--allowlist hides only the findings an entry fully matches."""
+    other = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "a.txt").write_text(f"first={TOKEN}\nsecond={other}\n")
+        policy = root / "allow.toml"
+
+        def run(*args: str) -> subprocess.CompletedProcess:
+            result = subprocess.run([BIN, *args], text=True, capture_output=True, env=ENV)
+            assert TOKEN not in result.stdout + result.stderr and other not in result.stdout + result.stderr
+            return result
+
+        def reported(*extra: str) -> list[int]:
+            result = run("fs", str(root / "a.txt"), "--format", "jsonl", "--allowlist", str(policy), *extra)
+            return [json.loads(row)["line"] for row in result.stdout.splitlines()]
+
+        both = '(?:^|[/\\\\])a\\.txt$'
+        policy.write_text(f"[[allowlists]]\ntargetRules = ['github.pat']\npaths = ['{both}']\nregexes = ['^{TOKEN}$']\n")
+        assert reported() == [2]
+        summary = json.loads(run("fs", str(root / "a.txt"), "--format", "jsonl", "--allowlist", str(policy)).stderr.splitlines()[-1])
+        assert summary["allowlisted"] == 1 and summary["reported"] == 1, summary
+        text = run("fs", str(root / "a.txt"), "--format", "text", "--allowlist", str(policy)).stdout
+        assert "1 occurrence hidden by --allowlist" in text, text
+        plain = run("fs", str(root / "a.txt"), "--format", "jsonl")
+        assert "allowlisted" not in plain.stderr and "--allowlist" not in run("fs", str(root / "a.txt"), "--format", "text").stdout
+        policy.write_text(f"[[allowlists]]\npaths = ['{both}']\nregexes = ['^no-match$']\n")
+        assert reported() == [1, 2]
+        policy.write_text("[[allowlists]]\ntargetRules = ['github.pat']\n")
+        assert reported() == [1, 2]
+        for text in ("[[allowlists]]\nregexes = ['(']\n", "[[allowlists]]\npath = ['x']\n"):
+            policy.write_text(text)
+            bad = run("fs", str(root / "a.txt"), "--allowlist", str(policy))
+            assert bad.returncode == 2 and bad.stdout == "", bad.stderr
+        assert run("rules", "--allowlist", str(policy)).returncode == 2
+
+        # A baseline written with an allowlist would omit what it hides, so the pair is refused before scanning.
+        policy.write_text(f"[[allowlists]]\ntargetRules = ['github.pat']\nregexes = ['^{TOKEN}$']\n")
+        written = root / "baseline.json"
+        both = run("fs", str(root / "a.txt"), "--allowlist", str(policy), "--write-baseline", str(written))
+        assert both.returncode == 2 and both.stdout == "" and not written.exists(), both.stderr
+        config = root / "basset.toml"
+        config.write_text(f"allowlist = {json.dumps(str(policy))}\n")
+        via = run("fs", str(root / "a.txt"), "--config", str(config), "--write-baseline", str(written))
+        assert via.returncode == 2 and not written.exists(), via.stderr
+
+
+def inline_ignore() -> None:
+    """--inline-ignore honors `basset:ignore` on the line or in a comment above, and only then."""
+    def token() -> str:
+        return "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    t = [token() for _ in range(13)]
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = root / "a.txt"
+        target.write_text(
+            f"a={t[0]} # basset:ignore\n# basset:ignore\nb={t[1]}\nc={t[2]}\n"
+            f"d={t[3]} # basset:ignore\ne={t[4]}\n")
+
+        def run(*args: str) -> subprocess.CompletedProcess:
+            result = subprocess.run([BIN, *args], text=True, capture_output=True, env=ENV)
+            assert not any(v in result.stdout + result.stderr for v in t)
+            return result
+
+        def lines(*extra: str) -> list[int]:
+            out = run("fs", str(target), "--format", "jsonl", *extra).stdout
+            return [json.loads(row)["line"] for row in out.splitlines()]
+
+        # A code line that ends in a marker hides only itself, not the line below it.
+        code = root / "b.c"
+        code.write_text(f'#define A "{t[6]}" // basset:ignore\nstatic const char *r = "{t[7]}";\n')
+        flagged = subprocess.run([BIN, "fs", str(code), "--format", "jsonl", "--inline-ignore"],
+                                 text=True, capture_output=True, env=ENV)
+        assert [json.loads(row)["line"] for row in flagged.stdout.splitlines()] == [2], flagged.stdout
+        # A block comment closed before more code is not a notice for the line below.
+        block = root / "blocks.html"
+        block.write_text(
+            f'/* basset:ignore */ a = "{t[8]}";\nb = "{t[9]}";\n/* basset:ignore */\nc = "{t[10]}";\n'
+            f'<!-- basset:ignore --> <p>{t[11]}</p>\n<p>{t[12]}</p>\n')
+        closed = subprocess.run([BIN, "fs", str(block), "--format", "jsonl", "--inline-ignore"],
+                                text=True, capture_output=True, env=ENV)
+        assert [json.loads(row)["line"] for row in closed.stdout.splitlines()] == [2, 6], closed.stdout
+        assert lines() == [1, 3, 4, 5, 6]
+        assert lines("--inline-ignore") == [4, 6]
+        summary = json.loads(run("fs", str(target), "--format", "jsonl", "--inline-ignore").stderr.splitlines()[-1])
+        assert summary["inline_ignored"] == 3, summary
+        assert "inline_ignored" not in run("fs", str(target), "--format", "jsonl").stderr
+        text = run("fs", str(target), "--format", "text", "--inline-ignore").stdout
+        assert "3 occurrences hidden by inline ignore" in text, text
+        bad = run("git-range", str(root), "--base", "a", "--head", "b", "--inline-ignore")
+        assert bad.returncode == 2 and "--inline-ignore" in bad.stderr, bad.stderr
+
+
+def project_config() -> None:
+    """--config supplies defaults from the one file named, resolved next to it; the command line wins."""
+    other = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        scan = root / "scan"
+        scan.mkdir()
+        (scan / "a.txt").write_text(f"first={TOKEN}\nsecond={other} # basset:ignore\n")
+        # A file inside the scanned tree must never be read as configuration.
+        (scan / ".basset.toml").write_text("inline-ignore = true\nmax-bytes = 1\n")
+        conf = root / "conf"
+        conf.mkdir()
+        cfg = conf / "basset.toml"
+
+        def run(*args: str, cwd: Path = root) -> subprocess.CompletedProcess:
+            result = subprocess.run([BIN, "fs", str(scan), "--format", "jsonl", *args], text=True,
+                                    capture_output=True, env=ENV, cwd=cwd)
+            assert TOKEN not in result.stdout + result.stderr and other not in result.stdout + result.stderr
+            return result
+
+        def lines(result: subprocess.CompletedProcess) -> list[int]:
+            return [json.loads(row)["line"] for row in result.stdout.splitlines()]
+
+        assert lines(run()) == [1, 2], "a file in the scanned tree is not configuration"
+
+        cfg.write_text("inline-ignore = true\n")
+        assert lines(run("--config", str(cfg))) == [1]
+
+        cfg.write_text(f"[[allowlists]]\ntargetRules = ['github.pat']\nregexes = ['^{TOKEN}$']\n")
+        done = run("--config", str(cfg))
+        assert lines(done) == [2] and json.loads(done.stderr.splitlines()[-1])["allowlisted"] == 1, done.stderr
+
+        (conf / "allow.toml").write_text(f"[[allowlists]]\ntargetRules = ['github.pat']\nregexes = ['^{other}$']\n")
+        cfg.write_text('allowlist = "allow.toml"\nmax-bytes = 10\n')
+        assert run("--config", str(cfg), cwd=scan).returncode == 2, "the file's max-bytes applies"
+        cli = run("--config", str(cfg), "--max-bytes", "1000", cwd=scan)
+        assert lines(cli) == [1], "the command line beats the file, and allowlist resolves next to the config"
+
+        for text in ("colour = 'red'\n", "threads = 9\n", "max-bytes = 'big'\n"):
+            cfg.write_text(text)
+            bad = run("--config", str(cfg))
+            assert bad.returncode == 2 and bad.stdout == "", (text, bad.stderr)
+        cfg.write_text("inline-ignore = true\n")
+        assert subprocess.run([BIN, "rules", "--config", str(cfg)], capture_output=True, env=ENV).returncode == 2
+
+
 def baseline_in_text() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
@@ -1148,6 +1571,103 @@ def baseline_in_text() -> None:
         assert "Baseline written" not in run.stdout and not target.exists(), "an incomplete scan must not write"
 
 
+def prune_baseline() -> None:
+    """--prune-baseline drops entries that matched nothing, never adds one, and waits for a complete scan."""
+    def token() -> str:
+        return "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    old, kept, new = token(), token(), token()
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = root / "scan"
+        target.mkdir()
+        (target / "a.txt").write_text(f"a={kept}\nb={old}\n")
+        base = root / "baseline.json"
+
+        def run(*args: str) -> subprocess.CompletedProcess:
+            result = subprocess.run([BIN, "fs", str(target), "--format", "jsonl", *args],
+                                    text=True, capture_output=True, env=ENV)
+            assert not any(v in result.stdout + result.stderr for v in (old, kept, new))
+            return result
+
+        assert run("--write-baseline", str(base)).returncode == 0
+        assert len(json.loads(base.read_text())["entries"]) == 2
+        (target / "a.txt").write_text(f"a={kept}\nx\nc={new}\n")
+
+        bad = subprocess.run([BIN, "fs", str(target), "--prune-baseline"], text=True, capture_output=True, env=ENV)
+        assert bad.returncode == 2, bad.stderr
+
+        (target / "big.txt").write_text("x" * 200)
+        before = base.read_bytes()
+        partial = run("--baseline", str(base), "--prune-baseline", "--max-bytes", "100")
+        assert partial.returncode == 2 and base.read_bytes() == before, "an incomplete scan must not prune"
+        (target / "big.txt").unlink()
+
+        done = run("--baseline", str(base), "--prune-baseline")
+        assert done.returncode == 1, done.stderr
+        assert [json.loads(row)["line"] for row in done.stdout.splitlines()] == [3]
+        assert json.loads(done.stderr.splitlines()[-1])["pruned"] == 1, done.stderr
+        assert len(json.loads(base.read_text())["entries"]) == 1, "only the stale entry goes; the new finding is not added"
+
+        again = run("--baseline", str(base), "--prune-baseline")
+        assert "pruned" in json.loads(again.stderr.splitlines()[-1]) and again.returncode == 1
+        assert len(json.loads(base.read_text())["entries"]) == 1
+        text = subprocess.run([BIN, "fs", str(target), "--format", "text", "--baseline", str(base), "--prune-baseline"],
+                              text=True, capture_output=True, env=ENV)
+        assert "removed 0 stale baseline entries" in text.stderr, text.stderr
+
+        # Writing and pruning at once is an error, and nothing is written.
+        other = root / "other.json"
+        both = run("--write-baseline", str(other), "--prune-baseline")
+        assert both.returncode == 2 and not other.exists(), both.stderr
+
+        # A scan that sees only part of the content must not prune.
+        before = base.read_bytes()
+        for command in (["stdin"], ["records"], ["staged", str(root)], ["git-range", str(root), "--base", "a", "--head", "b"]):
+            partial = subprocess.run([BIN, *command, "--baseline", str(base), "--prune-baseline"],
+                                     text=True, capture_output=True, env=ENV, input="")
+            assert partial.returncode == 2 and "whole source" in partial.stderr, (command, partial.stderr)
+        assert base.read_bytes() == before
+
+        # The baseline may come from --config.
+        document = json.loads(base.read_text())
+        document["entries"].append({"rule": "github.pat", "location_fingerprint": "sha256:" + "-".join(["0000"] * 16)})
+        base.write_text(json.dumps(document))
+        cfg = root / "basset.toml"
+        cfg.write_text(f"baseline = {json.dumps(str(base))}\n")
+        via = run("--config", str(cfg), "--prune-baseline")
+        assert json.loads(via.stderr.splitlines()[-1])["pruned"] == 1, via.stderr
+        assert len(json.loads(base.read_text())["entries"]) == 1
+
+
+def local_confinement() -> None:
+    """A directory swapped for a link after Git listed its files is not followed out of the worktree."""
+    other = "gh" + "p_" + "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(36))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        repo = root / "repo"
+        (repo / "inner").mkdir(parents=True)
+        init_repo(repo)
+        (repo / "top.env").write_text(f"TOKEN={TOKEN}\n")
+        (repo / "inner" / "a.env").write_text("TOKEN=placeholder\n")
+        git(repo, "add", "top.env", "inner/a.env")
+        git(repo, "-c", "user.name=Test", "-c", "user.email=test@invalid.local", "commit", "-qm", "fixture")
+        outside = root / "outside"
+        outside.mkdir()
+        (outside / "a.env").write_text(f"TOKEN={other}\n")
+        shutil.rmtree(repo / "inner")
+        try:
+            os.symlink(outside, repo / "inner", target_is_directory=True)
+        except OSError:
+            return  # no permission to create links on this machine
+        for threads in ("1", "4"):
+            run = subprocess.run([BIN, "audit", str(repo), "--format", "text", "--threads", threads],
+                                 text=True, capture_output=True, env=ENV)
+            assert run.returncode == 2, (run.returncode, run.stderr)
+            assert TOKEN not in run.stdout + run.stderr and other not in run.stdout + run.stderr
+            assert "top.env" in run.stdout and "inner/a.env" not in run.stdout.split("Where", 1)[-1], run.stdout
+            assert "INCOMPLETE" in run.stdout, run.stdout
+
+
 def git_aware_local_audit() -> None:
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp) / "repo"
@@ -1156,7 +1676,7 @@ def git_aware_local_audit() -> None:
         (repo / ".gitignore").write_text(".env\n", encoding="utf-8")
         (repo / ".config").mkdir()
         (repo / ".config" / ".gitignore").write_text("*.secret\n!keep.secret\n", encoding="utf-8")
-        (repo / ".env").write_text(f"TOKEN={TOKEN}\n", encoding="utf-8")
+        (repo / ".env").write_bytes(f"TOKEN={TOKEN}\n".encode())
         (repo / ".config" / "drop.secret").write_text(f"TOKEN={TOKEN}\n", encoding="utf-8")
         (repo / ".config" / "keep.secret").write_text(f"TOKEN={TOKEN}\n", encoding="utf-8")
         (repo / "target").mkdir()
@@ -1178,11 +1698,22 @@ def git_aware_local_audit() -> None:
         assert "Tracked paths matching .gitignore (still scanned): 1" in report, report
 
         git(repo, "add", "-f", ".env")
-        staged = subprocess.run([BIN, "audit", str(repo), "--format", "text"], text=True, capture_output=True, env=ENV)
+        (repo / ".env").write_bytes(f"TOKEN={TOKEN}\r\n".encode())
+        staged = subprocess.run(
+            [BIN, "audit", str(repo), "--format", "text", "--threads", "4"],
+            text=True, capture_output=True, env=ENV,
+        )
         assert staged.returncode == 1, staged.stderr
         assert TOKEN not in staged.stdout + staged.stderr
         assert "3 occurrences · 3 files" in staged.stdout, staged.stdout
         assert "Scopes        disk, staged" in staged.stdout, staged.stdout
+        single_staged = subprocess.run(
+            [BIN, "audit", str(repo), "--format", "text", "--threads", "1"],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert (single_staged.returncode, single_staged.stdout, single_staged.stderr) == (
+            staged.returncode, staged.stdout, staged.stderr
+        )
 
         changed = "ghp_" + "z" * 36
         (repo / ".env").write_text(f"TOKEN={changed}\n", encoding="utf-8")
@@ -1192,6 +1723,17 @@ def git_aware_local_audit() -> None:
         assert split.stdout.count("Scopes        disk, staged") == 1, split.stdout
         assert split.stdout.count("Scopes        disk\n") == 1, split.stdout
         assert "3 occurrences · 3 files" in split.stdout and "1 occurrence · 1 file" in split.stdout, split.stdout
+        single = subprocess.run(
+            [BIN, "audit", str(repo), "--format", "text", "--threads", "1"],
+            text=True, capture_output=True, env=ENV,
+        )
+        parallel = subprocess.run(
+            [BIN, "audit", str(repo), "--format", "text", "--threads", "4"],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert (single.returncode, single.stdout, single.stderr) == (
+            parallel.returncode, parallel.stdout, parallel.stderr
+        )
 
         historical = "ghp_" + "h" * 36
         (repo / ".env").write_text(f"TOKEN={historical}\n", encoding="utf-8")
@@ -1252,10 +1794,15 @@ def coverage_scope() -> None:
         except (OSError, AttributeError):  # Windows has no mkfifo
             pass
         run = subprocess.run(
-            [BIN, "fs", str(tree), "--format", "text", "--confidence", "high"],
+            [BIN, "fs", str(tree), "--format", "text", "--confidence", "high", "--threads", "4"],
             text=True, capture_output=True, env=ENV,
         )
         assert run.returncode == 0, run.stderr
+        single = subprocess.run(
+            [BIN, "fs", str(tree), "--format", "text", "--confidence", "high", "--threads", "1"],
+            text=True, capture_output=True, env=ENV,
+        )
+        assert (single.returncode, single.stdout, single.stderr) == (run.returncode, run.stdout, run.stderr)
         lines = run.stdout.splitlines()
         assert lines[0] == "Coverage: COMPLETE · 1 document analyzed", run.stdout
         expected_not_read = " · ".join(sorted(not_read, key=lambda item: item.split(" ", 1)[1]))
@@ -1324,7 +1871,12 @@ def main() -> None:
     format_option()
     coverage_scope()
     git_aware_local_audit()
+    local_confinement()
     baseline_in_text()
+    prune_baseline()
+    user_allowlist()
+    inline_ignore()
+    project_config()
     text_format()
     html_output()
     html_cards()
@@ -1337,6 +1889,7 @@ def main() -> None:
     report_locations()
     git_presence_and_dates()
     git_range_presence()
+    incident_lifecycle()
     git_abort_presence()
     git_skipped_presence()
     verification_in_text()

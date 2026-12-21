@@ -148,7 +148,7 @@ fn scan_with<W: Write>(
                 items += 1;
                 continue;
             };
-            if body.len() as u64 > a.limit {
+            if body.len() as u64 > a.config.limit {
                 a.skip(&loc, "Confluence document exceeds --max-bytes")?;
             } else {
                 a.document(loc, body.as_bytes())?;
@@ -204,9 +204,13 @@ mod tests {
     use std::time::Duration;
     #[test]
     fn scans_query_returned_page_and_comment() {
-        let body = r#"{"results":[{"id":"12","type":"page","title":"parent","space":{"key":"OPS"},"body":{"storage":{"value":"ordinary"}}},{"id":"13","type":"comment","title":"comment","container":{"title":"parent"},"space":{"key":"OPS"},"body":{"storage":{"value":"ghp_0123456789abcdefghijklmnopqrstuvwxyz"}}},{"id":"x","type":"attachment"},{"id":"unknown"}],"_links":{"next":"/wiki/rest/api/content/search?start=3"}}"#;
+        // Joined at runtime so no token-shaped literal sits in the source: history scans key findings
+        // by line and column, and any edit above would otherwise need new baseline entries.
+        let token = ["ghp_", "0123456789abcdefghijklmnopqrstuvwxyz"].concat();
+        let body = r#"{"results":[{"id":"12","type":"page","title":"parent","space":{"key":"OPS"},"body":{"storage":{"value":"ordinary"}}},{"id":"13","type":"comment","title":"comment","container":{"title":"parent"},"space":{"key":"OPS"},"body":{"storage":{"value":"TOKEN"}}},{"id":"x","type":"attachment"},{"id":"unknown"}],"_links":{"next":"/wiki/rest/api/content/search?start=3"}}"#
+            .replace("TOKEN", &token);
         let server = Server::start(vec![
-            Reply::new(200, body),
+            Reply::new(200, &body),
             Reply::new(200, r#"{"results":[],"_links":{}}"#),
         ]);
         let http = Http::with_limits(Duration::from_secs(3), 1000.0, 1000.0);
@@ -221,11 +225,11 @@ mod tests {
             1000,
         )
         .unwrap();
-        let output = String::from_utf8(audit.out).unwrap();
+        let output = String::from_utf8(audit.state.out).unwrap();
         assert!(output.contains("OPS/parent/comment:13"));
-        assert_eq!(audit.documents, 2);
+        assert_eq!(audit.state.documents, 2);
         assert_eq!(
-            audit.incomplete, 1,
+            audit.state.incomplete, 1,
             "only the item without a content type was unreadable"
         );
         assert_eq!(server.requests().len(), 2);

@@ -68,9 +68,15 @@ Token formats (prefixes, lengths, alphabets) come from each provider's public do
 | [constant_time_eq 0.6.2](https://crates.io/crates/constant_time_eq/0.6.2) | `CC0-1.0 OR MIT-0 OR Apache-2.0` | `Apache-2.0` |
 | [cpufeatures 0.2.17](https://crates.io/crates/cpufeatures/0.2.17) | `MIT OR Apache-2.0` | `MIT` |
 | [crc32fast 1.5.6](https://crates.io/crates/crc32fast/1.5.6) | `MIT OR Apache-2.0` | `MIT` |
+| [crossbeam-deque 0.8.8](https://crates.io/crates/crossbeam-deque/0.8.8) | `MIT OR Apache-2.0` | `MIT` |
+| [crossbeam-epoch 0.9.21](https://crates.io/crates/crossbeam-epoch/0.9.21) | `MIT OR Apache-2.0` | `MIT` |
+| [crossbeam-utils 0.8.23](https://crates.io/crates/crossbeam-utils/0.8.23) | `MIT OR Apache-2.0` | `MIT` |
 | [crypto-common 0.1.7](https://crates.io/crates/crypto-common/0.1.7) | `MIT OR Apache-2.0` | `MIT` |
 | [digest 0.10.7](https://crates.io/crates/digest/0.10.7) | `MIT OR Apache-2.0` | `MIT` |
+| [either 1.19.0](https://crates.io/crates/either/1.19.0) | `MIT OR Apache-2.0` | `MIT` |
 | [equivalent 1.0.3](https://crates.io/crates/equivalent/1.0.3) | `Apache-2.0 OR MIT` | `MIT` |
+| [fallible-iterator 0.3.0](https://crates.io/crates/fallible-iterator/0.3.0) | `MIT/Apache-2.0` | `MIT` |
+| [fallible-streaming-iterator 0.1.9](https://crates.io/crates/fallible-streaming-iterator/0.1.9) | `MIT/Apache-2.0` | `MIT` |
 | [filetime 0.2.30](https://crates.io/crates/filetime/0.2.30) | `MIT/Apache-2.0` | `MIT` |
 | [find-msvc-tools 0.1.16](https://crates.io/crates/find-msvc-tools/0.1.16) | `MIT OR Apache-2.0` | `MIT` |
 | [flate2 1.1.11](https://crates.io/crates/flate2/1.1.11) | `MIT OR Apache-2.0` | `MIT` |
@@ -88,6 +94,7 @@ Token formats (prefixes, lengths, alphabets) come from each provider's public do
 | [itoa 1.0.19](https://crates.io/crates/itoa/1.0.19) | `MIT OR Apache-2.0` | `MIT` |
 | [js-sys 0.3.107](https://crates.io/crates/js-sys/0.3.107) | `MIT OR Apache-2.0` | `MIT` |
 | [libc 0.2.191](https://crates.io/crates/libc/0.2.191) | `MIT OR Apache-2.0` | `MIT` |
+| [libsqlite3-sys 0.39.1](https://crates.io/crates/libsqlite3-sys/0.39.1) | `MIT` | `MIT` |
 | [log 0.4.35](https://crates.io/crates/log/0.4.35) | `MIT OR Apache-2.0` | `MIT` |
 | [memchr 2.8.3](https://crates.io/crates/memchr/2.8.3) | `Unlicense OR MIT` | `MIT` |
 | [miniz_oxide 0.9.1](https://crates.io/crates/miniz_oxide/0.9.1) | `MIT OR Zlib OR Apache-2.0` | `MIT` |
@@ -95,13 +102,17 @@ Token formats (prefixes, lengths, alphabets) come from each provider's public do
 | [once_cell 1.21.4](https://crates.io/crates/once_cell/1.21.4) | `MIT OR Apache-2.0` | `MIT` |
 | [once_cell_polyfill 1.70.2](https://crates.io/crates/once_cell_polyfill/1.70.2) | `MIT OR Apache-2.0` | `MIT` |
 | [percent-encoding 2.3.2](https://crates.io/crates/percent-encoding/2.3.2) | `MIT OR Apache-2.0` | `MIT` |
+| [pkg-config 0.3.34](https://crates.io/crates/pkg-config/0.3.34) | `MIT OR Apache-2.0` | `MIT` |
 | [proc-macro2 1.0.107](https://crates.io/crates/proc-macro2/1.0.107) | `MIT OR Apache-2.0` | `MIT` |
 | [quote 1.0.47](https://crates.io/crates/quote/1.0.47) | `MIT OR Apache-2.0` | `MIT` |
 | [r-efi 6.0.0](https://crates.io/crates/r-efi/6.0.0) | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | `MIT` |
+| [rayon 1.12.0](https://crates.io/crates/rayon/1.12.0) | `MIT OR Apache-2.0` | `MIT` |
+| [rayon-core 1.13.0](https://crates.io/crates/rayon-core/1.13.0) | `MIT OR Apache-2.0` | `MIT` |
 | [regex 1.13.2](https://crates.io/crates/regex/1.13.2) | `MIT OR Apache-2.0` | `MIT` |
 | [regex-automata 0.4.19](https://crates.io/crates/regex-automata/0.4.19) | `MIT OR Apache-2.0` | `MIT` |
 | [regex-syntax 0.8.12](https://crates.io/crates/regex-syntax/0.8.12) | `MIT OR Apache-2.0` | `MIT` |
 | [ring 0.17.14](https://crates.io/crates/ring/0.17.14) | `Apache-2.0 AND ISC` | `Apache-2.0 AND ISC` |
+| [rusqlite 0.41.1](https://crates.io/crates/rusqlite/0.41.1) | `MIT` | `MIT` |
 | [rustls 0.23.46](https://crates.io/crates/rustls/0.23.46) | `Apache-2.0 OR ISC OR MIT` | `MIT` |
 | [rustls-pki-types 1.16.0](https://crates.io/crates/rustls-pki-types/1.16.0) | `MIT OR Apache-2.0` | `MIT` |
 | [rustls-webpki 0.103.17](https://crates.io/crates/rustls-webpki/0.103.17) | `ISC` | `ISC` |
@@ -115,6 +126,7 @@ Token formats (prefixes, lengths, alphabets) come from each provider's public do
 | [sha2 0.10.9](https://crates.io/crates/sha2/0.10.9) | `MIT OR Apache-2.0` | `MIT` |
 | [shlex 2.0.1](https://crates.io/crates/shlex/2.0.1) | `MIT OR Apache-2.0` | `MIT` |
 | [simd-adler32 0.3.10](https://crates.io/crates/simd-adler32/0.3.10) | `MIT` | `MIT` |
+| [smallvec 1.16.6](https://crates.io/crates/smallvec/1.16.6) | `MIT OR Apache-2.0` | `MIT` |
 | [strsim 0.11.1](https://crates.io/crates/strsim/0.11.1) | `MIT` | `MIT` |
 | [subtle 2.6.1](https://crates.io/crates/subtle/2.6.1) | `BSD-3-Clause` | `BSD-3-Clause` |
 | [syn 2.0.119](https://crates.io/crates/syn/2.0.119) | `MIT OR Apache-2.0` | `MIT` |
@@ -132,6 +144,7 @@ Token formats (prefixes, lengths, alphabets) come from each provider's public do
 | [ureq-proto 0.7.1](https://crates.io/crates/ureq-proto/0.7.1) | `MIT OR Apache-2.0` | `MIT` |
 | [utf8-zero 0.8.1](https://crates.io/crates/utf8-zero/0.8.1) | `MIT OR Apache-2.0` | `MIT` |
 | [utf8parse 0.2.2](https://crates.io/crates/utf8parse/0.2.2) | `Apache-2.0 OR MIT` | `MIT` |
+| [vcpkg 0.2.15](https://crates.io/crates/vcpkg/0.2.15) | `MIT/Apache-2.0` | `MIT` |
 | [version_check 0.9.5](https://crates.io/crates/version_check/0.9.5) | `MIT/Apache-2.0` | `MIT` |
 | [walkdir 2.5.1](https://crates.io/crates/walkdir/2.5.1) | `Unlicense/MIT` | `MIT` |
 | [wasi 0.11.1+wasi-snapshot-preview1](https://crates.io/crates/wasi/0.11.1+wasi-snapshot-preview1) | `Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT` | `MIT` |

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 
-use anyhow::Result;
 use crate::FindingMetadata;
+use anyhow::Result;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -61,21 +61,33 @@ impl Writer {
             return Ok(false);
         }
 
-        let fingerprint = location_fingerprint(
-            rule_id, location.path, None, location.line, location.column,
-        )?;
+        let fingerprint =
+            location_fingerprint(rule_id, location.path, None, location.line, location.column)?;
         self.rules
             .entry(rule_id.to_owned())
             .or_insert_with(|| description.to_owned());
-        let mut properties = json!({ "commit": location.commit });
+        // The identity a JSON Lines finding has: byte column and archive entry included. The
+        // location fingerprint above must stay as it is, so code scanning alerts keep their identity.
+        let position = location_fingerprint(
+            rule_id,
+            location.path,
+            metadata.archive_entry.as_deref(),
+            location.line,
+            metadata.byte_column,
+        )?;
+        let mut properties = json!({ "commit": location.commit, "position": position });
         if let Some(encoding) = metadata.encoding.as_deref() {
             properties["encoding"] = json!(encoding);
         }
         if let Some(archive_entry) = metadata.archive_entry.as_deref() {
             properties["archive_entry"] = json!(archive_entry);
         }
+        if let Some(identity) = metadata.identity.as_deref() {
+            properties["identity"] = json!(identity);
+        }
         if let Some(verification) = &metadata.verification {
-            properties["verification"] = json!({ "status": verification.status, "source": verification.source });
+            properties["verification"] =
+                json!({ "status": verification.status, "source": verification.source });
         }
         // Commit metadata is not a file: name the commit and field, and keep the line in properties.
         let sarif_location = match metadata.field.as_deref() {
@@ -201,7 +213,12 @@ mod tests {
             .add(
                 "private-key",
                 "Private key",
-                FindingLocation { path: "a b/key#1.pem", line: 3, column: 2, commit: Some("abc123") },
+                FindingLocation {
+                    path: "a b/key#1.pem",
+                    line: 3,
+                    column: 2,
+                    commit: Some("abc123"),
+                },
                 &crate::FindingMetadata::default(),
             )
             .unwrap();
@@ -233,7 +250,12 @@ mod tests {
             .add(
                 "private-key",
                 "Private key",
-                FindingLocation { path: "a b/key#1.pem", line: 3, column: 2, commit: Some("different-commit") },
+                FindingLocation {
+                    path: "a b/key#1.pem",
+                    line: 3,
+                    column: 2,
+                    commit: Some("different-commit"),
+                },
                 &crate::FindingMetadata::default(),
             )
             .unwrap();
@@ -246,7 +268,10 @@ mod tests {
     #[test]
     fn location_fingerprint_keeps_path_only_value_and_separates_entries() {
         let pinned = "sha256:dc0da2418d4aac0c7fc77c288fe228643fb1195877b53350676da804211173b9";
-        assert_eq!(location_fingerprint("rule", "a.txt", None, 3, 4).unwrap(), pinned);
+        assert_eq!(
+            location_fingerprint("rule", "a.txt", None, 3, 4).unwrap(),
+            pinned
+        );
 
         let plain = location_fingerprint("rule", "a", None, 3, 4).unwrap();
         let entry = location_fingerprint("rule", "a", Some("b"), 3, 4).unwrap();
@@ -261,13 +286,24 @@ mod tests {
     fn metadata_findings_use_a_logical_location_instead_of_an_artifact() {
         let commit = "0123456789abcdef0123456789abcdef01234567";
         let path = format!("{commit}:message");
-        let metadata = crate::FindingMetadata { field: Some("message".to_owned()), ..Default::default() };
+        let metadata = crate::FindingMetadata {
+            field: Some("message".to_owned()),
+            ..Default::default()
+        };
         let mut writer = Writer::default();
-        writer.add(
-            "rule", "Rule",
-            FindingLocation { path: &path, line: 3, column: 5, commit: Some(commit) },
-            &metadata,
-        ).expect("add finding");
+        writer
+            .add(
+                "rule",
+                "Rule",
+                FindingLocation {
+                    path: &path,
+                    line: 3,
+                    column: 5,
+                    commit: Some(commit),
+                },
+                &metadata,
+            )
+            .expect("add finding");
         let mut output = Vec::new();
         writer.write(&mut output, true).expect("write SARIF");
         let document: Value = serde_json::from_slice(&output).expect("parse SARIF");
@@ -291,11 +327,19 @@ mod tests {
             ..Default::default()
         };
         let mut writer = Writer::default();
-        writer.add(
-            "rule", "Rule",
-            FindingLocation { path: "input", line: 1, column: 1, commit: None },
-            &metadata,
-        ).expect("add finding");
+        writer
+            .add(
+                "rule",
+                "Rule",
+                FindingLocation {
+                    path: "input",
+                    line: 1,
+                    column: 1,
+                    commit: None,
+                },
+                &metadata,
+            )
+            .expect("add finding");
         let mut output = Vec::new();
         writer.write(&mut output, true).expect("write SARIF");
         let document: Value = serde_json::from_slice(&output).expect("parse SARIF");
@@ -307,12 +351,36 @@ mod tests {
     #[test]
     fn reaching_result_limit_marks_invocation_incomplete_and_keeps_prior_results() {
         let mut writer = Writer::with_limit(1);
-        assert!(writer.add("rule", "Rule",
-            FindingLocation { path: "a.txt", line: 1, column: 1, commit: None },
-            &crate::FindingMetadata::default()).unwrap());
-        assert!(!writer.add("rule", "Rule",
-            FindingLocation { path: "b.txt", line: 1, column: 1, commit: None },
-            &crate::FindingMetadata::default()).unwrap());
+        assert!(
+            writer
+                .add(
+                    "rule",
+                    "Rule",
+                    FindingLocation {
+                        path: "a.txt",
+                        line: 1,
+                        column: 1,
+                        commit: None
+                    },
+                    &crate::FindingMetadata::default()
+                )
+                .unwrap()
+        );
+        assert!(
+            !writer
+                .add(
+                    "rule",
+                    "Rule",
+                    FindingLocation {
+                        path: "b.txt",
+                        line: 1,
+                        column: 1,
+                        commit: None
+                    },
+                    &crate::FindingMetadata::default()
+                )
+                .unwrap()
+        );
         assert!(writer.is_truncated());
         let mut output = Vec::new();
         writer.write(&mut output, false).unwrap();

@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
 
-const MARKER: &str = "# basset-hook: installed by `basset install-hook`; delete this file to uninstall";
+const MARKER: &str =
+    "# basset-hook: installed by `basset install-hook`; delete this file to uninstall";
 
 fn quote(path: &str) -> String {
     format!("'{}'", path.replace('\'', "'\\''"))
@@ -27,7 +28,11 @@ fn hooks_dir(repo: &Path) -> Result<PathBuf> {
         .args(["rev-parse", "--path-format=absolute", "--git-path", "hooks"])
         .output()
         .context("starting Git")?;
-    ensure!(output.status.success(), "{} is not a Git repository", repo.display());
+    ensure!(
+        output.status.success(),
+        "{} is not a Git repository",
+        repo.display()
+    );
     let path = String::from_utf8(output.stdout).context("hooks path is not UTF-8")?;
     Ok(PathBuf::from(path.trim_end_matches('\n')))
 }
@@ -46,14 +51,18 @@ pub fn install(repo: &Path) -> Result<PathBuf> {
         Err(error) => return Err(error).context("reading the existing pre-commit hook"),
     }
     let binary = std::env::current_exe().context("finding the basset binary")?;
-    let binary = binary.to_str().filter(|path| !path.contains('\n')).context("binary path cannot be written into a hook")?;
+    let binary = binary
+        .to_str()
+        .filter(|path| !path.contains('\n'))
+        .context("binary path cannot be written into a hook")?;
     fs::create_dir_all(&directory).context("creating the hooks directory")?;
     let temporary = directory.join("pre-commit.basset-tmp");
     fs::write(&temporary, script(binary)).context("writing the hook")?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&temporary, fs::Permissions::from_mode(0o755)).context("making the hook executable")?;
+        fs::set_permissions(&temporary, fs::Permissions::from_mode(0o755))
+            .context("making the hook executable")?;
     }
     fs::rename(&temporary, &hook).context("installing the hook")?;
     Ok(hook)

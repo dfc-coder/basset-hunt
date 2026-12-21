@@ -152,7 +152,7 @@ basset rules --confidence high
 basset rules --list
 ```
 
-Inline comments such as `gitleaks:allow` and `secrets-scanner:allow` never suppress Basset findings in any scan mode. Treat scanned content as untrusted; use the trusted inventory and the normal results filters for triage.
+Inline comments such as `gitleaks:allow` and `secrets-scanner:allow` never suppress Basset findings in any scan mode. The only marker Basset honors is `basset:ignore`, and only when the operator passes `--inline-ignore` (see below). Treat scanned content as untrusted; use the trusted inventory and the normal results filters for triage.
 
 ### Adding custom detection rules
 
@@ -212,7 +212,7 @@ basset git ./service --verify --results=verified # report only credentials that 
 basset git-range ./service --base origin/main --head HEAD --verify --format sarif
 ```
 
-Each finding then carries `"verification": {"status": "active|inactive|error|unsupported", "source": "live|inventory"}`; SARIF keeps it under `properties.verification`. A live-`active` credential gets `status: "verified"` even if the owner inventory does not know it, and `--results=verified` (or `--only-verified`) keeps findings verified by the inventory or by live verification. It no longer needs `--inventory` when `--verify` is set. Without `--verify`, output is unchanged.
+Each finding then carries `"verification": {"status": "active|inactive|error|unsupported", "source": "live|inventory"}`; SARIF keeps it under `properties.verification`. When the trusted inventory also matched the credential, SARIF carries its HMAC fingerprint under `properties.identity`, the value JSON Lines prints as `fingerprint`; treat such a SARIF file as private as the JSON Lines output. A live-`active` credential gets `status: "verified"` even if the owner inventory does not know it, and `--results=verified` (or `--only-verified`) keeps findings verified by the inventory or by live verification. It no longer needs `--inventory` when `--verify` is set. Without `--verify`, output is unchanged.
 
 | Provider | Credentials verified | Request | Active / inactive |
 |---|---|---|---|
@@ -272,7 +272,79 @@ Matched entries are omitted and counted as `baselined` in the stderr summary. Ne
 
 Fingerprints are location-based, not value-based. Moving a finding to a different path or line makes it new; replacing a value at the exact same detector/path/line/column can still match the existing entry. Review baseline changes carefully, and regenerate it only from findings that have been explicitly accepted.
 
+`--prune-baseline` (with `--baseline FILE`) removes the entries that matched no finding in this scan, so the file stops accumulating lines that moved or were fixed. It only removes: a new finding is still reported (exit 1) and is never added, because accepting a finding stays a human decision. The file is rewritten atomically, and only after a complete scan; an incomplete or failed scan leaves it untouched (exit 2). The number removed appears as `pruned` in the JSON summary and as `basset: removed N stale baseline entries` on stderr in text and HTML. It is refused (exit 2) for `stdin`, `records`, `git-range`, `staged`, `slack`, `jira` and `confluence`, which see only part of the content and would remove every entry outside it. Prune with the same paths, rules, `--confidence` and options used to create the baseline, and without `--allowlist` or `--inline-ignore`: whatever those hide never matches the baseline, so its entries would be removed. Keep the file in version control to restore anything removed by mistake.
+
 Each raw document is capped at 8 MiB by default. Set `--max-bytes` to change it (maximum 256 MiB). Export records stream independently; raw stdin is one bounded document. Oversized documents and detector truncation mark the run incomplete. Directory scans include hidden files and inspect regular files only, skipping symlinks, `.git`, common generated/dependency directories (`.cache`, `.next`, `.nuxt`, `.turbo`, `__pycache__`, `.venv`, `build`, `coverage`, `dist`, `node_modules`, `target`, `venv`) and compiled artifacts (`.a`, `.class`, `.d`, `.dll`, `.dylib`, `.exe`, `.o`, `.pyc`, `.rlib`, `.rmeta`, `.so`). Exclusions are reported as not read; an explicitly supplied root file or directory is still scanned. `.gitignore` and `vendor` are not used as exclusion lists. Model weights are not decoded; see below for encoded content and archives. Use a stable local snapshot when scanning a concurrently changing directory.
+
+`--threads <N>` (`fs` and `audit` only) sets the worker threads for local scans. It accepts 1 to 4; `0`, larger values and non-numeric input exit 2 before any file is read. Without it Basset uses the available cores, at most 4. `--threads 1` is the sequential path, and the output does not depend on the value.
+
+### Hiding reviewed findings with an allowlist
+
+Some findings are sample data that lives in files with real code, such as the fake PostgreSQL connection URLs in a test table. `--allowlist FILE` hides exactly those, without skipping the file. It works with every scan command (`fs`, `audit`, `git`, `git-range`, `staged`, `stdin`, `records`) and exits 2 with `rules` and `fingerprint`.
+
+```toml
+[[allowlists]]
+targetRules = ["database.postgres-uri", "url.credentials"]
+paths = ['(?:^|[/\\])src[/\\]report[/\\]host\.rs$']
+regexTarget = "secret"
+regexes = ['^postgres://u:p@']
+```
+
+```bash
+basset audit . --allowlist ./basset-allowlist.toml
+```
+
+- An entry hides a finding only when **every** condition it declares matches (`paths`, `regexes`, `stopwords`); `condition = "OR"` makes any one enough. `targetRules` only narrows which rules the entry applies to, so an entry with just `targetRules` hides nothing. This is stricter than the bundled allowlist, whose default is `OR`.
+- It applies to every rule, bundled or custom, and adds to the built-in policy instead of replacing it: dependencies, lockfiles and placeholder values are still skipped, and `.env` is still scanned.
+- Paths are matched as Basset reports them (`./src/…` or absolute, depending on what you passed), so anchor with `(?:^|[/\\])` as above. `regexTarget` is `secret` (default), `match` or `line`.
+- Hidden findings are counted: the text report adds `N occurrences hidden by --allowlist` and the JSON summary on stderr adds `allowlisted`. Without the option neither appears. A hit that the built-in policy already hides is not counted.
+- `--write-baseline` cannot be combined with `--allowlist` (exit 2 before scanning): the baseline would omit what the allowlist hides.
+- Unknown keys, invalid regular expressions, an unreadable file or one over 8 MiB exit 2 before any file is read.
+- Like `--baseline`, only the path you pass is used; a file inside the scanned repository is never picked up. For pull requests from forks, restore it from the base branch before scanning, because its author could otherwise hide their own findings.
+
+### Hiding one example line with a comment
+
+`--inline-ignore` honors the text `basset:ignore` (in any comment style) on the line where a finding starts, or in a comment that starts with the marker on the line directly above it. It is off by default: without the option the marker has no effect, like `gitleaks:allow`.
+
+```rust
+const SAMPLE_DATABASE_URL: &str = "<a reviewed sample connection URL>"; // basset:ignore
+```
+
+or in a comment that starts with the marker on the line above it:
+
+```rust
+// basset:ignore
+const SAMPLE_DATABASE_URL: &str = "<a reviewed sample connection URL>";
+```
+
+- Only the finding on that line (or on the line below a comment that starts with the marker) is hidden. A marker at the end of a code line, such as `#define X ... // basset:ignore`, hides that line only, never the next one. The same holds for a closed block comment followed by code, such as `/* basset:ignore */ x = 1;`.
+- Hidden findings are counted: the text report adds `N occurrences hidden by inline ignore` and the JSON summary on stderr adds `inline_ignored`. Neither appears without the option.
+- It works with the local and remote scan commands and is refused (exit 2) with `git-range`, the pull-request gate, because the author of a change controls the marker. Do not enable it in automated gates that scan content you do not control.
+
+### Project defaults with `--config`
+
+`--config FILE` reads the options a project repeats on every scan from one TOML file. Only that file is read: Basset never looks for a configuration inside the scanned content, so a repository cannot choose its own policy. In CI, pass a file from a trusted location, not one the pull request can edit.
+
+```toml
+# basset.toml
+allowlist = "allow.toml"        # same format as --allowlist
+baseline = "baseline.json"
+rules = "rules.toml"
+confidence = "medium"           # low | medium | high
+threads = 4                     # fs and audit only, 1 to 4
+max-bytes = 8388608
+inline-ignore = false
+
+[[allowlists]]                  # entries in the --allowlist format, added to `allowlist`
+targetRules = ["github.pat"]
+regexes = ['^ghp_example$']
+```
+
+- Every key is optional and unknown keys are rejected. The file is at most 1 MiB. A bad file exits 2 before any input is read.
+- Relative paths resolve against the directory of the config file, not the current directory.
+- An option given on the command line replaces the file's value. `--write-baseline` ignores the file's `baseline`.
+- It applies to the scan commands. `rules`, `fingerprint`, `view`, `serve` and `install-hook` reject `--config`, and `audit` rejects a `baseline` in it like it rejects `--baseline`.
+- What the file hides is counted like `--allowlist` and `--inline-ignore`. `inline-ignore = true` in the file makes `git-range` exit 2, the same as the flag.
 
 ### Migrating baselines to the own catalog
 
@@ -429,6 +501,8 @@ For a private repository, set `BASSET_GIT_TOKEN` in the calling process environm
 
 Basset makes a temporary bare clone and scans its branches and tags with the same detector as `basset git`. It does not fetch submodules or pull/merge request refs that are not reachable from those branches or tags. Findings name the HTTPS URL and repository-relative file rather than the temporary directory. The clone uses your temporary storage (there is no disk size cap) and is removed when the scan completes or fails. A rejected clone, partial scan or expired clone timeout is not clean: it exits 2. The default timeout is 600 seconds.
 
+`--max-clone-bytes BYTES` stops a clone whose temporary directory grows past that many bytes (apparent size of its regular files, links not followed). The directory is measured about every 200 ms and once more when the clone ends, so the clone can overshoot between measurements and the limit is **not** a disk quota. If the size cannot be measured, the clone is stopped too. Either way the child is killed, the temporary directory is removed and the command exits 2 with no results, which is not a clean scan.
+
 ### Local container images
 
 ```bash
@@ -441,6 +515,22 @@ basset image my-app:latest --engine podman --max-image-bytes 8589934592
 The scan reads the manifest, configuration (including environment variables and build history), and each layer. Files deleted by a later layer can still appear in an earlier one, reported as `layer!path`. Nothing is extracted to disk; directories, links and devices are not read.
 
 Basset buffers one layer file at a time, up to `--max-bytes` (8 MiB by default), in addition to its normal archive and decode buffers. The expanded image has a separate `--max-image-bytes` cap (4 GiB by default) and a cap of 200,000 entries. An oversized file, a limit reached, or a partial export makes the scan `INCOMPLETE` (exit 2) without discarding earlier findings.
+
+### Staying inside the scanned folder
+
+`fs` and the disk part of `audit` open each file from the scanned folder, one path component at a time, without following links. If a folder is replaced by a link after the file list was built, or the file that opens is not the one that was listed (or is not a regular file), Basset does not read it: it reports `file left the scan root or changed before it was read`, marks the coverage INCOMPLETE, keeps the other results and exits 2. On Linux and macOS this uses `openat` with `O_NOFOLLOW` and compares the device and inode. On Windows each component is checked for a link or reparse point before and after opening, which is a narrower guarantee against a concurrent swap. Links that were already there are not followed and are counted as `symbolic link` under "Not read", as before.
+
+### Limiting scan time with `--scan-timeout`
+
+`--scan-timeout SECONDS` (1 to 31536000) sets one clock for the whole scan, from just before the first input is read to the end of the processing. It is not restarted per file or per child. It works with `fs`, `audit`, `staged`, `git`, `git-range`, `git-url` and `image`; with `stdin`, `records`, `s3`, `slack`, `jira`, `confluence`, `--verify` or any other command it exits 2 before doing anything, because those calls are not supervised.
+
+When the clock runs out, Basset stops the Git or container-engine process it started (and its children), keeps the findings already reported, finishes the report as INCOMPLETE and exits 2; an incomplete scan is never shown as clean, and a baseline is not written or pruned from it. For `git-url`, `--clone-timeout` still limits the clone and the shorter of the two applies during it.
+
+While `--scan-timeout` is set, Basset handles Ctrl-C itself: it stops the child process, finishes the report as incomplete and exits 2. The limit is cooperative: it is checked between files, documents and archive entries and while waiting for a child, so one very large file or one blocked operating-system call can overshoot it. Pair it with `--max-bytes` and `--max-image-bytes` to bound the work of one input.
+
+### Environment of Git and container engines
+
+`git`, `audit`, `staged`, `git-range`, `image` and the Git clone start their child process with an empty environment plus a short list, so the HMAC key, cloud or connector tokens and any other credential in your shell never reach it. (`BASSET_GIT_TOKEN` is used only to build the clone's URL-scoped authorization header; the variable itself is not passed.) Kept: `PATH`, `HOME`, `USERPROFILE`, `SYSTEMROOT`, `WINDIR`, `TEMP`, `TMP`, `TMPDIR`, `LANG`; for local Git also `XDG_CONFIG_HOME`, `PROGRAMDATA` and `GIT_INDEX_FILE` (a pre-commit hook run by `git commit -a` depends on it); for Docker `DOCKER_CONFIG`, `XDG_CONFIG_HOME`, `XDG_RUNTIME_DIR`, `APPDATA`, `LOCALAPPDATA`, `PROGRAMDATA`, `PROGRAMFILES`; for Podman `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`, `USER`, `LOGNAME`, `CONTAINERS_CONF`, `CONTAINERS_STORAGE_CONF`. The HTTPS clone keeps only `PATH`, `SYSTEMROOT`, `WINDIR`, `TEMP`, `TMP` and `TMPDIR`. Other Git variables such as `GIT_DIR`, `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM` are not inherited. If an engine needs another variable, set it in its own configuration file.
 
 ## CI and containers
 
@@ -483,6 +573,30 @@ basset view basset.sarif
 ```
 
 The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 results. Its `Complete`, `Incomplete` or `Unknown` label describes the scan status recorded in the report; the viewer exits 0 when you close it, which does not mean the scan was clean. `Not verified` means no credential check was recorded, not that a credential is inactive. A push without a base/head range produces JSONL instead and does not create this artifact.
+
+### Track findings as incidents
+
+`basset incident --db FILE` keeps a local SQLite list of findings with a status, notes and a change history. `--db` is required and never searched for; the file is created owner-readable only on Unix. It makes no network request and runs no scan.
+
+```bash
+basset git-range . --base "$BASE" --head "$HEAD" --format sarif > basset.sarif
+basset incident --db incidents.db import basset.sarif --detected-at 1795600000   # created N, known M, skipped K
+basset incident --db incidents.db list [--status open|in_progress|resolved]
+basset incident --db incidents.db show 1
+basset incident --db incidents.db update 1 --status in_progress --notes "rotating"
+```
+
+`import` reads one of two formats: the SARIF report that `git-range --format sarif` writes (the one `basset view` reads), or JSON Lines from `--format jsonl` on `git`, `git-range`, `fs` and the other scan commands, for example `basset git . --format jsonl --inventory inventory.json > basset.jsonl`. HTML and text reports cannot be imported, and `basset audit`, which prints text only, has nothing to import. Importing the same report again never duplicates an incident or changes its status or notes.
+
+Each incident keeps its origin: the repository or source the scan read, such as a repository path or `filesystem`. SARIF carries it as its source root and JSON Lines as `location.source`; a SARIF report without a source root has none. An incident is identified by its rule, origin, path, line and column (the position data the baseline already uses), so the same file and position in two repositories stay separate incidents, and the same finding arrives as one incident from either format. SARIF results without a location fingerprint are skipped and counted. SARIF carries the same position as `properties.position` (JSON Lines counts the column in bytes and SARIF's own region in UTF-16 units, and the location fingerprint leaves out the archive entry), so a finding is one incident in either format. A SARIF report written by an earlier version has only the location fingerprint, which names the same incident except for text before the match that is not ASCII, or a match inside an archive. `list` and `show` print the origin.
+
+When a trusted inventory matched the credential (`--inventory`, with `BASSET_HMAC_KEY`), the finding carries the inventory's HMAC fingerprint (`fingerprint` in JSON Lines, `properties.identity` in SARIF) and the incident keeps it as its `identity`, so the same finding is one incident from either format; `show` then lists the other places where the same credential was found. That is the fingerprint Basset already prints and the inventory already holds, not a new one, and no other value derived from the credential is stored. Without an inventory match the identity stays empty, since nothing else can establish whose credential it is. A credential that is later matched to the inventory is recorded as a new incident rather than guessed to be an earlier one.
+
+Dates are Unix seconds and come in two kinds. `first_imported` and `last_imported` are when you ran `import`. `first_detected` and `last_detected` are when the scan ran, which a report does not record, so you give it with `--detected-at` (it cannot be in the future); without it no detection date is kept. A later import only widens the detection dates, so importing an older report never moves them. A database made by an earlier version is upgraded the first time a command opens it, keeping its rows and history.
+
+A report that no longer lists an incident never resolves it, complete or not: a scan may cover only part of the origin, and an incomplete one proves nothing. Resolve it yourself with `update --status resolved`; every status change is kept in the history, which `show` prints. A resolved incident also stays resolved when a later report lists it again, because a history scan finds old exposures for as long as their commits exist. The sighting moves `last_detected`; to reopen it, run `update --status open`.
+
+An empty `--notes` clears the field. Findings are no longer assigned to owners: `--owner` is gone, and an owner stored by an earlier version stays in the database and in `show`. No credential value is stored: reports have none, and notes and imported text are rejected if Basset's detector finds a credential in them. That check covers the bundled rules only, so do not paste secrets into notes.
 
 ## Benchmark
 
