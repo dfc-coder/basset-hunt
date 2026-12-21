@@ -580,7 +580,7 @@ The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 resu
 
 ```bash
 basset git-range . --base "$BASE" --head "$HEAD" --format sarif > basset.sarif
-basset incident --db incidents.db import basset.sarif --detected-at 1795600000   # created N, known M, skipped K
+basset incident --db incidents.db import basset.sarif --detected-at 1795600000   # created N, known M, reopened R, skipped K
 basset incident --db incidents.db list [--status open|in_progress|resolved]
 basset incident --db incidents.db show 1
 basset incident --db incidents.db update 1 --status in_progress --notes "rotating"
@@ -591,6 +591,8 @@ basset incident --db incidents.db update 1 --status in_progress --notes "rotatin
 When a trusted inventory matched the credential (`--inventory`, with `BASSET_HMAC_KEY`), the finding carries the inventory's HMAC fingerprint and the incident keeps it as its `identity`; `show` then lists the other places where the same credential was found. That is the fingerprint Basset already prints and the inventory already holds, not a new one, and no other value derived from the credential is stored. Without an inventory match the identity stays empty, since nothing else can establish whose credential it is. A credential that is later matched to the inventory is recorded as a new incident rather than guessed to be an earlier one.
 
 Dates are Unix seconds and come in two kinds. `first_imported` and `last_imported` are when you ran `import`. `first_detected` and `last_detected` are when the scan ran, which a report does not record, so you give it with `--detected-at` (it cannot be in the future); without it no detection date is kept. A later import only widens the detection dates, so importing an older report never moves them. A database made by an earlier version is upgraded the first time a command opens it, keeping its rows and history.
+
+A report that no longer lists an incident never resolves it, complete or not: a scan may cover only part of the origin, and an incomplete one proves nothing. Resolve it yourself with `update --status resolved`. Every status change is kept in the history, which `show` prints. An incident marked resolved is reopened (`reopened R`, with a `resolved -> open` entry) only when an imported report lists it again with a `--detected-at` later than the resolution. Without `--detected-at` the report cannot be told from an old one imported again, so the incident stays resolved.
 
 An empty `--notes` clears the field. Findings are no longer assigned to owners: `--owner` is gone, and an owner stored by an earlier version stays in the database and in `show`. No credential value is stored: reports have none, and notes and imported text are rejected if Basset's detector finds a credential in them. That check covers the bundled rules only, so do not paste secrets into notes.
 
