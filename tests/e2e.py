@@ -1053,8 +1053,8 @@ def incident_lifecycle() -> None:
 
         now = int(time.time())
         detected = now - 3600
-        assert incident("import", str(report), "--detected-at", str(detected)) == "created 1, known 0, reopened 0, skipped 0\n"
-        assert incident("import", str(report)) == "created 0, known 1, reopened 0, skipped 0\n"
+        assert incident("import", str(report), "--detected-at", str(detected)) == "created 1, known 0, skipped 0\n"
+        assert incident("import", str(report)) == "created 0, known 1, skipped 0\n"
         incident("import", str(report), "--detected-at", str(now + 3600), code=2)
         shown = incident("show", "1")
         assert f"first_detected: {detected}\n" in shown and f"last_detected: {detected}\n" in shown, shown
@@ -1096,15 +1096,15 @@ def incident_lifecycle() -> None:
             return str(root / name)
 
         identified = jsonl("identified.jsonl", "--inventory", str(inventory))
-        assert incident("import", identified) == "created 2, known 0, reopened 0, skipped 0\n"
-        assert incident("import", identified) == "created 0, known 2, reopened 0, skipped 0\n"
+        assert incident("import", identified) == "created 2, known 0, skipped 0\n"
+        assert incident("import", identified) == "created 0, known 2, skipped 0\n"
         for id_, other, name in (("2", "3", "f.env"), ("3", "2", "g.env")):
             shown = incident("show", id_)
             assert f"identity: {identity}\n" in shown and f"origin: {repo}\n" in shown, shown
             assert f"location: {name}\n" in shown and f"also at: {other} " in shown, shown
         # Without an inventory match nothing says whose credential it is, so no identity is invented.
         plain = jsonl("plain.jsonl")
-        assert incident("import", plain) == "created 2, known 0, reopened 0, skipped 0\n"
+        assert incident("import", plain) == "created 2, known 0, skipped 0\n"
         assert "identity: -\n" in incident("show", "4") and "also at" not in incident("show", "4")
         assert incident("list").count("\n") == 5
         for name in ("identified.jsonl", "plain.jsonl"):
@@ -1114,24 +1114,22 @@ def incident_lifecycle() -> None:
             incident("import", str(root / "bad.jsonl"), code=2)
         assert TOKEN.encode() not in db.read_bytes() and identity.encode() in db.read_bytes()
 
-        # Evolution: only a detection after the resolution reopens; no scan result ever resolves.
+        # Evolution: no report resolves anything, complete or not, and a later sighting of a resolved
+        # incident (a history scan keeps listing old exposures) leaves it resolved; only `update` reopens.
         document = json.loads(report.read_text())
         document["runs"][0]["results"] = []
         for complete in (False, True):
             document["runs"][0]["invocations"][0]["executionSuccessful"] = complete
             report.write_text(json.dumps(document))
-            assert incident("import", str(report), "--detected-at", str(now)) == \
-                "created 0, known 0, reopened 0, skipped 0\n"
+            assert incident("import", str(report), "--detected-at", str(now)) == "created 0, known 0, skipped 0\n"
             assert "status: in_progress\n" in incident("show", "1"), "a report without it resolved it"
         assert incident("update", "2", "--status", "resolved") == "updated\n"
-        assert incident("import", identified, "--detected-at", str(detected)).startswith("created 0, known 2, reopened 0")
-        assert incident("import", identified).startswith("created 0, known 2, reopened 0")
-        assert "status: resolved\n" in incident("show", "2"), "an old report reopened it"
-        time.sleep(1.1)
-        assert incident("import", identified, "--detected-at", str(int(time.time()))) == \
-            "created 0, known 2, reopened 1, skipped 0\n"
+        assert incident("import", identified, "--detected-at", str(now)) == "created 0, known 2, skipped 0\n"
         shown = incident("show", "2")
-        assert "status: open\n" in shown and shown.count("status") == 4 and "resolved -> open" in shown, shown
+        assert "status: resolved\n" in shown and f"last_detected: {now}\n" in shown, shown
+        assert incident("update", "2", "--status", "open") == "updated\n"
+        shown = incident("show", "2")
+        assert shown.count("status") == 4 and "resolved -> open" in shown, shown
 
         # A database written by the first version opens as is, with its owner, notes and history.
         old_db = root / "old.db"

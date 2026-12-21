@@ -3,7 +3,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, ensure};
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -305,40 +305,6 @@ fn read_findings(report_path: &Path) -> Result<(Vec<Finding>, usize)> {
     }
 }
 
-fn record_status(
-    transaction: &Transaction<'_>,
-    id: i64,
-    at: i64,
-    old: Option<&str>,
-    new: &str,
-) -> Result<()> {
-    transaction.execute(
-        "INSERT INTO history (incident_id, at, field, old, new) VALUES (?1, ?2, 'status', ?3, ?4)",
-        params![id, at, old, new],
-    )?;
-    Ok(())
-}
-
-/// Seen again after being marked resolved. A report records no scan time, so without `--detected-at`
-/// a new sighting cannot be told from an old report imported again, and the incident stays resolved.
-/// Absence from a report never resolves anything, complete or not: a scan may cover only part of
-/// the origin.
-fn detected_after_resolution(
-    transaction: &Transaction<'_>,
-    id: i64,
-    detected_at: Option<i64>,
-) -> Result<bool> {
-    let Some(detected_at) = detected_at else {
-        return Ok(false);
-    };
-    let resolved_at: Option<i64> = transaction.query_row(
-        "SELECT max(at) FROM history WHERE incident_id = ?1 AND field = 'status' AND new = 'resolved'",
-        [id],
-        |row| row.get(0),
-    )?;
-    Ok(resolved_at.is_some_and(|at| detected_at > at))
-}
-
 pub(crate) fn import(path: &Path, report_path: &Path, detected_at: Option<u64>) -> Result<()> {
     let (findings, skipped) = read_findings(report_path)?;
     let (detector, _) = Detector::from_bundled(None, Confidence::Medium)?;
@@ -353,15 +319,13 @@ pub(crate) fn import(path: &Path, report_path: &Path, detected_at: Option<u64>) 
     );
     let mut connection = database(path, true)?;
     let transaction = connection.transaction()?;
-    let (mut created, mut known, mut reopened) = (0, 0, 0);
+    let (mut created, mut known) = (0, 0);
     for finding in findings {
-        let current: Option<(i64, String)> = transaction
-            .query_row(
-                "SELECT id, status FROM incidents WHERE key = ?1",
-                [&finding.key],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?;
+        let exists: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM incidents WHERE key = ?1)",
+            [&finding.key],
+            |row| row.get(0),
+        )?;
         // A report that predates what the database already holds must not move its dates back or forward.
         transaction.execute(
             "INSERT INTO incidents (key, rule, location, line, column, commit_oid, field, origin, identity,
@@ -387,26 +351,20 @@ pub(crate) fn import(path: &Path, report_path: &Path, detected_at: Option<u64>) 
                 now
             ],
         )?;
-        let Some((id, status)) = current else {
-            record_status(
-                &transaction,
-                transaction.last_insert_rowid(),
-                now,
-                None,
-                "open",
-            )?;
-            created += 1;
+        // A resolved incident stays resolved: a history scan lists old exposures for as long as the
+        // commits exist. `last_detected` records the sighting; reopening is up to `update`.
+        if exists {
+            known += 1;
             continue;
-        };
-        known += 1;
-        if status == "resolved" && detected_after_resolution(&transaction, id, detected_at)? {
-            transaction.execute("UPDATE incidents SET status = 'open' WHERE id = ?1", [id])?;
-            record_status(&transaction, id, now, Some("resolved"), "open")?;
-            reopened += 1;
         }
+        transaction.execute(
+            "INSERT INTO history (incident_id, at, field, old, new) VALUES (?1, ?2, 'status', NULL, 'open')",
+            params![transaction.last_insert_rowid(), now],
+        )?;
+        created += 1;
     }
     transaction.commit()?;
-    println!("created {created}, known {known}, reopened {reopened}, skipped {skipped}");
+    println!("created {created}, known {known}, skipped {skipped}");
     Ok(())
 }
 
