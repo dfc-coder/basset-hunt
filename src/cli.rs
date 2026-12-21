@@ -89,6 +89,9 @@ struct Cli {
 enum IncidentAction {
     Import {
         report: PathBuf,
+        /// When the scan ran, in Unix seconds. Reports do not record it; without it no detection date is kept.
+        #[arg(long, value_name = "UNIX_SECONDS")]
+        detected_at: Option<u64>,
     },
     List {
         #[arg(long)]

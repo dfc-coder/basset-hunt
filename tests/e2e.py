@@ -1051,8 +1051,18 @@ def incident_lifecycle() -> None:
             assert TOKEN not in run.stdout + run.stderr, args
             return run.stdout
 
-        assert incident("import", str(report)) == "created 1, known 0, skipped 0\n"
+        now = int(time.time())
+        detected = now - 3600
+        assert incident("import", str(report), "--detected-at", str(detected)) == "created 1, known 0, skipped 0\n"
         assert incident("import", str(report)) == "created 0, known 1, skipped 0\n"
+        incident("import", str(report), "--detected-at", str(now + 3600), code=2)
+        shown = incident("show", "1")
+        assert f"first_detected: {detected}\n" in shown and f"last_detected: {detected}\n" in shown, shown
+        imported = int(re.search(r"first_imported: (\d+)", shown).group(1))
+        assert imported >= now, "the import date is the import time, not the detection time"
+        incident("import", str(report), "--detected-at", str(detected - 600))
+        shown = incident("show", "1")
+        assert f"first_detected: {detected - 600}\n" in shown and f"last_detected: {detected}\n" in shown, shown
         assert incident("list").count("\n") == 1 and "  open  " in incident("list")
         assert incident("update", "1", "--status", "in_progress") == "updated\n"
         assert incident("update", "1", "--status", "in_progress") == "no changes\n"
@@ -1070,6 +1080,29 @@ def incident_lifecycle() -> None:
         incident("show", "99", code=2)
         assert incident("list", "--status", "resolved") == ""
         assert TOKEN.encode() not in db.read_bytes()
+
+        # A database written by the first version opens as is, with its owner, notes and history.
+        old_db = root / "old.db"
+        old = sqlite3.connect(old_db)
+        old.executescript(
+            "CREATE TABLE incidents (id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, rule TEXT NOT NULL,"
+            " location TEXT NOT NULL, line INTEGER, column INTEGER, commit_oid TEXT, field TEXT,"
+            " status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),"
+            " owner TEXT, notes TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL);"
+            "CREATE TABLE history (id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL REFERENCES incidents(id),"
+            " at INTEGER NOT NULL, field TEXT NOT NULL, old TEXT, new TEXT);"
+            "INSERT INTO incidents (key, rule, location, line, owner, notes, first_seen, last_seen)"
+            " VALUES ('sha256:" + "a" * 64 + "', 'github.pat', 'f.env', 1, 'bob', 'rotating', 100, 200);"
+            "INSERT INTO history (incident_id, at, field, old, new) VALUES (1, 100, 'owner', NULL, 'bob');"
+            "PRAGMA user_version = 1;"
+        )
+        old.commit()
+        old.close()
+        migrated = subprocess.run([BIN, "incident", "--db", str(old_db), "show", "1"],
+                                  text=True, capture_output=True, env=ENV).stdout
+        for kept in ("owner: bob", "notes: rotating", "first_imported: 100", "last_imported: 200",
+                     "first_detected: -", "100 owner  -> bob"):
+            assert kept in migrated, (kept, migrated)
         scan_only = subprocess.run([BIN, "incident", "--db", str(db), "--baseline", "x", "list"],
                                    text=True, capture_output=True, env=ENV)
         assert scan_only.returncode == 2 and "scan-only options" in scan_only.stderr, scan_only.stderr

@@ -580,13 +580,15 @@ The viewer accepts one local Basset SARIF 2.1.0 run, up to 16 MiB and 1,000 resu
 
 ```bash
 basset git-range . --base "$BASE" --head "$HEAD" --format sarif > basset.sarif
-basset incident --db incidents.db import basset.sarif          # created N, known M, skipped K
+basset incident --db incidents.db import basset.sarif --detected-at 1795600000   # created N, known M, skipped K
 basset incident --db incidents.db list [--status open|in_progress|resolved]
 basset incident --db incidents.db show 1
 basset incident --db incidents.db update 1 --status in_progress --notes "rotating"
 ```
 
-`import` takes the same SARIF report as `basset view` (today only `git-range` writes one) and identifies each result by its location fingerprint, so importing a report again never duplicates an incident or changes its status, owner or notes. Results without a fingerprint are skipped and counted. An empty `--notes` clears the field. Findings are no longer assigned to owners: `--owner` is gone, and an owner stored by an earlier version stays in the database and in `show`. No credential value is stored: the report has none, and notes and imported text are rejected if Basset's detector finds a credential in them. That check covers the bundled rules only, so do not paste secrets into notes.
+`import` takes the same SARIF report as `basset view` (today only `git-range` writes one) and identifies each result by its location fingerprint, so importing a report again never duplicates an incident or changes its status, owner or notes. Results without a fingerprint are skipped and counted. Dates are Unix seconds and come in two kinds. `first_imported` and `last_imported` are when you ran `import`. `first_detected` and `last_detected` are when the scan ran, which a report does not record, so you give it with `--detected-at` (it cannot be in the future); without it no detection date is kept. A later import only widens the detection dates, so importing an older report never moves them. A database made by an earlier version is upgraded the first time a command opens it, keeping its rows and history.
+
+An empty `--notes` clears the field. Findings are no longer assigned to owners: `--owner` is gone, and an owner stored by an earlier version stays in the database and in `show`. No credential value is stored: the report has none, and notes and imported text are rejected if Basset's detector finds a credential in them. That check covers the bundled rules only, so do not paste secrets into notes.
 
 ## Benchmark
 

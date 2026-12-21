@@ -2,7 +2,8 @@ use std::fs::{self, OpenOptions};
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
 
 use crate::detect::{Confidence, Detector};
@@ -21,6 +22,54 @@ fn check_status(status: &str) -> Result<()> {
         matches!(status, "open" | "in_progress" | "resolved"),
         "invalid incident status"
     );
+    Ok(())
+}
+
+const SCHEMA_VERSION: i64 = 2;
+
+/// Brings the database up to `SCHEMA_VERSION`, keeping every row and history entry.
+fn migrate(connection: &mut Connection) -> Result<()> {
+    // Immediate, and the version read again inside it, so two processes cannot both migrate.
+    let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version: i64 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if version < 1 {
+        transaction.execute_batch(
+            "CREATE TABLE incidents (
+                id INTEGER PRIMARY KEY,
+                key TEXT UNIQUE NOT NULL,
+                rule TEXT NOT NULL,
+                location TEXT NOT NULL,
+                line INTEGER,
+                column INTEGER,
+                commit_oid TEXT,
+                field TEXT,
+                status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),
+                owner TEXT,
+                notes TEXT,
+                first_seen INTEGER NOT NULL,
+                last_seen INTEGER NOT NULL
+            );
+            CREATE TABLE history (
+                id INTEGER PRIMARY KEY,
+                incident_id INTEGER NOT NULL REFERENCES incidents(id),
+                at INTEGER NOT NULL,
+                field TEXT NOT NULL,
+                old TEXT,
+                new TEXT
+            );",
+        )?;
+    }
+    if version < 2 {
+        // Import times are renamed so they cannot be mistaken for the new detection times.
+        transaction.execute_batch(
+            "ALTER TABLE incidents RENAME COLUMN first_seen TO first_imported;
+             ALTER TABLE incidents RENAME COLUMN last_seen TO last_imported;
+             ALTER TABLE incidents ADD COLUMN first_detected INTEGER;
+             ALTER TABLE incidents ADD COLUMN last_detected INTEGER;",
+        )?;
+    }
+    transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+    transaction.commit()?;
     Ok(())
 }
 
@@ -49,41 +98,18 @@ fn database(path: &Path, create: bool) -> Result<Connection> {
             return Err(error).with_context(|| format!("cannot inspect database {path:?}"));
         }
     }
-    let connection =
+    let mut connection =
         Connection::open(path).with_context(|| format!("cannot open database {path:?}"))?;
     connection.busy_timeout(std::time::Duration::from_secs(5))?;
     connection.pragma_update(None, "foreign_keys", "ON")?;
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     ensure!(
-        version <= 1,
+        version <= SCHEMA_VERSION,
         "database schema version {version} is newer than supported"
     );
-    connection.execute_batch(
-        "CREATE TABLE IF NOT EXISTS incidents (
-            id INTEGER PRIMARY KEY,
-            key TEXT UNIQUE NOT NULL,
-            rule TEXT NOT NULL,
-            location TEXT NOT NULL,
-            line INTEGER,
-            column INTEGER,
-            commit_oid TEXT,
-            field TEXT,
-            status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),
-            owner TEXT,
-            notes TEXT,
-            first_seen INTEGER NOT NULL,
-            last_seen INTEGER NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS history (
-            id INTEGER PRIMARY KEY,
-            incident_id INTEGER NOT NULL REFERENCES incidents(id),
-            at INTEGER NOT NULL,
-            field TEXT NOT NULL,
-            old TEXT,
-            new TEXT
-        );
-        PRAGMA user_version = 1;",
-    )?;
+    if version < SCHEMA_VERSION {
+        migrate(&mut connection)?;
+    }
     Ok(connection)
 }
 
@@ -112,12 +138,20 @@ fn location(result: &Value) -> String {
         .to_owned()
 }
 
-pub(crate) fn import(path: &Path, report_path: &Path) -> Result<()> {
+pub(crate) fn import(path: &Path, report_path: &Path, detected_at: Option<u64>) -> Result<()> {
     let report = view::read_report(report_path)?;
     let (detector, _) = Detector::from_bundled(None, Confidence::Medium)?;
     let mut connection = database(path, true)?;
     let transaction = connection.transaction()?;
     let now = i64::try_from(evidence::now()?).context("timestamp exceeds SQLite integer range")?;
+    let detected_at = detected_at
+        .map(i64::try_from)
+        .transpose()
+        .context("detection time exceeds SQLite integer range")?;
+    ensure!(
+        detected_at.is_none_or(|at| at <= now),
+        "detection time is in the future"
+    );
     let mut created = 0;
     let mut known = 0;
     let mut skipped = 0;
@@ -164,11 +198,28 @@ pub(crate) fn import(path: &Path, report_path: &Path) -> Result<()> {
             [key],
             |row| row.get(0),
         )?;
+        // A report that predates what the database already holds must not move its dates back or forward.
         transaction.execute(
-            "INSERT INTO incidents (key, rule, location, line, column, commit_oid, field, first_seen, last_seen)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
-             ON CONFLICT(key) DO UPDATE SET last_seen = excluded.last_seen",
-            params![key, rule, loc, line, column, commit, field, now],
+            "INSERT INTO incidents (key, rule, location, line, column, commit_oid, field,
+                                    first_detected, last_detected, first_imported, last_imported)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9, ?9)
+             ON CONFLICT(key) DO UPDATE SET
+                last_imported = excluded.last_imported,
+                first_detected = min(coalesce(first_detected, excluded.first_detected),
+                                     coalesce(excluded.first_detected, first_detected)),
+                last_detected = max(coalesce(last_detected, excluded.last_detected),
+                                    coalesce(excluded.last_detected, last_detected))",
+            params![
+                key,
+                rule,
+                loc,
+                line,
+                column,
+                commit,
+                field,
+                detected_at,
+                now
+            ],
         )?;
         if !exists {
             let id = transaction.last_insert_rowid();
@@ -278,57 +329,57 @@ pub(crate) fn list(path: &Path, status: Option<String>) -> Result<()> {
     Ok(())
 }
 
+/// What `show` prints, as (label, column). Dates are Unix seconds; a missing value prints as `-`.
+const SHOWN: [(&str, &str); 13] = [
+    ("status", "status"),
+    ("owner", "owner"),
+    ("rule", "rule"),
+    ("location", "location"),
+    ("line", "line"),
+    ("column", "column"),
+    ("commit", "commit_oid"),
+    ("field", "field"),
+    ("first_detected", "first_detected"),
+    ("last_detected", "last_detected"),
+    ("first_imported", "first_imported"),
+    ("last_imported", "last_imported"),
+    ("notes", "notes"),
+];
+
+fn cell(value: ValueRef<'_>) -> String {
+    match value {
+        ValueRef::Integer(number) => number.to_string(),
+        ValueRef::Text(text) => crate::report::escape(&String::from_utf8_lossy(text)),
+        _ => "-".to_owned(),
+    }
+}
+
 pub(crate) fn show(path: &Path, id: i64) -> Result<()> {
     let connection = database(path, false)?;
-    let incident = connection
+    let columns: Vec<_> = SHOWN.iter().map(|(_, column)| *column).collect();
+    let lines = connection
         .query_row(
-            "SELECT status, owner, rule, location, line, column, commit_oid, field,
-                    first_seen, last_seen, notes FROM incidents WHERE id = ?1",
+            &format!("SELECT {} FROM incidents WHERE id = ?1", columns.join(", ")),
             [id],
             |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, Option<i64>>(4)?,
-                    row.get::<_, Option<i64>>(5)?,
-                    row.get::<_, Option<String>>(6)?,
-                    row.get::<_, Option<String>>(7)?,
-                    row.get::<_, i64>(8)?,
-                    row.get::<_, i64>(9)?,
-                    row.get::<_, Option<String>>(10)?,
-                ))
+                SHOWN
+                    .iter()
+                    .enumerate()
+                    .map(|(index, (label, _))| {
+                        let value = row.get_ref(index)?;
+                        // Assignment left the workflow; only a value stored by an older version is shown.
+                        let hidden = *label == "owner" && value == ValueRef::Null;
+                        Ok((!hidden).then(|| format!("{label}: {}", cell(value))))
+                    })
+                    .collect::<rusqlite::Result<Vec<_>>>()
             },
         )
         .optional()?
         .ok_or_else(|| anyhow::anyhow!("incident {id} not found"))?;
-    let text = |value: Option<&str>| {
-        value
-            .map(crate::report::escape)
-            .unwrap_or_else(|| "-".to_owned())
-    };
     println!("id: {id}");
-    println!("status: {}", crate::report::escape(&incident.0));
-    if let Some(owner) = incident.1.as_deref() {
-        // Assignment was removed from the workflow; keep showing what older databases hold.
-        println!("owner: {}", crate::report::escape(owner));
+    for line in lines.into_iter().flatten() {
+        println!("{line}");
     }
-    println!("rule: {}", crate::report::escape(&incident.2));
-    println!("location: {}", crate::report::escape(&incident.3));
-    println!(
-        "line: {}",
-        incident.4.map_or_else(|| "-".to_owned(), |v| v.to_string())
-    );
-    println!(
-        "column: {}",
-        incident.5.map_or_else(|| "-".to_owned(), |v| v.to_string())
-    );
-    println!("commit: {}", text(incident.6.as_deref()));
-    println!("field: {}", text(incident.7.as_deref()));
-    println!("first_seen: {}", incident.8);
-    println!("last_seen: {}", incident.9);
-    println!("notes: {}", text(incident.10.as_deref()));
     let mut statement = connection
         .prepare("SELECT at, field, old, new FROM history WHERE incident_id = ?1 ORDER BY id")?;
     let rows = statement.query_map([id], |row| {

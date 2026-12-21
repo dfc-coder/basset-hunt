@@ -229,7 +229,10 @@ fn run_tool_command(cli: &Cli, matches: &clap::ArgMatches) -> Result<()> {
             hook::install(repo)?.display()
         ),
         Source::Incident { db, action } => match action {
-            super::IncidentAction::Import { report } => incident::import(db, report)?,
+            super::IncidentAction::Import {
+                report,
+                detected_at,
+            } => incident::import(db, report, *detected_at)?,
             super::IncidentAction::List { status } => incident::list(db, status.clone())?,
             super::IncidentAction::Show { id } => incident::show(db, *id)?,
             super::IncidentAction::Update { id, status, notes } => {
