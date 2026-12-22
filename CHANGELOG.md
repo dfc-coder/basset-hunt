@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0-beta.3
+
+### Changed
+
+- Simplified the local filesystem and audit scans: the sequential and parallel modes now share the same reading and analysis steps, and the shared worker pool no longer wraps jobs in a second panic guard.
+- With one thread, a file whose analysis fails internally is now skipped and the coverage reported as incomplete, as it already was with several threads; before, the scan stopped early.
+- The incident database is created directly with its current schema. Databases written by beta.2 open unchanged; databases from before beta.2 are no longer upgraded and are rejected with a schema version error.
+
 ## 0.2.0-beta.2
 
 ### Added
