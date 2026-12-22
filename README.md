@@ -8,11 +8,11 @@
 
 Basset Hunt is an open-source Rust CLI that detects exposed credentials in files, staged changes and Git history. It runs locally by default and reports the credential type and location without printing the detected value.
 
-[Download the public beta (v0.2.0-beta.2)](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.2) · [Technical reference](docs/reference.md) · [Report a bug](https://github.com/dfc-coder/basset-hunt/issues)
+[Download the public beta (v0.2.0-beta.3)](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.3) · [Technical reference](docs/reference.md) · [Report a bug](https://github.com/dfc-coder/basset-hunt/issues)
 
 ## Install
 
-Download the archive and its matching SHA-256 checksum from the [beta release](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.2).
+Download the archive and its matching SHA-256 checksum from the [beta release](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.3).
 
 | OS | Architectures |
 | --- | --- |
@@ -82,7 +82,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: dfc-coder/basset-hunt@v0.2.0-beta.2
+      - uses: dfc-coder/basset-hunt@v0.2.0-beta.3
 ```
 
 The job fails on reported findings or incomplete scans.
@@ -97,6 +97,6 @@ Feedback on installation, detection quality and usability is welcome. Please nev
 
 - [Changelog](CHANGELOG.md): changes in the public betas.
 - [Technical reference](docs/reference.md): configuration, verification, baselines, containers and limitations.
-- [Release notes and internal benchmark](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.2): synthetic regression results, not evidence of superiority over other scanners.
+- [Release notes and internal benchmark](https://github.com/dfc-coder/basset-hunt/releases/tag/v0.2.0-beta.3): synthetic regression results, not evidence of superiority over other scanners.
 - [Development branch](https://github.com/dfc-coder/basset-hunt/tree/develop): unreleased work.
 - [License](LICENSE) (MIT) and [third-party notices](THIRD_PARTY_NOTICES.md).

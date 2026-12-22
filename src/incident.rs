@@ -28,12 +28,11 @@ fn check_status(status: &str) -> Result<()> {
 
 const SCHEMA_VERSION: i64 = 2;
 
-/// Brings the database up to `SCHEMA_VERSION`, keeping every row and history entry.
-fn migrate(connection: &mut Connection) -> Result<()> {
-    // Immediate, and the version read again inside it, so two processes cannot both migrate.
+fn create_schema(connection: &mut Connection) -> Result<()> {
+    // Immediate, and the version read again inside it, so two processes cannot both create it.
     let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let version: i64 = transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version < 1 {
+    if version == 0 {
         transaction.execute_batch(
             "CREATE TABLE incidents (
                 id INTEGER PRIMARY KEY,
@@ -45,10 +44,13 @@ fn migrate(connection: &mut Connection) -> Result<()> {
                 commit_oid TEXT,
                 field TEXT,
                 status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),
-                owner TEXT,
                 notes TEXT,
-                first_seen INTEGER NOT NULL,
-                last_seen INTEGER NOT NULL
+                origin TEXT,
+                identity TEXT,
+                first_detected INTEGER,
+                last_detected INTEGER,
+                first_imported INTEGER NOT NULL,
+                last_imported INTEGER NOT NULL
             );
             CREATE TABLE history (
                 id INTEGER PRIMARY KEY,
@@ -59,19 +61,8 @@ fn migrate(connection: &mut Connection) -> Result<()> {
                 new TEXT
             );",
         )?;
+        transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     }
-    if version < 2 {
-        // Import times are renamed so they cannot be mistaken for the new detection times.
-        transaction.execute_batch(
-            "ALTER TABLE incidents RENAME COLUMN first_seen TO first_imported;
-             ALTER TABLE incidents RENAME COLUMN last_seen TO last_imported;
-             ALTER TABLE incidents ADD COLUMN origin TEXT;
-             ALTER TABLE incidents ADD COLUMN identity TEXT;
-             ALTER TABLE incidents ADD COLUMN first_detected INTEGER;
-             ALTER TABLE incidents ADD COLUMN last_detected INTEGER;",
-        )?;
-    }
-    transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     transaction.commit()?;
     Ok(())
 }
@@ -107,11 +98,11 @@ fn database(path: &Path, create: bool) -> Result<Connection> {
     connection.pragma_update(None, "foreign_keys", "ON")?;
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
     ensure!(
-        version <= SCHEMA_VERSION,
-        "database schema version {version} is newer than supported"
+        version == 0 || version == SCHEMA_VERSION,
+        "database schema version {version} is not supported"
     );
-    if version < SCHEMA_VERSION {
-        migrate(&mut connection)?;
+    if version == 0 {
+        create_schema(&mut connection)?;
     }
     Ok(connection)
 }
@@ -508,9 +499,8 @@ pub(crate) fn list(path: &Path, status: Option<String>) -> Result<()> {
 }
 
 /// What `show` prints, as (label, column). Dates are Unix seconds; a missing value prints as `-`.
-const SHOWN: [(&str, &str); 15] = [
+const SHOWN: [(&str, &str); 14] = [
     ("status", "status"),
-    ("owner", "owner"),
     ("rule", "rule"),
     ("location", "location"),
     ("line", "line"),
@@ -546,10 +536,7 @@ pub(crate) fn show(path: &Path, id: i64) -> Result<()> {
                     .iter()
                     .enumerate()
                     .map(|(index, (label, _))| {
-                        let value = row.get_ref(index)?;
-                        // Assignment left the workflow; only a value stored by an older version is shown.
-                        let hidden = *label == "owner" && value == ValueRef::Null;
-                        Ok((!hidden).then(|| format!("{label}: {}", cell(value))))
+                        Ok(format!("{label}: {}", cell(row.get_ref(index)?)))
                     })
                     .collect::<rusqlite::Result<Vec<_>>>()
             },
@@ -557,7 +544,7 @@ pub(crate) fn show(path: &Path, id: i64) -> Result<()> {
         .optional()?
         .ok_or_else(|| anyhow::anyhow!("incident {id} not found"))?;
     println!("id: {id}");
-    for line in lines.into_iter().flatten() {
+    for line in lines {
         println!("{line}");
     }
     // The same inventory identity at other places: one credential, several locations.
