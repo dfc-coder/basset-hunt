@@ -171,15 +171,15 @@ where
 {
     let context = audit.worker_context();
     while let Some(job) = next_file(walker, root, counts)? {
-        let output = analyze_file(&job, &context)?;
+        let output = analyze_file(&job, &context);
         emit_result(JobResult { job, output }, audit)?;
     }
     Ok(())
 }
 
-/// Reads and analyzes one file. A file that cannot be read is a skip; `Err` is a failed analysis.
-fn analyze_file(job: &FileJob, context: &WorkerContext) -> Result<FileOutput> {
-    let skip = |reason| Ok(FileOutput::Skipped(reason));
+/// Reads and analyzes one file. What cannot be read or analyzed is a skip, the same in both modes.
+fn analyze_file(job: &FileJob, context: &WorkerContext) -> FileOutput {
+    let skip = FileOutput::Skipped;
     if job.size > context.max_bytes {
         return skip("file exceeds --max-bytes");
     }
@@ -194,10 +194,10 @@ fn analyze_file(job: &FileJob, context: &WorkerContext) -> Result<FileOutput> {
         Err(_) => return skip(UNREADABLE),
     };
     if context.max_archive_depth > 0 && archive::detect(&bytes).is_some() {
-        return Ok(FileOutput::Archive(bytes));
+        return FileOutput::Archive(bytes);
     }
     let mut decode_bytes_left = decode::MAX_DECODED_BYTES;
-    let analysis = analyze_document(
+    let Ok(analysis) = analyze_document(
         &context.engine,
         &job.display,
         &bytes,
@@ -205,17 +205,11 @@ fn analyze_file(job: &FileJob, context: &WorkerContext) -> Result<FileOutput> {
         context.max_decode_depth,
         &mut decode_bytes_left,
         &context.safelist_rule_ids,
-    )?;
+    ) else {
+        return skip(UNREADABLE);
+    };
     let bytes = analysis.has_hits().then_some(bytes);
-    Ok(FileOutput::Analyzed { bytes, analysis })
-}
-
-fn worker_output(result: std::thread::Result<Result<FileOutput>>) -> FileOutput {
-    match result {
-        Ok(Ok(output)) => output,
-        Ok(Err(_)) => FileOutput::Skipped(UNREADABLE),
-        Err(_) => FileOutput::Skipped("filesystem worker panicked"),
-    }
+    FileOutput::Analyzed { bytes, analysis }
 }
 
 fn emit_result<W: Write>(result: JobResult, audit: &mut Audit<W>) -> Result<()> {
@@ -250,37 +244,29 @@ where
         return process_sequential(walker, root, counts, audit);
     };
     let context = audit.worker_context();
-    let mut exhausted = false;
     pool.run_ordered(
         4 * threads,
         MAX_IN_FLIGHT_BYTES,
         || {
-            if exhausted {
+            let Some(job) = next_file(walker, root, counts)? else {
                 return Ok(None);
-            }
-            match next_file(walker, root, counts)? {
-                Some(job) => {
-                    let reservation = if job.size > context.max_bytes {
-                        0
-                    } else {
-                        job.size.saturating_add(if context.max_decode_depth > 0 {
-                            decode::MAX_DECODED_BYTES as u64
-                        } else {
-                            0
-                        })
-                    };
-                    Ok(Some((job, reservation)))
-                }
-                None => {
-                    exhausted = true;
-                    Ok(None)
-                }
-            }
+            };
+            let reservation = if job.size > context.max_bytes {
+                0
+            } else {
+                job.size.saturating_add(if context.max_decode_depth > 0 {
+                    decode::MAX_DECODED_BYTES as u64
+                } else {
+                    0
+                })
+            };
+            Ok(Some((job, reservation)))
         },
         |job| {
-            let output = worker_output(std::panic::catch_unwind(std::panic::AssertUnwindSafe(
-                || analyze_file(&job, &context),
-            )));
+            let output = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                analyze_file(&job, &context)
+            }))
+            .unwrap_or(FileOutput::Skipped("filesystem worker panicked"));
             (job, output)
         },
         |(job, output)| emit_result(JobResult { job, output }, audit),
