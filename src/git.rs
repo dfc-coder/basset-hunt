@@ -6,6 +6,7 @@ use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::str;
 
 use anyhow::{Context, Result, bail, ensure};
+use sha2::{Digest, Sha256};
 
 use crate::{Audit, Location};
 
@@ -194,8 +195,21 @@ struct History<'a, W> {
     repo: Repository<'a>,
     source: &'a str,
     objects: Objects,
-    seen: HashSet<(String, String)>,
+    /// Versions already scanned, as `seen_key`s.
+    seen: HashSet<[u8; 16]>,
     audit: &'a mut Audit<W>,
+}
+
+/// A file version's identity in 16 bytes, so the set of versions seen stays small on long histories.
+fn seen_key(oid: &str, path: &str) -> [u8; 16] {
+    let digest = Sha256::new()
+        .chain_update(oid)
+        .chain_update([0])
+        .chain_update(path)
+        .finalize();
+    let mut key = [0; 16];
+    key.copy_from_slice(&digest[..16]);
+    key
 }
 
 const RAW_FLAGS: [&str; 9] = [
@@ -323,7 +337,9 @@ pub(crate) fn staged_files(repo: &Path) -> Result<Staged> {
         }
         Ok(())
     })?;
-    staged.files.sort_by(|left, right| left.path.cmp(&right.path));
+    staged
+        .files
+        .sort_by(|left, right| left.path.cmp(&right.path));
     Ok(staged)
 }
 
@@ -408,7 +424,7 @@ impl<W: Write> History<'_, W> {
             }
             None => return Ok(()),
         };
-        if !self.seen.insert((oid.clone(), path.clone())) {
+        if !self.seen.insert(seen_key(&oid, &path)) {
             return Ok(());
         }
         let loc = Location {
