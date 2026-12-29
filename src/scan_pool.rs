@@ -1,12 +1,24 @@
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use rayon::{ThreadPool, ThreadPoolBuilder};
 
+/// How to handle pending results when job admission fails.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PendingResults {
     Emit,
     Discard,
+}
+
+/// Backpressure limits for the scan pool.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Limits {
+    /// Maximum number of pending jobs. Must be nonzero.
+    pub window: usize,
+    /// Reservation budget in bytes. Oversized jobs are allowed
+    /// when no bytes are currently reserved.
+    pub budget: u64,
 }
 
 pub(crate) struct ScanPool {
@@ -14,17 +26,23 @@ pub(crate) struct ScanPool {
 }
 
 impl ScanPool {
+    /// Returns `None` when there is nothing to parallelize, so the caller can run sequentially.
     pub(crate) fn new(threads: usize) -> Option<Self> {
-        (threads > 1)
-            .then(|| ThreadPoolBuilder::new().num_threads(threads).build().ok())
-            .flatten()
-            .map(|pool| Self { pool })
+        if threads <= 1 {
+            return None;
+        }
+        let pool = ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
+        Some(Self { pool })
     }
 
+    /// Processes jobs concurrently and consumes results in submission order.
+    ///
+    /// Admission failures follow the `pending_results` policy.
+    /// Errors while receiving or consuming results discard pending results
+    /// and take precedence over admission errors.
     pub(crate) fn run_ordered<J, R, N, P, C>(
         &self,
-        window: usize,
-        budget: u64,
+        limits: Limits,
         mut next: N,
         process: P,
         mut consume: C,
@@ -37,91 +55,129 @@ impl ScanPool {
         P: Fn(J) -> R + Sync,
         C: FnMut(R) -> Result<()>,
     {
+        ensure!(limits.window > 0, "ordered pool window must be at least 1");
+
         self.pool.in_place_scope_fifo(|scope| {
-            let mut pending: VecDeque<(Receiver<R>, u64)> = VecDeque::new();
-            let mut pending_bytes = 0u64;
+            let process = &process;
+            let mut queue = OrderedQueue::new();
             let mut admission_error = None;
             let mut failure = None;
-            let mut exhausted = false;
 
             loop {
-                if exhausted || admission_error.is_some() || failure.is_some() {
-                    break;
-                }
-                let item = match next() {
+                let (job, reservation) = match next() {
                     Ok(Some(item)) => item,
-                    Ok(None) => {
-                        exhausted = true;
-                        continue;
-                    }
+                    Ok(None) => break,
                     Err(error) => {
                         admission_error = Some(error);
                         break;
                     }
                 };
-                let (job, reservation) = item;
-                while pending.len() >= window
-                    || (pending_bytes > 0 && pending_bytes.saturating_add(reservation) > budget)
-                {
-                    if let Err(error) = receive_next(&mut pending, &mut pending_bytes, &mut consume)
-                    {
+
+                // Make room by consuming the oldest results first.
+                while queue.is_full_for(reservation, limits) {
+                    if let Err(error) = queue.consume_oldest(&mut consume) {
                         failure = Some(error);
                         break;
                     }
                 }
+
+                // Stop admitting jobs but drain pending results below.
                 if failure.is_some() {
                     break;
                 }
+
+                // Buffer one result so the worker doesn't block on the consumer.
                 let (sender, receiver) = mpsc::sync_channel(1);
-                let process = &process;
                 scope.spawn_fifo(move |_| {
                     let _ = sender.send(process(job));
                 });
-                pending_bytes = pending_bytes.saturating_add(reservation);
-                pending.push_back((receiver, reservation));
+                queue.push(receiver, reservation);
             }
 
-            while !pending.is_empty() {
-                if failure.is_some()
-                    || (admission_error.is_some()
-                        && matches!(pending_results, PendingResults::Discard))
-                {
-                    let (receiver, reservation) = pending.pop_front().expect("pending item exists");
-                    let _ = receiver.recv();
-                    pending_bytes = pending_bytes.saturating_sub(reservation);
-                } else if let Err(error) =
-                    receive_next(&mut pending, &mut pending_bytes, &mut consume)
-                {
+            // Drain pending results according to the failure policy.
+            while !queue.is_empty() {
+                let discard = failure.is_some()
+                    || (admission_error.is_some() && pending_results == PendingResults::Discard);
+
+                if discard {
+                    let _ = queue.take_oldest();
+                } else if let Err(error) = queue.consume_oldest(&mut consume) {
                     failure = Some(error);
                 }
             }
-            if let Some(error) = failure {
-                Err(error)
-            } else if let Some(error) = admission_error {
-                Err(error)
-            } else {
-                Ok(())
+
+            match (failure, admission_error) {
+                (Some(error), _) | (None, Some(error)) => Err(error),
+                (None, None) => Ok(()),
             }
         })
     }
 }
 
-fn receive_next<R, C>(
-    pending: &mut VecDeque<(Receiver<R>, u64)>,
-    pending_bytes: &mut u64,
-    consume: &mut C,
-) -> Result<()>
-where
-    C: FnMut(R) -> Result<()>,
-{
-    let (receiver, reservation) = pending
-        .pop_front()
-        .context("ordered pool has no pending result")?;
-    let result = receiver
-        .recv()
-        .context("ordered pool result channel closed unexpectedly")?;
-    *pending_bytes = pending_bytes
-        .checked_sub(reservation)
-        .context("invalid ordered pool reservation")?;
-    consume(result)
+struct InFlight<R> {
+    result: Receiver<R>,
+    reservation: u64,
+}
+
+/// Keeps pending results in submission order and tracks their reservations.
+struct OrderedQueue<R> {
+    in_flight: VecDeque<InFlight<R>>,
+    reserved_bytes: u64,
+}
+
+impl<R> OrderedQueue<R> {
+    fn new() -> Self {
+        Self {
+            in_flight: VecDeque::new(),
+            reserved_bytes: 0,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.in_flight.is_empty()
+    }
+
+    fn is_full_for(&self, reservation: u64, limits: Limits) -> bool {
+        // Allow an oversized reservation when no bytes are reserved.
+        self.in_flight.len() >= limits.window
+            || (self.reserved_bytes > 0
+                && self.reserved_bytes.saturating_add(reservation) > limits.budget)
+    }
+
+    fn push(&mut self, result: Receiver<R>, reservation: u64) {
+        self.reserved_bytes = self.reserved_bytes.saturating_add(reservation);
+        self.in_flight.push_back(InFlight {
+            result,
+            reservation,
+        });
+    }
+
+    /// Waits for the oldest submitted job.
+    fn take_oldest(&mut self) -> Result<R> {
+        let InFlight {
+            result,
+            reservation,
+        } = self
+            .in_flight
+            .pop_front()
+            .context("ordered pool has no pending result")?;
+
+        // Release the reservation even if recv() fails.
+        self.reserved_bytes = self
+            .reserved_bytes
+            .checked_sub(reservation)
+            .context("invalid ordered pool reservation")?;
+
+        result
+            .recv()
+            .context("ordered pool result channel closed unexpectedly")
+    }
+
+    fn consume_oldest<C>(&mut self, consume: &mut C) -> Result<()>
+    where
+        C: FnMut(R) -> Result<()>,
+    {
+        let result = self.take_oldest()?;
+        consume(result)
+    }
 }

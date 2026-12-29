@@ -9,7 +9,7 @@ use walkdir::{DirEntry, WalkDir};
 
 use crate::{
     Analysis, Audit, Location, WorkerContext, analyze_document, archive, confine, decode,
-    scan_pool::ScanPool,
+    scan_pool::{Limits, PendingResults, ScanPool},
 };
 
 pub fn bounded(input: impl Read, limit: u64) -> Result<Option<Vec<u8>>> {
@@ -245,8 +245,10 @@ where
     };
     let context = audit.worker_context();
     pool.run_ordered(
-        4 * threads,
-        MAX_IN_FLIGHT_BYTES,
+        Limits {
+            window: 4 * threads,
+            budget: MAX_IN_FLIGHT_BYTES,
+        },
         || {
             let Some(job) = next_file(walker, root, counts)? else {
                 return Ok(None);
@@ -270,7 +272,7 @@ where
             (job, output)
         },
         |(job, output)| emit_result(JobResult { job, output }, audit),
-        crate::scan_pool::PendingResults::Emit,
+        PendingResults::Emit,
     )
 }
 

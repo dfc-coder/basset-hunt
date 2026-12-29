@@ -10,7 +10,7 @@ use anyhow::{Context, Result, ensure};
 use crate::{
     Analysis, Audit, Location, WorkerContext, analyze_document, archive, confine, decode, git,
     inputs, report,
-    scan_pool::{PendingResults, ScanPool},
+    scan_pool::{Limits, PendingResults, ScanPool},
 };
 
 pub(crate) fn scan<W: std::io::Write>(
@@ -393,8 +393,10 @@ fn scan_inputs_parallel<W: std::io::Write>(
     let mut generated_skipped = 0u64;
     let mut next_sequence = 0usize;
     let result = pool.run_ordered(
-        4 * threads,
-        MAX_AUDIT_IN_FLIGHT_BYTES,
+        Limits {
+            window: 4 * threads,
+            budget: MAX_AUDIT_IN_FLIGHT_BYTES,
+        },
         || {
             crate::deadline::check()?;
             let Some(job) = next_job(
