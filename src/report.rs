@@ -1,7 +1,6 @@
-//! Groups findings by credential for the terminal audit report.
-//!
-//! The grouping key is a salted SHA-256 of the exact matched bytes. It lives only in this
-//! process and is never printed, logged or written; the matched bytes themselves are not kept.
+//! Groups findings by credential without retaining the matched value
+//! as part of the grouping key.
+//! The salted SHA-256 digest is local to the collector.
 
 mod host;
 pub(crate) mod html;
@@ -80,7 +79,7 @@ pub(crate) struct Detector {
     pub(crate) description: String,
 }
 
-/// How conclusive a verification outcome is: a live credential first, a failed attempt last.
+/// Verification outcome priority.
 fn strength(outcome: &str) -> u8 {
     match outcome {
         "active" => 3,
@@ -159,7 +158,7 @@ pub(crate) struct Entry {
     latest_date: Option<String>,
     /// The most recent locations in scan order, oldest first.
     pub(crate) recent: VecDeque<Location>,
-    /// The newest file location, kept apart so commit metadata cannot push it out of `recent`.
+    /// Keep the latest file location even if metadata fills `recent`.
     latest_file: Option<Location>,
 }
 
@@ -303,7 +302,6 @@ impl Collector {
         entries
     }
 
-    /// Every occurrence added, including those that did not fit in a new entry.
     pub(crate) fn occurrences(&self) -> u64 {
         self.occurrences
     }
@@ -403,8 +401,7 @@ impl Entry {
     }
 }
 
-/// Makes text from scanned content safe to print: controls, line breaks and bidirectional
-/// controls become visible escapes, so they cannot start a line or reorder what is shown.
+/// Escape control and invisible characters to prevent misleading report output.
 pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -546,8 +543,7 @@ fn coverage(documents: u64, skipped: &BTreeMap<&'static str, Skip>, scope: &Scop
     lines
 }
 
-/// Opens the text output of a run that records a baseline instead of listing findings.
-/// `written` is the file and occurrence count, or `None` when the scan was incomplete.
+/// Report baseline creation, or why it was skipped.
 pub(crate) fn baseline_header(
     documents: u64,
     skipped: &BTreeMap<&'static str, Skip>,
@@ -673,7 +669,6 @@ pub(crate) fn render_entry(index: usize, entry: &Entry) -> String {
     lines.join("\n")
 }
 
-/// The verification outcome as both reports show it, e.g. `active (live)`.
 fn verification_text(entry: &Entry) -> String {
     match entry.verification {
         Some((outcome, source)) => format!("{outcome} ({source})"),
