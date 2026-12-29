@@ -162,6 +162,16 @@ fn scan_worktree_scopes<W: std::io::Write>(
         true,
         |record| {
             let tracked = record[0] != b'?';
+            if std::str::from_utf8(&record[2..]).is_err() {
+                audit.state.disk_incomplete = true;
+                let location = Location {
+                    source: "worktree",
+                    path: "<non-utf8-path>",
+                    revision: None,
+                    blob: None,
+                };
+                return audit.skip(&location, "Git path is not UTF-8");
+            }
             let path = path_string(&record[2..])?;
             candidates.insert(path, tracked);
             Ok(())
