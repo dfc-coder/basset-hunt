@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::fs::Metadata;
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
@@ -9,6 +9,7 @@ use walkdir::{DirEntry, WalkDir};
 
 use crate::{
     Analysis, Audit, Location, WorkerContext, analyze_document, archive, confine, decode,
+    report::Skip,
     scan_pool::{Limits, PendingResults, ScanPool},
 };
 
@@ -47,6 +48,10 @@ struct WalkCounts {
     generated: Cell<u64>,
     links: Cell<u64>,
     special: Cell<u64>,
+    /// Entries the walk could not list or stat. The scan goes on and ends incomplete.
+    unreadable: RefCell<Skip>,
+    /// Files whose path cannot be shown as text. Same outcome.
+    non_utf8: RefCell<Skip>,
 }
 
 struct FileJob {
@@ -103,7 +108,17 @@ where
         let Some(entry) = walker.next() else {
             return Ok(None);
         };
-        let entry = entry.context("walking input directory")?;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                counts.unreadable.borrow_mut().record(|| {
+                    error
+                        .path()
+                        .map_or_else(String::new, |path| path.to_string_lossy().into_owned())
+                });
+                continue;
+            }
+        };
         let kind = entry.file_type();
         if !kind.is_file() {
             counts
@@ -114,16 +129,21 @@ where
                 .set(counts.special.get() + u64::from(!kind.is_symlink() && !kind.is_dir()));
             continue;
         }
-        let display = entry
-            .path()
-            .to_str()
-            .context("input path is not UTF-8")?
-            .to_owned();
+        let Some(display) = entry.path().to_str().map(str::to_owned) else {
+            counts
+                .non_utf8
+                .borrow_mut()
+                .record(|| entry.path().to_string_lossy().into_owned());
+            continue;
+        };
         if entry.depth() > 0 && is_generated_file(entry.path()) {
             counts.generated.set(counts.generated.get() + 1);
             continue;
         }
-        let metadata = entry.metadata()?;
+        let Ok(metadata) = entry.metadata() else {
+            counts.unreadable.borrow_mut().record(|| display.clone());
+            continue;
+        };
         // A single file is opened from its parent directory, by its own name.
         let (base, relative) = match entry.path().strip_prefix(root) {
             Ok(relative) if !relative.as_os_str().is_empty() => {
@@ -154,6 +174,23 @@ fn record_walk_counts<W: Write>(counts: &WalkCounts, audit: &mut Audit<W>) {
     audit.note_not_read("generated item", counts.generated.get());
     audit.note_not_read("special file", counts.special.get());
     audit.note_not_read("symbolic link", counts.links.get());
+    record_skipped(
+        counts.unreadable.take(),
+        "directory or file could not be listed",
+        audit,
+    );
+    record_skipped(counts.non_utf8.take(), "file name is not UTF-8", audit);
+}
+
+/// Counts the entries the walk set aside as inputs not analyzed, which makes the scan incomplete.
+fn record_skipped<W: Write>(skipped: Skip, reason: &'static str, audit: &mut Audit<W>) {
+    if skipped.count == 0 {
+        return;
+    }
+    audit.state.incomplete += skipped.count;
+    let total = audit.state.skipped.entry(reason).or_default();
+    total.count += skipped.count;
+    total.examples = skipped.examples;
 }
 
 /// Reported when a file cannot be opened or read; the scan continues and ends incomplete.
