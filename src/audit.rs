@@ -179,14 +179,27 @@ fn scan_worktree_scopes<W: std::io::Write>(
     )?;
 
     let staged_files = match git::staged_files(root) {
-        Ok(files) => files,
+        Ok(staged_files) => staged_files,
         Err(_) => {
             staged_unavailable(audit)?;
-            Vec::new()
+            git::Staged {
+                files: Vec::new(),
+                non_utf8: Vec::new(),
+            }
         }
     };
+    for oid in &staged_files.non_utf8 {
+        audit.state.staged_incomplete = true;
+        let location = Location {
+            source: "staged",
+            path: "<non-utf8-path>",
+            revision: None,
+            blob: Some(oid),
+        };
+        audit.skip(&location, "Git path is not UTF-8")?;
+    }
     let mut staged = BTreeMap::new();
-    for file in staged_files {
+    for file in staged_files.files {
         let path = path_string(file.path.as_bytes())?;
         candidates.entry(path.clone()).or_insert(true);
         staged.insert(path, file.oid);
