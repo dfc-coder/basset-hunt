@@ -1,8 +1,10 @@
 use std::collections::VecDeque;
-use std::sync::mpsc::{self, Receiver};
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Mutex;
+use std::sync::mpsc::{self, Receiver, SyncSender};
+use std::thread;
 
 use anyhow::{Context, Result, ensure};
-use rayon::{ThreadPool, ThreadPoolBuilder};
 
 /// How to handle pending results when job admission fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,20 +24,19 @@ pub(crate) struct Limits {
 }
 
 pub(crate) struct ScanPool {
-    pool: ThreadPool,
+    threads: usize,
 }
 
 impl ScanPool {
     /// Returns `None` when there is nothing to parallelize, so the caller can run sequentially.
     pub(crate) fn new(threads: usize) -> Option<Self> {
-        if threads <= 1 {
-            return None;
-        }
-        let pool = ThreadPoolBuilder::new().num_threads(threads).build().ok()?;
-        Some(Self { pool })
+        (threads > 1).then_some(Self { threads })
     }
 
     /// Processes jobs concurrently and consumes results in submission order.
+    ///
+    /// If no worker thread can be started, jobs run on the calling thread, one at a time.
+    /// A job that panics ends the run with an error instead of a result.
     ///
     /// Admission failures follow the `pending_results` policy.
     /// Errors while receiving or consuming results discard pending results
@@ -57,8 +58,22 @@ impl ScanPool {
     {
         ensure!(limits.window > 0, "ordered pool window must be at least 1");
 
-        self.pool.in_place_scope_fifo(|scope| {
-            let process = &process;
+        // Declared before the scope so the workers can borrow them.
+        let (tasks, inbox) = mpsc::channel::<Task<J, R>>();
+        let inbox = Mutex::new(inbox);
+        let (inbox, process) = (&inbox, &process);
+
+        thread::scope(|scope| {
+            let mut workers = 0;
+            for _ in 0..self.threads {
+                let started =
+                    thread::Builder::new().spawn_scoped(scope, move || work(inbox, process));
+                workers += usize::from(started.is_ok());
+            }
+            if workers == 0 {
+                eprintln!("basset: could not start worker threads; scanning on one thread");
+            }
+
             let mut queue = OrderedQueue::new();
             let mut admission_error = None;
             let mut failure = None;
@@ -88,11 +103,15 @@ impl ScanPool {
 
                 // Buffer one result so the worker doesn't block on the consumer.
                 let (sender, receiver) = mpsc::sync_channel(1);
-                scope.spawn_fifo(move |_| {
+                if workers == 0 {
                     let _ = sender.send(process(job));
-                });
+                } else {
+                    let _ = tasks.send((job, sender));
+                }
                 queue.push(receiver, reservation);
             }
+            // Workers leave once the queued tasks are done.
+            drop(tasks);
 
             // Drain pending results according to the failure policy.
             while !queue.is_empty() {
@@ -111,6 +130,23 @@ impl ScanPool {
                 (None, None) => Ok(()),
             }
         })
+    }
+}
+
+type Task<J, R> = (J, SyncSender<R>);
+
+/// Runs queued tasks until the queue is closed and empty.
+fn work<J, R>(inbox: &Mutex<Receiver<Task<J, R>>>, process: &impl Fn(J) -> R) {
+    loop {
+        // The lock is held while waiting for a task, never while running one.
+        let task = inbox.lock().ok().and_then(|tasks| tasks.recv().ok());
+        let Some((job, sender)) = task else {
+            return;
+        };
+        // A panic drops `sender`, which the consumer sees as a failed job.
+        if let Ok(result) = catch_unwind(AssertUnwindSafe(|| process(job))) {
+            let _ = sender.send(result);
+        }
     }
 }
 
