@@ -21,7 +21,7 @@ pub(crate) fn scan<W: std::io::Write>(
     let root = fs::canonicalize(repo).context("resolving repository path")?;
     ensure!(root.is_dir(), "audit requires a local Git worktree");
 
-    if scan_worktree_scopes(&root, audit, threads).is_err() {
+    if let Err(error) = scan_worktree_scopes(&root, audit, threads) {
         audit.state.disk_incomplete = true;
         audit.state.staged_incomplete = true;
         let location = Location {
@@ -30,6 +30,11 @@ pub(crate) fn scan<W: std::io::Write>(
             revision: None,
             blob: None,
         };
+        // The text report names the skip but not its cause, and `audit` has no other output.
+        eprintln!(
+            "basset: Git worktree scope failed: {}",
+            report::escape(&format!("{error:#}"))
+        );
         audit.skip(&location, "Git worktree scope failed")?;
     }
     audit.state.scope_details.push(format!(
