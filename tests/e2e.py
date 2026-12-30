@@ -11,7 +11,6 @@ from pathlib import Path
 import secrets
 import shutil
 import signal
-import sqlite3
 import string
 import subprocess
 import sys
@@ -1080,11 +1079,6 @@ def incident_lifecycle() -> None:
         shown = incident("show", "1")
         assert "status: in_progress" in shown and "owner" not in shown, shown
         assert shown.count("status") == 3, shown
-        legacy = sqlite3.connect(db)
-        legacy.execute("UPDATE incidents SET owner = 'alice' WHERE id = 1")
-        legacy.commit()
-        legacy.close()
-        assert "owner: alice" in incident("show", "1"), "owners stored earlier stay visible"
         incident("update", "1", "--notes", f"rotate {TOKEN}", code=2)
         incident("update", "1", "--status", "bogus", code=2)
         incident("show", "99", code=2)
@@ -1212,28 +1206,6 @@ def incident_lifecycle() -> None:
                 assert identities == {"-"} if known is None else len(identities) == count and "-" not in identities
                 assert TOKEN.encode() not in eq.read_bytes() and token2.encode() not in eq.read_bytes()
 
-        # A database written by the first version opens as is, with its owner, notes and history.
-        old_db = root / "old.db"
-        old = sqlite3.connect(old_db)
-        old.executescript(
-            "CREATE TABLE incidents (id INTEGER PRIMARY KEY, key TEXT UNIQUE NOT NULL, rule TEXT NOT NULL,"
-            " location TEXT NOT NULL, line INTEGER, column INTEGER, commit_oid TEXT, field TEXT,"
-            " status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'in_progress', 'resolved')),"
-            " owner TEXT, notes TEXT, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL);"
-            "CREATE TABLE history (id INTEGER PRIMARY KEY, incident_id INTEGER NOT NULL REFERENCES incidents(id),"
-            " at INTEGER NOT NULL, field TEXT NOT NULL, old TEXT, new TEXT);"
-            "INSERT INTO incidents (key, rule, location, line, owner, notes, first_seen, last_seen)"
-            " VALUES ('sha256:" + "a" * 64 + "', 'github.pat', 'f.env', 1, 'bob', 'rotating', 100, 200);"
-            "INSERT INTO history (incident_id, at, field, old, new) VALUES (1, 100, 'owner', NULL, 'bob');"
-            "PRAGMA user_version = 1;"
-        )
-        old.commit()
-        old.close()
-        migrated = subprocess.run([BIN, "incident", "--db", str(old_db), "show", "1"],
-                                  text=True, capture_output=True, env=ENV).stdout
-        for kept in ("owner: bob", "notes: rotating", "first_imported: 100", "last_imported: 200",
-                     "first_detected: -", "100 owner  -> bob"):
-            assert kept in migrated, (kept, migrated)
         scan_only = subprocess.run([BIN, "incident", "--db", str(db), "--baseline", "x", "list"],
                                    text=True, capture_output=True, env=ENV)
         assert scan_only.returncode == 2 and "scan-only options" in scan_only.stderr, scan_only.stderr

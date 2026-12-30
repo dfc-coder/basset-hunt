@@ -11,7 +11,7 @@ Pick one. Every release ships a SHA-256 file per archive; verify it before runni
 **Binary** (Linux, macOS and Windows, on x86_64 and arm64 except Windows):
 
 ```bash
-VERSION=v0.2.0-beta.2
+VERSION=v0.2.0-beta.3
 TARGET=x86_64-unknown-linux-gnu   # also aarch64-unknown-linux-gnu, x86_64-apple-darwin, aarch64-apple-darwin
 NAME=basset-${VERSION#v}-$TARGET
 curl -fsSLO https://github.com/dfc-coder/basset-hunt/releases/download/$VERSION/$NAME.tar.gz
@@ -36,7 +36,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: dfc-coder/basset-hunt@v0.2.0-beta.2
+      - uses: dfc-coder/basset-hunt@v0.2.0-beta.3
         with:
           baseline: .basset-baseline.json   # optional
 ```
@@ -48,7 +48,7 @@ The Action downloads the release named by `version` (it defaults to the Action's
 ```yaml
 repos:
   - repo: https://github.com/dfc-coder/basset-hunt
-    rev: v0.2.0-beta.2
+    rev: v0.2.0-beta.3
     hooks:
       - id: basset
 ```
@@ -592,7 +592,7 @@ Each incident keeps its origin: the repository or source the scan read, such as 
 
 When a trusted inventory matched the credential (`--inventory`, with `BASSET_HMAC_KEY`), the finding carries the inventory's HMAC fingerprint (`fingerprint` in JSON Lines, `properties.identity` in SARIF) and the incident keeps it as its `identity`, so the same finding is one incident from either format; `show` then lists the other places where the same credential was found. That is the fingerprint Basset already prints and the inventory already holds, not a new one, and no other value derived from the credential is stored. Without an inventory match the identity stays empty, since nothing else can establish whose credential it is. A credential that is later matched to the inventory is recorded as a new incident rather than guessed to be an earlier one.
 
-Dates are Unix seconds and come in two kinds. `first_imported` and `last_imported` are when you ran `import`. `first_detected` and `last_detected` are when the scan ran, which a report does not record, so you give it with `--detected-at` (it cannot be in the future); without it no detection date is kept. A later import only widens the detection dates, so importing an older report never moves them. A database made by an earlier version is upgraded the first time a command opens it, keeping its rows and history.
+Dates are Unix seconds and come in two kinds. `first_imported` and `last_imported` are when you ran `import`. `first_detected` and `last_detected` are when the scan ran, which a report does not record, so you give it with `--detected-at` (it cannot be in the future); without it no detection date is kept. A later import only widens the detection dates, so importing an older report never moves them.
 
 A report that no longer lists an incident never resolves it, complete or not: a scan may cover only part of the origin, and an incomplete one proves nothing. Resolve it yourself with `update --status resolved`; every status change is kept in the history, which `show` prints. A resolved incident also stays resolved when a later report lists it again, because a history scan finds old exposures for as long as their commits exist. The sighting moves `last_detected`; to reopen it, run `update --status open`.
 

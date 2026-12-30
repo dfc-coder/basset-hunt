@@ -5,7 +5,8 @@ use std::path::Path;
 use std::process::{ChildStdin, ChildStdout, Command, Stdio};
 use std::str;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
+use sha2::{Digest, Sha256};
 
 use crate::{Audit, Location};
 
@@ -194,8 +195,21 @@ struct History<'a, W> {
     repo: Repository<'a>,
     source: &'a str,
     objects: Objects,
-    seen: HashSet<(String, String)>,
+    /// Versions already scanned, as `seen_key`s.
+    seen: HashSet<[u8; 16]>,
     audit: &'a mut Audit<W>,
+}
+
+/// A file version's identity in 16 bytes, so the set of versions seen stays small on long histories.
+fn seen_key(oid: &str, path: &str) -> [u8; 16] {
+    let digest = Sha256::new()
+        .chain_update(oid)
+        .chain_update([0])
+        .chain_update(path)
+        .finalize();
+    let mut key = [0; 16];
+    key.copy_from_slice(&digest[..16]);
+    key
 }
 
 const RAW_FLAGS: [&str; 9] = [
@@ -270,7 +284,14 @@ fn walk_changes(
     Ok(())
 }
 
-fn parse_change(header: &str, name: &[u8]) -> Result<Option<(String, String)>> {
+/// A file version a change lists. A path that is not UTF-8 cannot be a label, so the blob is
+/// reported on its own and the caller records that it was not read.
+enum Change {
+    File { path: String, oid: String },
+    NonUtf8Path { oid: String },
+}
+
+fn parse_change(header: &str, name: &[u8]) -> Result<Option<Change>> {
     let parts: Vec<_> = header.split_whitespace().collect();
     ensure!(
         parts.len() == 5 && parts[0].starts_with(':'),
@@ -282,8 +303,14 @@ fn parse_change(header: &str, name: &[u8]) -> Result<Option<(String, String)>> {
     }
     let oid = parts[3];
     ensure!(is_oid(oid), "invalid blob ID");
-    let path = str::from_utf8(name).context("Git path is not UTF-8")?;
-    Ok(Some((path.to_owned(), oid.to_owned())))
+    let oid = oid.to_owned();
+    Ok(Some(match str::from_utf8(name) {
+        Ok(path) => Change::File {
+            path: path.to_owned(),
+            oid,
+        },
+        Err(_) => Change::NonUtf8Path { oid },
+    }))
 }
 
 pub(crate) struct StagedFile {
@@ -291,16 +318,29 @@ pub(crate) struct StagedFile {
     pub(crate) oid: String,
 }
 
-pub(crate) fn staged_files(repo: &Path) -> Result<Vec<StagedFile>> {
-    let mut files = Vec::new();
+pub(crate) struct Staged {
+    pub(crate) files: Vec<StagedFile>,
+    /// Blobs staged under a path that is not UTF-8. They are not in `files`.
+    pub(crate) non_utf8: Vec<String>,
+}
+
+pub(crate) fn staged_files(repo: &Path) -> Result<Staged> {
+    let mut staged = Staged {
+        files: Vec::new(),
+        non_utf8: Vec::new(),
+    };
     walk_changes(Repository::from(repo), true, None, |header, name, _| {
-        if let Some((path, oid)) = parse_change(header, name)? {
-            files.push(StagedFile { path, oid });
+        match parse_change(header, name)? {
+            Some(Change::File { path, oid }) => staged.files.push(StagedFile { path, oid }),
+            Some(Change::NonUtf8Path { oid }) => staged.non_utf8.push(oid),
+            None => {}
         }
         Ok(())
     })?;
-    files.sort_by(|left, right| left.path.cmp(&right.path));
-    Ok(files)
+    staged
+        .files
+        .sort_by(|left, right| left.path.cmp(&right.path));
+    Ok(staged)
 }
 
 pub(crate) struct HistoryPath {
@@ -317,8 +357,10 @@ pub(crate) fn environment_history(
         false,
         Some(":(glob)**/.env"),
         |header, name, revision| {
-            let Some((path, _)) = parse_change(header, name)? else {
-                return Ok(());
+            let path = match parse_change(header, name)? {
+                Some(Change::File { path, .. }) => path,
+                Some(Change::NonUtf8Path { .. }) => bail!("Git path is not UTF-8"),
+                None => return Ok(()),
             };
             if Path::new(&path).file_name().and_then(|name| name.to_str()) == Some(".env") {
                 visit(HistoryPath {
@@ -369,10 +411,20 @@ impl<W: Write> History<'_, W> {
     }
 
     fn change(&mut self, header: &str, name: &[u8], revision: Option<&str>) -> Result<()> {
-        let Some((path, oid)) = parse_change(header, name)? else {
-            return Ok(());
+        let (path, oid) = match parse_change(header, name)? {
+            Some(Change::File { path, oid }) => (path, oid),
+            Some(Change::NonUtf8Path { oid }) => {
+                let loc = Location {
+                    source: self.source,
+                    path: "<non-utf8-path>",
+                    revision,
+                    blob: Some(&oid),
+                };
+                return self.audit.skip(&loc, "Git path is not UTF-8");
+            }
+            None => return Ok(()),
         };
-        if !self.seen.insert((oid.clone(), path.clone())) {
+        if !self.seen.insert(seen_key(&oid, &path)) {
             return Ok(());
         }
         let loc = Location {
